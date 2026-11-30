@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { normalizeReports } from './sonar-normalize-lcov.mjs';
+
+const services = ['api', 'catalog-service', 'marketplace-service', 'notification-service', 'commerce-service'];
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'sonar-lcov-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const service of services) {
+    mkdirSync(join(root, 'apps', service, 'src'), { recursive: true });
+    mkdirSync(join(root, 'coverage', service), { recursive: true });
+    writeFileSync(join(root, 'apps', service, 'src', 'sample.ts'), 'export const value = 1;\n');
+    writeFileSync(join(root, 'coverage', service, 'lcov.info'), 'TN:\nSF:src/sample.ts\nDA:1,1\nend_of_record\n');
+  }
+  return root;
+}
+
+function report(root, service, content) {
+  writeFileSync(join(root, 'coverage', service, 'lcov.info'), content);
+}
+
+test('normalizes app-relative, repository-relative and absolute source paths without altering counters', t => {
+  const root = fixture(t);
+  report(root, 'catalog-service', 'SF:apps/catalog-service/src/sample.ts\nDA:1,2\nend_of_record\n');
+  report(root, 'commerce-service', 'SF:' + join(root, 'apps/commerce-service/src/sample.ts') + '\nDA:1,0\nend_of_record\n');
+  normalizeReports(root);
+  for (const service of services) {
+    const data = readFileSync(join(root, 'reports/sonar', service + '.lcov'), 'utf8');
+    assert.ok(data.includes('SF:apps/' + service + '/src/sample.ts\n'));
+    const count = service === 'catalog-service' ? 2 : service === 'commerce-service' ? 0 : 1;
+    assert.ok(data.includes('DA:1,' + count + '\n'));
+  }
+});
+
+test('rejects missing source files', t => {
+  const root = fixture(t);
+  report(root, 'api', 'SF:src/missing.ts\n');
+  assert.throws(() => normalizeReports(root), /Unresolved or out-of-scope/);
+});
+
+test('rejects paths belonging to another service', t => {
+  const root = fixture(t);
+  report(root, 'api', 'SF:../catalog-service/src/sample.ts\n');
+  assert.throws(() => normalizeReports(root), /Unresolved or out-of-scope/);
+});
+
+test('rejects an empty report and a missing report', t => {
+  const root = fixture(t);
+  report(root, 'api', 'TN:\n');
+  assert.throws(() => normalizeReports(root), /No source records/);
+  rmSync(join(root, 'coverage/api/lcov.info'));
+  assert.throws(() => normalizeReports(root), { code: 'ENOENT' });
+});
