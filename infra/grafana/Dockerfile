@@ -2,7 +2,7 @@
 FROM grafana/grafana:13.3.2
 
 USER root
-RUN set -eu; \
+RUN set -eux; \
     base=/usr/share/grafana/data/plugins-bundled; \
     for plugin in \
       grafana-postgresql-datasource \
@@ -11,9 +11,9 @@ RUN set -eu; \
       loki \
       mssql \
       mysql \
-      grafana-opentsdb-datasource \
+      opentsdb \
       tempo; do \
-      test -d "$base/$plugin"; \
+      test -d "$base/$plugin" || { echo "Expected plugin missing: $base/$plugin" >&2; exit 1; }; \
       rm -rf "$base/$plugin"; \
       test ! -e "$base/$plugin"; \
     done; \

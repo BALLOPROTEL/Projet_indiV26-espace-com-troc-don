@@ -156,6 +156,11 @@ jobs:
           ignore-unfixed: false
           exit-code: '1'
 
+      - name: Smoke-test Grafana provisioning
+        if: matrix.name == 'grafana'
+        shell: bash
+        run: bash scripts/sec03-grafana-smoke.sh "$IMAGE_REF"
+
       - name: Upload per-image evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
