@@ -1,0 +1,150 @@
+name: DevSecOps Container Security
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '45 8 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Trivy (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - name: api
+            dockerfile: apps/api/Dockerfile
+          - name: gateway
+            dockerfile: apps/gateway/Dockerfile
+          - name: catalog-service
+            dockerfile: apps/catalog-service/Dockerfile
+          - name: marketplace-service
+            dockerfile: apps/marketplace-service/Dockerfile
+          - name: commerce-service
+            dockerfile: apps/commerce-service/Dockerfile
+          - name: notification-service
+            dockerfile: apps/notification-service/Dockerfile
+          - name: web
+            dockerfile: apps/web/Dockerfile
+          - name: api-migration
+            dockerfile: apps/api/Dockerfile
+            target: migration
+          - name: catalog-service-migration
+            dockerfile: apps/catalog-service/Dockerfile
+            target: migration
+          - name: marketplace-service-migration
+            dockerfile: apps/marketplace-service/Dockerfile
+            target: migration
+          - name: commerce-service-migration
+            dockerfile: apps/commerce-service/Dockerfile
+            target: migration
+          - name: notification-service-migration
+            dockerfile: apps/notification-service/Dockerfile
+            target: migration
+          - name: keycloak-custom
+            dockerfile: infra/keycloak/Dockerfile.k8s
+          - name: minio
+            dockerfile: infra/minio/Dockerfile.server
+          - name: minio-init
+            dockerfile: infra/minio/Dockerfile.mc-bootstrap
+          - name: jmeter
+            dockerfile: tests/load/Dockerfile.jmeter
+          - name: postgres
+            image: postgres:16-alpine
+          - name: rabbitmq
+            image: rabbitmq:4.1-management-alpine
+          - name: keycloak-upstream
+            image: quay.io/keycloak/keycloak:26.7.4
+          - name: prometheus
+            image: prom/prometheus:v2.55.1
+          - name: grafana
+            image: grafana/grafana:11.2.2
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Build or pull the image to scan
+        shell: bash
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          BUILD_TARGET: ${{ matrix.target }}
+          UPSTREAM_IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          mkdir -p reports/container-security
+          ref="sec03-local:${MATRIX_NAME}"
+          if [[ -n "$DOCKERFILE" && -z "$UPSTREAM_IMAGE" ]]; then
+            target_args=()
+            if [[ -n "$BUILD_TARGET" ]]; then
+              target_args=(--target "$BUILD_TARGET")
+            fi
+            docker build --pull --file "$DOCKERFILE" --tag "$ref" "${target_args[@]}" .
+          elif [[ -z "$DOCKERFILE" && -n "$UPSTREAM_IMAGE" && -z "$BUILD_TARGET" ]]; then
+            docker pull "$UPSTREAM_IMAGE"
+            docker tag "$UPSTREAM_IMAGE" "$ref"
+          else
+            echo "::error::Invalid image inventory entry"
+            exit 1
+          fi
+          docker image inspect --format 'id={{.Id}} digests={{json .RepoDigests}} architecture={{.Architecture}}' "$ref" > reports/container-security/image-identity.txt
+          printf 'IMAGE_REF=%s\n' "$ref" >> "$GITHUB_ENV"
+
+      - name: Trivy vulnerability gate and JSON evidence
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE_REF }}
+          scanners: vuln
+          format: json
+          output: reports/container-security/trivy.json
+          severity: HIGH,CRITICAL
+          vuln-type: os,library
+          ignore-unfixed: false
+          exit-code: '1'
+
+      - name: Upload per-image evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-${{ matrix.name }}-${{ github.sha }}
+          path: reports/container-security/
+          if-no-files-found: warn
+          retention-days: 30
+
+  gate:
+    name: Trivy all images gate
+    runs-on: ubuntu-latest
+    needs: [scan]
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - name: Require every image scan to succeed
+        shell: bash
+        env:
+          SCAN_RESULT: ${{ needs.scan.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$SCAN_RESULT" != success ]]; then
+            echo "::error::At least one image scan failed, was skipped or was cancelled."
+            exit 1
+          fi
+          echo "All 21 image scans passed."
