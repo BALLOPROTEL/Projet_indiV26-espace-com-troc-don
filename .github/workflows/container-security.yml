@@ -68,11 +68,11 @@ jobs:
           - name: rabbitmq
             image: rabbitmq:4.1-management-alpine
           - name: keycloak-upstream
-            image: quay.io/keycloak/keycloak:26.7.4
+            image: quay.io/keycloak/keycloak:26.8.2
           - name: prometheus
-            image: prom/prometheus:v2.55.1
+            image: prom/prometheus:v3.16.0
           - name: grafana
-            image: grafana/grafana:11.2.2
+            image: grafana/grafana:13.3.2
     steps:
       - name: Checkout without persisted credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

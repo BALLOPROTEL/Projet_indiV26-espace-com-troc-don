@@ -38,3 +38,18 @@ Le run #1 confirme que les dix occurrences Node.js de chacun des six runtimes ho
 Run #2 : 8/21 cibles validées (tous les runtimes applicatifs et RabbitMQ) ; les sept autres workflows passent. Les 13 cibles restantes totalisent 551 occurrences HIGH/CRITICAL dans les rapports JSON, contre 850 initialement. Les cinq migrations n'ont plus que deux CVE CRITICAL chacune (CVE-2026-106445 et CVE-2026-106446, Handlebars 4.7.9 via ts-jest). Le package de migration dédié déploie exclusivement Prisma 6.19.3 et son graphe de dépendances verrouillé, avec TypeScript 5.9.3 pour conserver le peer existant, et le schéma/migrations de chaque service. Le verrou ajoute uniquement l'importer, sans modifier les versions résolues. Le build vérifie hors réseau que le CLI fonctionne et que Handlebars n'est pas embarqué. Aucun retrait d'une dépendance nécessaire à Prisma ni exclusion du scanner. Le correctif ne prétend pas résoudre Handlebars dans l'environnement de développement ; ce suivi appartient aussi à SEC-04.
 
 MinIO et MC : apk upgrade traite les cinq occurrences OS de chaque image ; les CVE des binaires Go restent à traiter. Les rapports indiquent six CVE MinIO serveur sans version corrigée, quatre occurrences sans fix pour Prometheus, huit pour les deux images Keycloak et une pour Grafana. Pas de modification aveugle des binaires ni acceptation de risque. Les validations de build et d'intégration restent à confirmer par CI.
+
+## Remédiation 3 — infrastructure : Keycloak et observabilité
+
+Le run #3 (46441301960) valide les 7 runtimes, les 5 migrations et RabbitMQ : 13/21 cibles. Les 8 rapports restants contiennent 531 occurrences (490 HIGH, 41 CRITICAL ; 19 sans version corrigée indiquée). Les CVE OS de MinIO/MC ont disparu ; les binaires Go restent affectés.
+
+| Cible | Occurrences run #3 | Action |
+| --- | ---: | --- |
+| Keycloak upstream + personnalisé | 70 | passage 26.7.4 vers 26.8.2 (Compose, Dockerfile, matrice) |
+| Prometheus | 116 | passage 2.55.1 vers 3.16.0 (manifest et matrice) |
+| Grafana | 157 | passage 11.2.2 vers 13.3.2 (manifest et matrice) |
+| PostgreSQL | 33 | 7 libxml2, 26 dans gosu ; à traiter avec une image compatible PG16 |
+| MinIO + MC | 129 | binaires Go ; 6 CVE serveur sans fix indiqué, étudier mise à niveau ou alternative S3 |
+| JMeter | 26 | JAR ; version officielle 5.6.3 toujours publiée, étudier alternative ou build maintenu |
+
+Sources des versions candidates : https://github.com/keycloak/keycloak/releases/tag/26.8.2 ; https://github.com/prometheus/prometheus/releases/tag/v3.16.0 ; https://github.com/grafana/grafana/releases/tag/v13.3.2 . Les versions sont des candidates de remédiation, pas une preuve de correction des CVE. Les montées majeures Prometheus/Grafana nécessitent une recette de monitoring (targets UP, requêtes PromQL, datasource et dashboard). Keycloak nécessite une recette OIDC, rôles, thème et compte ; ne pas appliquer ces versions directement à une base persistante hors environnement de test sans sauvegarde et procédure de migration. Références historiques non réécrites. Pas de changement de seuil ni de déploiement.
