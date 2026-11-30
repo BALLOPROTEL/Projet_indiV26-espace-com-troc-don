@@ -19,6 +19,7 @@ WORKDIR /workspace
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/commerce-service/package.json apps/commerce-service/package.json
+COPY tools/prisma-migrate/package.json tools/prisma-migrate/package.json
 
 RUN pnpm install --frozen-lockfile
 
@@ -30,10 +31,13 @@ RUN pnpm --filter commerce-service build \
   && mkdir -p /runtime/commerce/generated \
   && cp -a apps/commerce-service/generated/prisma /runtime/commerce/generated/prisma
 
+FROM build AS migration-deps
+RUN pnpm --filter @projet-indiv26/prisma-migrate deploy --prod --legacy /runtime/migrate \
+  && node /runtime/migrate/node_modules/prisma/build/index.js --version
+
 FROM ${ALPINE_IMAGE} AS migration
 
-# Retain the installed workspace and Prisma CLI, but not npm/Corepack/pnpm.
-# The CLI uses the same schema and migration files as the original pnpm script.
+# Only the locked Prisma CLI dependency graph and this service's schema/migrations.
 RUN apk upgrade --no-cache \
   && apk add --no-cache ca-certificates libstdc++ openssl \
   && addgroup -g 1000 -S node \
@@ -41,12 +45,15 @@ RUN apk upgrade --no-cache \
 
 ENV NODE_ENV=production
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
-COPY --from=build --chown=node:node /workspace/ /workspace/
-WORKDIR /workspace/apps/commerce-service
+COPY --from=migration-deps --chown=node:node /runtime/migrate/ /migration/
+COPY --from=build --chown=node:node /workspace/apps/commerce-service/prisma/ /migration/prisma/
+WORKDIR /migration
 USER node
-RUN node --version \
+RUN --network=none node --version \
   && test -f node_modules/prisma/build/index.js \
-  && test -f prisma/schema.prisma
+  && test -f prisma/schema.prisma \
+  && test -z "$(find node_modules -type d -name handlebars -print -quit)" \
+  && node node_modules/prisma/build/index.js --version
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy", "--schema", "prisma/schema.prisma"]
 
 FROM ${ALPINE_IMAGE} AS runtime
