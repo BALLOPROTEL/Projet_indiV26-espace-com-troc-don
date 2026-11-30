@@ -65,6 +65,7 @@ build_image projet-indiv26-minio:lot9b-local -f infra/minio/Dockerfile.server
 build_image projet-indiv26-minio-bootstrap:lot9b-local -f infra/minio/Dockerfile.mc-bootstrap
 
 if [ "${M7_SKIP_OBSERVABILITY:-false}" != "true" ]; then
+  build_image projet-indiv26-prometheus:sec03-local -f infra/prometheus/Dockerfile
   build_image projet-indiv26-grafana:sec03-local -f infra/grafana/Dockerfile
 fi
 

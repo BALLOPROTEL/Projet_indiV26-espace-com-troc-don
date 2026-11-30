@@ -103,7 +103,7 @@ images=(
 )
 
 if [ "${M7_SKIP_OBSERVABILITY:-false}" != "true" ]; then
-  images+=(projet-indiv26-grafana:sec03-local)
+  images+=(projet-indiv26-prometheus:sec03-local projet-indiv26-grafana:sec03-local)
 fi
 
 # A long Docker build can be interrupted by a Codespaces/Minikube restart.

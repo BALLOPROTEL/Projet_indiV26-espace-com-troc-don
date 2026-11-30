@@ -70,7 +70,7 @@ jobs:
           - name: keycloak-upstream
             image: quay.io/keycloak/keycloak:26.8.2
           - name: prometheus
-            image: prom/prometheus:v3.16.0
+            dockerfile: infra/prometheus/Dockerfile
           - name: grafana
             dockerfile: infra/grafana/Dockerfile
     steps:
@@ -160,6 +160,11 @@ jobs:
         if: ${{ !cancelled() && matrix.name == 'jmeter' && env.IMAGE_REF != '' }}
         shell: bash
         run: python3 tests/load/test_sec03_jmeter_smoke.py "$IMAGE_REF"
+
+      - name: Smoke-test Prometheus binaries, TLS and query
+        if: ${{ !cancelled() && matrix.name == 'prometheus' && env.IMAGE_REF != '' }}
+        shell: bash
+        run: bash scripts/sec03-prometheus-smoke.sh "$IMAGE_REF"
 
       - name: Smoke-test Grafana provisioning
         if: matrix.name == 'grafana'
