@@ -204,12 +204,15 @@ La V2 consolidée (#166) puis finale hors Stripe (#176) est intégrée à `main`
 
 | Suivi | État au 30 novembre 2026 |
 | --- | --- |
-| [SEC-01 #177](../../issues/177) / #178 | SonarQube + CodeQL intégrés et CI validée |
-| [SEC-02 #179](../../issues/179) / #180 | Gitleaks intégré et CI validée |
-| [SEC-03 #181](../../issues/181) / #182 | Trivy multi-images en validation |
-| [#163](../../issues/163) | Stripe différé |
-| [#112](../../issues/112) | Finalisation juridique de production |
-| [#167](../../issues/167), [#171](../../issues/171), [#139](../../issues/139) | Gouvernance, protections et releases à finaliser |
+| [SEC-01 #177](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/177) / #178 | SonarQube + CodeQL intégrés et CI validée |
+| [SEC-02 #179](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/179) / #180 | Gitleaks intégré et CI validée |
+| [SEC-03 #181](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/181) / #182 | Trivy multi-images en validation |
+| [SEC-04 #183](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/183) | SCA et SBOM — backlog |
+| [SEC-05 #184](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/184) | Kubernetes et IaC — backlog |
+| [SEC-06 #185](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/185) | DAST — backlog |
+| [#163](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/163) | Stripe différé |
+| [#112](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/112) | Finalisation juridique de production |
+| [#167](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/167), [#171](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/171), [#139](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/139) | Gouvernance, protections et releases à finaliser |
 
 Le tag historique `baseline-2026-10-19` est conservé. Les releases jury et V2 ne sont pas encore publiées ; les notes et le workflow contrôlé sont disponibles. La branche `main` est protégée ; la liste exacte des checks obligatoires reste à vérifier côté administrateur. La branche design historique contient des références uniques à conserver.
 
