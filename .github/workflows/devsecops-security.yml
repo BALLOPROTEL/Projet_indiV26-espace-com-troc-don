@@ -1,0 +1,111 @@
+name: DevSecOps Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '30 8 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devsecops-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sonar:
+    name: SonarQube Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=public
+      CATALOG_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=catalog
+      MARKETPLACE_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=marketplace
+      NOTIFICATION_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=notification
+      COMMERCE_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=commerce
+    steps:
+      - name: Checkout with full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.24.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generate real backend coverage
+        run: |
+          set -euo pipefail
+          pnpm db:generate
+          pnpm --filter api test:coverage
+          pnpm --filter catalog-service test:coverage
+          pnpm --filter marketplace-service test:coverage
+          pnpm --filter commerce-service test:coverage
+          pnpm --filter notification-service test --coverage --coverageDirectory=../../coverage/notification-service --coverageReporters=lcov
+          node scripts/sonar-normalize-lcov.mjs
+      - name: Upload coverage evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonar-coverage-${{ github.sha }}
+          path: reports/sonar/*.lcov
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Require SonarQube configuration
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SONAR_TOKEN" || -z "$SONAR_ORGANIZATION" || -z "$SONAR_PROJECT_KEY" ]]; then
+            echo "::error::SonarQube is not configured or the PR cannot access secrets. Configure SONAR_TOKEN, SONAR_ORGANIZATION and SONAR_PROJECT_KEY; do not bypass the quality gate."
+            exit 1
+          fi
+          [[ "$SONAR_ORGANIZATION" =~ ^[A-Za-z0-9._-]+$ && "$SONAR_PROJECT_KEY" =~ ^[A-Za-z0-9._:-]+$ ]] || {
+            echo "::error::Invalid SonarQube project or organization key."
+            exit 1
+          }
+      - name: Analyze and enforce Quality Gate
+        uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        with:
+          args: >
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=600
+
+  codeql:
+    name: CodeQL JavaScript TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+      - name: Analyze and publish code scanning results
+        uses: github/codeql-action/analyze@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
+        with:
+          category: /language:javascript-typescript
