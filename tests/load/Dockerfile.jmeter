@@ -17,6 +17,32 @@ RUN apk upgrade --no-cache \
   && mkdir -p /opt/load /results \
   && chown -R 10001:10001 /opt/load /results
 
+# Targeted replacements: the old JAR must exist and the new artifact must
+# match its committed digest before the old file is removed.
+COPY tests/load/security-patches.lock /tmp/security-patches.lock
+RUN set -eu; \
+    lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
+    while read -r artifact old digest; do \
+      test -n "$artifact"; \
+      test -f "$lib/$old"; \
+      jar="${artifact##*/}"; \
+      curl --proto '=https' -fsSL "https://repo.maven.apache.org/maven2/$artifact" -o "/tmp/$jar"; \
+      echo "$digest  /tmp/$jar" | sha256sum -c -; \
+      mv "/tmp/$jar" "$lib/$jar"; \
+      rm "$lib/$old"; \
+    done < /tmp/security-patches.lock; \
+    rm /tmp/security-patches.lock; \
+    test -f "$lib/freemarker-2.3.32.jar"; \
+    curl --proto '=https' -fsSL https://archive.apache.org/dist/freemarker/engine/2.3.35/binaries/apache-freemarker-bin-2.3.35.tgz -o /tmp/freemarker.tgz; \
+    echo '992b2d186f86d464439f4ef8b853a8f4179c9e1b156d76c07a6d4ec095dd3b99c8fdf2f0dd11434259e6c46d1b382b68749cded198a0ba2e023076795f6c6f0f  /tmp/freemarker.tgz' | sha512sum -c -; \
+    mkdir /tmp/freemarker; \
+    tar -xzf /tmp/freemarker.tgz -C /tmp/freemarker; \
+    jar="$(find /tmp/freemarker -type f -name freemarker.jar)"; \
+    test -f "$jar"; \
+    cp "$jar" "$lib/freemarker-2.3.35.jar"; \
+    rm "$lib/freemarker-2.3.32.jar"; \
+    rm -rf /tmp/freemarker /tmp/freemarker.tgz
+
 COPY --chown=10001:10001 tests/load/lot8-api-hpa.jmx /opt/load/plan.jmx
 
 USER 10001:10001
