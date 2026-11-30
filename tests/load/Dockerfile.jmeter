@@ -43,6 +43,16 @@ RUN set -eu; \
     rm "$lib/freemarker-2.3.32.jar"; \
     rm -rf /tmp/freemarker /tmp/freemarker.tgz
 
+# This dedicated LOT8 image runs HTTP-only JMX, not the optional Neo4j Bolt
+# protocol. Remove its complete sampler module and shaded driver together.
+RUN set -eu; \
+    lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
+    test -f "$lib/ext/ApacheJMeter_bolt.jar"; \
+    test -f "$lib/neo4j-java-driver-4.4.13.jar"; \
+    rm "$lib/ext/ApacheJMeter_bolt.jar" "$lib/neo4j-java-driver-4.4.13.jar"; \
+    test -z "$(find "$lib" -type f \( -name 'ApacheJMeter_bolt*.jar' -o -name 'neo4j-java-driver*.jar' \) -print)"; \
+    test -f "$lib/ext/ApacheJMeter_http.jar"
+
 COPY --chown=10001:10001 tests/load/lot8-api-hpa.jmx /opt/load/plan.jmx
 
 USER 10001:10001

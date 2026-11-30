@@ -47,7 +47,17 @@ for marker in required:
     if marker not in content:
         raise SystemExit(f"[FAIL] Missing JMeter marker: {marker}")
 
-print("[OK] JMeter XML parses and required parameters are present.")
+# The dedicated runner deliberately does not support Bolt/Neo4j.
+# A future plan introducing another sampler must review the image scope.
+samplers = [element for element in root.iter()
+            if element.tag.endswith("Sampler") or element.tag.endswith("SamplerProxy")]
+if not samplers or any(element.tag != "HTTPSamplerProxy" for element in samplers):
+    raise SystemExit("[FAIL] LOT8 image supports only the HTTP sampler plan.")
+if any("bolt" in element.tag.lower() or "neo4j" in element.tag.lower()
+       for element in root.iter()):
+    raise SystemExit("[FAIL] Neo4j/Bolt elements require a separately reviewed image.")
+
+print("[OK] JMeter XML parses, required parameters are present and sampler scope is HTTP.")
 PY
 
 grep -q 'ARG JMETER_VERSION=5.6.3' tests/load/Dockerfile.jmeter
