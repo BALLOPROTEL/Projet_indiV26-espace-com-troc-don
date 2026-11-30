@@ -101,6 +101,8 @@ jobs:
         if: failure()
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         shell: bash
         run: |
           set -euo pipefail
@@ -127,6 +129,18 @@ jobs:
             -H "Authorization: Bearer $SONAR_TOKEN" \
             "https://sonarcloud.io/api/qualitygates/project_status?analysisId=$analysis_id" \
             | jq '{status: .projectStatus.status, failedConditions: [.projectStatus.conditions[] | select(.status != "OK") | {metricKey, status, actualValue, errorThreshold}]}'
+
+          # Only issue metadata, never source excerpts or credentials.
+          if [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$SONAR_PROJECT_KEY" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+            curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer $SONAR_TOKEN" \
+              --get --data-urlencode "componentKeys=$SONAR_PROJECT_KEY" \
+              --data-urlencode "pullRequest=$PR_NUMBER" \
+              --data-urlencode "resolved=false" \
+              --data-urlencode "ps=100" \
+              "https://sonarcloud.io/api/issues/search" \
+              | jq '{total: .total, securityIssues: [.issues[] | select(.type == "VULNERABILITY" or any(.impacts[]?; .softwareQuality == "SECURITY")) | {key, rule, component, line, severity, type, impacts}]}'
+          fi
 
   codeql:
     name: CodeQL JavaScript TypeScript

@@ -119,6 +119,28 @@ jobs:
           docker image inspect --format 'id={{.Id}} digests={{json .RepoDigests}} architecture={{.Architecture}}' "$ref" > reports/container-security/image-identity.txt
           printf 'IMAGE_REF=%s\n' "$ref" >> "$GITHUB_ENV"
 
+      - name: Collect resolved storage build provenance
+        if: matrix.name == 'minio' || matrix.name == 'minio-init'
+        shell: bash
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          case "$MATRIX_NAME" in
+            minio) source_dir=/usr/share/minio-build ;;
+            minio-init) source_dir=/usr/share/mc-build ;;
+            *) exit 1 ;;
+          esac
+          destination=reports/container-security/source-build
+          mkdir -p "$destination"
+          container_id="$(docker create --entrypoint /bin/true "$IMAGE_REF")"
+          trap 'docker rm "$container_id" >/dev/null' EXIT
+          for name in go.mod go.sum build-info.txt LICENSE; do
+            docker cp "$container_id:$source_dir/$name" "$destination/$name"
+            test -s "$destination/$name"
+          done
+          sha256sum "$destination/go.mod" "$destination/go.sum" > "$destination/manifest.sha256"
+
       - name: Trivy vulnerability gate and JSON evidence
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         env:

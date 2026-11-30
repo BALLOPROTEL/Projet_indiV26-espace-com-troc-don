@@ -13,7 +13,9 @@ RUN git init \
   && test "$(git rev-parse HEAD)" = "${SOURCE_COMMIT}"
 
 # Resolve only explicit security upgrade targets (Go MVS can raise transitive
-# versions). Keep checksum verification; do not bypass incompatible dependencies.
+# versions). Resolve the production build graph instead of tidy's unrelated
+# upstream test graph, which refers to a removed go-openapi package.
+# The production binary still compiles readonly after module verification.
 RUN go get \
   github.com/klauspost/compress@v1.18.7 \
   github.com/prometheus/prometheus@v0.311.3 \
@@ -26,7 +28,7 @@ RUN go get \
   github.com/go-jose/go-jose/v4@v4.1.6 \
   github.com/rabbitmq/amqp091-go@v1.13.0 \
   go.opentelemetry.io/otel/sdk@v1.44.0 \
-  && go mod tidy \
+  && go list -mod=mod -deps -tags kqueue . >/dev/null \
   && go mod download \
   && go mod verify \
   && mkdir -p /out \
