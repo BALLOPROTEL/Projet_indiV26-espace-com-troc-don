@@ -25,13 +25,15 @@ RUN go get \
   github.com/buger/jsonparser@v1.1.2 \
   github.com/go-jose/go-jose/v4@v4.1.6 \
   github.com/rabbitmq/amqp091-go@v1.13.0 \
-  go.opentelemetry.io/otel/sdk@v1.43.0 \
+  go.opentelemetry.io/otel/sdk@v1.44.0 \
+  && go mod tidy \
   && go mod download \
   && go mod verify \
   && mkdir -p /out \
   && go build -mod=readonly -trimpath -tags kqueue \
       -ldflags "$(go run buildscripts/gen-ldflags.go)" -o /out/minio . \
-  && go version -m /out/minio | tee /out/build-info.txt \
+  && go version -m /out/minio > /out/build-info.txt \
+  && cat /out/build-info.txt \
   && /out/minio --version \
   && cp go.mod go.sum LICENSE /out/
 

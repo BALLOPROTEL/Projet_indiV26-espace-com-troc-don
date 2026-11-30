@@ -97,6 +97,37 @@ jobs:
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=600
 
+      - name: Report failed Quality Gate conditions
+        if: failure()
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          report=".scannerwork/report-task.txt"
+          if [[ ! -s "$report" || -z "$SONAR_TOKEN" ]]; then
+            echo "Quality Gate diagnostic unavailable: no completed scanner report."
+            exit 0
+          fi
+          task_id="$(sed -n 's/^ceTaskId=//p' "$report")"
+          if [[ ! "$task_id" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "Quality Gate diagnostic unavailable: invalid task identifier."
+            exit 0
+          fi
+          # Never trust a server URL from the scanner report or print the token.
+          task="$(curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $SONAR_TOKEN" \
+            "https://sonarcloud.io/api/ce/task?id=$task_id")"
+          analysis_id="$(jq -r '.task.analysisId // empty' <<< "$task")"
+          if [[ ! "$analysis_id" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "Quality Gate diagnostic unavailable: analysis not completed."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $SONAR_TOKEN" \
+            "https://sonarcloud.io/api/qualitygates/project_status?analysisId=$analysis_id" \
+            | jq '{status: .projectStatus.status, failedConditions: [.projectStatus.conditions[] | select(.status != "OK") | {metricKey, status, actualValue, errorThreshold}]}'
+
   codeql:
     name: CodeQL JavaScript TypeScript
     runs-on: ubuntu-latest

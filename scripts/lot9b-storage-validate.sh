@@ -52,13 +52,26 @@ assert "s3:*" not in serialized
 print("[OK] Bucket policy JSON is valid and least-privilege.")
 PY
 
-grep -q 'ARG TARGETARCH' infra/minio/Dockerfile.server
-grep -q 'ARG TARGETARCH' infra/minio/Dockerfile.mc-bootstrap
-grep -q 'MINIO_SHA256_AMD64=53e2a2cb16c5366ea6fbbc479c19ddb4c6a0948273e752f740fb1fbf27bb817c' infra/minio/Dockerfile.server
-grep -q 'MINIO_SHA256_ARM64=6c2f3142c94240206123177f4ba1e360daa5d1e0a4962e90757ef4f92c3ab57c' infra/minio/Dockerfile.server
-grep -q 'MC_VERSION=RELEASE.2025-08-13T08-35-41Z' infra/minio/Dockerfile.mc-bootstrap
-grep -q 'MC_SHA256_AMD64=01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891' infra/minio/Dockerfile.mc-bootstrap
-grep -q 'MC_SHA256_ARM64=14c8c9616cfce4636add161304353244e8de383b2e2752c0e9dad01d4c27c12c' infra/minio/Dockerfile.mc-bootstrap
+# Source builds replace the historical downloaded binary checksums.
+# Pin both upstream source revisions and assert module-integrity controls.
+grep -Fxq 'ARG SOURCE_COMMIT=9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a' infra/minio/Dockerfile.server
+grep -Fxq 'ARG SOURCE_COMMIT=7394ce0dd2a80935aded936b09fa12cbb3cb8096' infra/minio/Dockerfile.mc-bootstrap
+grep -Fq 'https://github.com/minio/minio.git' infra/minio/Dockerfile.server
+grep -Fq 'https://github.com/minio/mc.git' infra/minio/Dockerfile.mc-bootstrap
+for dockerfile in infra/minio/Dockerfile.server infra/minio/Dockerfile.mc-bootstrap; do
+  grep -Fxq 'ARG GO_IMAGE=golang:1.27.4-alpine3.24' "${dockerfile}"
+  grep -Fq 'test "$(git rev-parse HEAD)" = "${SOURCE_COMMIT}"' "${dockerfile}"
+  grep -Fq 'GOSUMDB=sum.golang.org' "${dockerfile}"
+  grep -Fq 'go mod verify' "${dockerfile}"
+  grep -Fq 'go build -mod=readonly' "${dockerfile}"
+  grep -Fq 'cp go.mod go.sum LICENSE /out/' "${dockerfile}"
+  if grep -Eq 'GOSUMDB=off|GOINSECURE=|GONOSUMDB=' "${dockerfile}"; then
+    echo "[FAIL] Module integrity bypass in ${dockerfile}"
+    exit 1
+  fi
+done
+grep -Fxq 'USER 1000:1000' infra/minio/Dockerfile.server
+grep -Fxq 'USER 10001:10001' infra/minio/Dockerfile.mc-bootstrap
 grep -q 'type: Recreate' infra/k8s/minikube/minio-deployment.yaml
 grep -q 'dockerfile: infra/minio/Dockerfile.mc-bootstrap' compose.yaml
 grep -q 'image: projet-indiv26-minio-bootstrap:lot9b-local' compose.yaml
