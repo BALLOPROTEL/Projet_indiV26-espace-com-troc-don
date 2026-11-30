@@ -4,7 +4,7 @@ Projet individuel CESI — bloc **« Superviser et assurer le développement des
 
 La V2 fait évoluer le POC DON/TROC initial vers une plateforme **Boutique + Communauté** en architecture microservices, avec identité Keycloak, stockage MinIO, événements RabbitMQ, commerce réel et paiement Stripe Checkout en mode test.
 
-> **État au 21 novembre 2026 :** la V2 consolidée est en PR #166 vers `main`. La pile fonctionnelle DON/TROC, catalogue, favoris, notifications, panier, commandes et réservation de stock est implémentée. Stripe Checkout est intégré en mode test et doit encore faire l’objet d’une recette manuelle avec secrets de test avant toute activation réelle. Le projet reste un laboratoire CESI et n’est pas déclaré production-ready.
+> **État au 30 novembre 2026 :** la V2 finale hors Stripe est intégrée à `main` (#176), avec SonarQube/CodeQL (#178) et Gitleaks (#180). Le LOT SEC-03 Trivy multi-images (#181/#182) est en validation. Les fonctionnalités métier, éditoriales et Privacy sont implémentées ; Stripe est différé (#163) et la finalisation juridique de production reste ouverte (#112). Le projet reste un laboratoire CESI, non déclaré production-ready.
 
 ## Fonctionnalités principales
 
@@ -112,9 +112,9 @@ Aucun service métier ne doit importer le Prisma Client d’un autre domaine.
 | `/parametres` | identité Keycloak réelle, préférences encore non persistées |
 | `/moderation` | modération réelle |
 | `/admin/boutique` | administration catalogue réelle |
-| `/fanzines` / lecteur | visuel, backend éditorial absent |
-| `/festival` | visuel, flux éditorial absent |
-| `/contact` | visuel, transmission backend absente |
+| `/fanzines` / lecteur | contenu éditorial persistant et administrable |
+| `/festival` | actualités persistantes et administrables |
+| `/contact` | demandes persistantes |
 
 ## Démarrage GitHub Codespaces
 
@@ -176,7 +176,12 @@ Workflows principaux :
 - M9 Web Donation Trade Quality ;
 - Jury final browser recette ;
 - Jury demo offline validation ;
-- Jury assets acquisition.
+- Jury assets acquisition ;
+- DevSecOps Security (SonarQube Cloud / CodeQL) ;
+- DevSecOps Secret Scanning (Gitleaks) ;
+- Manual controlled release (publication explicite des versions).
+
+Le workflow DevSecOps Container Security (Trivy sur 21 images/cibles AMD64) est proposé dans #182 et n’est pas encore validé.
 
 Les gates couvrent notamment :
 
@@ -189,16 +194,24 @@ Les gates couvrent notamment :
 - Kubernetes kind/Minikube de laboratoire ;
 - navigateur Chrome réel ;
 - audit de dépendances ;
-- Trivy HIGH/CRITICAL ;
+- Trivy HIGH/CRITICAL sur l’image API ;
+- SonarQube Quality Gate, CodeQL et Gitleaks (fichiers versionnés et historique accessible depuis HEAD) ;
 - tests DON/TROC, RBAC et conversations privées.
 
 ## État GitHub V2
 
-La V2 est consolidée dans la PR **#166**.
+La V2 consolidée (#166) puis finale hors Stripe (#176) est intégrée à `main`. Les anciennes PR d’implémentation sont historiques.
 
-Les anciennes PR #146 (SEO), #147 (profil) et #148 (conversations) ont divergé de la refonte ; leurs capacités utiles ont été portées manuellement dans la branche de consolidation au lieu d’être fusionnées aveuglément.
+| Suivi | État au 30 novembre 2026 |
+| --- | --- |
+| [SEC-01 #177](../../issues/177) / #178 | SonarQube + CodeQL intégrés et CI validée |
+| [SEC-02 #179](../../issues/179) / #180 | Gitleaks intégré et CI validée |
+| [SEC-03 #181](../../issues/181) / #182 | Trivy multi-images en validation |
+| [#163](../../issues/163) | Stripe différé |
+| [#112](../../issues/112) | Finalisation juridique de production |
+| [#167](../../issues/167), [#171](../../issues/171), [#139](../../issues/139) | Gouvernance, protections et releases à finaliser |
 
-La pile #150 → #164 reste historique tant que #166 n’est pas validée et intégrée.
+Le tag historique `baseline-2026-10-19` est conservé. Les releases jury et V2 ne sont pas encore publiées ; les notes et le workflow contrôlé sont disponibles. La branche `main` est protégée ; la liste exacte des checks obligatoires reste à vérifier côté administrateur. La branche design historique contient des références uniques à conserver.
 
 **Aucune fusion et aucun auto-merge sans accord explicite du propriétaire.**
 
@@ -215,11 +228,9 @@ Restent notamment :
 - rate limiting distribué incomplet ;
 - HA / sauvegardes production non démontrées ;
 - observabilité principalement centrée sur Gateway ;
-- Fanzines / Festival sans backend éditorial ;
-- Contact sans backend ;
 - préférences utilisateur non persistées ;
 - conformité légale / RGPD #112 à finaliser avant publication publique ;
-- Stripe uniquement en mode test à ce stade.
+- Stripe différé ; intégration test existante, recette réelle non validée.
 
 ## Documentation de référence
 
@@ -233,6 +244,9 @@ Restent notamment :
 - [Couverture des 24 écrans](docs/design/plateforme-2-en-1/L0-SCREEN-COVERAGE.md)
 - [Dossier preuves jury](docs/33-dossier-preuves-jury-2026-11-18.md)
 - [Soutenance 20 minutes](docs/34-soutenance-jury-20min.md)
+- [SonarQube / CodeQL](docs/38-devsecops-sonarqube.md)
+- [Notes de release V2](docs/releases/v2.0.0.md)
+- [Notes de release jury](docs/releases/jury-final-2026-11-19.md)
 
 ## Règle de travail
 
