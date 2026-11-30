@@ -44,7 +44,11 @@ docker build --pull \
   -t "${BOOTSTRAP_IMAGE}" \
   .
 
+echo "[INFO] Building hardened PostgreSQL 16 image..."
+docker build --pull -f infra/postgres/Dockerfile -t projet-indiv26-postgres:sec03-local .
+
 echo "[INFO] Loading application images into Minikube..."
+minikube image load "projet-indiv26-postgres:sec03-local"
 minikube image load "${IMAGE}"
 minikube image load "${MINIO_IMAGE}"
 minikube image load "${BOOTSTRAP_IMAGE}"

@@ -32,6 +32,8 @@ build_image() {
   docker build -t "${image}" "$@" .
 }
 
+build_image projet-indiv26-postgres:sec03-local -f infra/postgres/Dockerfile
+
 build_image projet-indiv26-legacy-api:m7-local -f apps/api/Dockerfile
 build_image projet-indiv26-legacy-migrate:m7-local --target migration -f apps/api/Dockerfile
 

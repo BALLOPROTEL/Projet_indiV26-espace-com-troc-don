@@ -22,7 +22,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: postgres
-          image: postgres:16-alpine
+          image: projet-indiv26-postgres:sec03-local
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:

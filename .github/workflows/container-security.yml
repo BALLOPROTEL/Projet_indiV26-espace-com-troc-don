@@ -64,7 +64,7 @@ jobs:
           - name: jmeter
             dockerfile: tests/load/Dockerfile.jmeter
           - name: postgres
-            image: postgres:16-alpine
+            dockerfile: infra/postgres/Dockerfile
           - name: rabbitmq
             image: rabbitmq:4.1-management-alpine
           - name: keycloak-upstream
@@ -95,7 +95,20 @@ jobs:
             if [[ -n "$BUILD_TARGET" ]]; then
               target_args=(--target "$BUILD_TARGET")
             fi
-            docker build --pull --file "$DOCKERFILE" --tag "$ref" "${target_args[@]}" .
+            # Retry a documented transient DNS failure only. Build errors and
+            # scanner findings still fail closed.
+            build_log="$(mktemp)"
+            trap 'rm -f "$build_log"' EXIT
+            for attempt in 1 2 3; do
+              if docker build --progress=plain --pull --file "$DOCKERFILE" --tag "$ref" "${target_args[@]}" . 2>&1 | tee "$build_log"; then
+                break
+              fi
+              if [[ "$attempt" -eq 3 ]] || ! grep -Eqi 'DNS: transient error|temporary failure in name resolution|Temporary failure resolving' "$build_log"; then
+                exit 1
+              fi
+              echo "::warning::Transient DNS failure during build; retry $attempt/2"
+              sleep "$((attempt * 10))"
+            done
           elif [[ -z "$DOCKERFILE" && -n "$UPSTREAM_IMAGE" && -z "$BUILD_TARGET" ]]; then
             docker pull "$UPSTREAM_IMAGE"
             docker tag "$UPSTREAM_IMAGE" "$ref"

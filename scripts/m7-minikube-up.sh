@@ -86,6 +86,7 @@ if [ "${M7_PRUNE_BUILD_CACHE:-false}" = "true" ]; then
 fi
 
 images=(
+  projet-indiv26-postgres:sec03-local
   projet-indiv26-legacy-api:m7-local
   projet-indiv26-legacy-migrate:m7-local
   projet-indiv26-gateway:m7-local

@@ -41,6 +41,9 @@ cleanup_on_error() {
 }
 trap cleanup_on_error ERR
 
+# Build the same hardened PostgreSQL 16 image used in Compose and Kubernetes.
+docker build -f infra/postgres/Dockerfile -t projet-indiv26-postgres:sec03-local .
+
 # Reproduce the old action service ports/health checks; bind only to loopback.
 docker run --detach --rm --name bootstrap-ci-postgres \
   --env POSTGRES_DB=projet_indiv26 --env POSTGRES_USER=app \
@@ -48,7 +51,7 @@ docker run --detach --rm --name bootstrap-ci-postgres \
   --publish 127.0.0.1:5432:5432 \
   --health-cmd 'pg_isready -U app -d projet_indiv26' \
   --health-interval 5s --health-timeout 3s --health-retries 10 \
-  postgres:16-alpine
+  projet-indiv26-postgres:sec03-local
 
 docker run --detach --rm --name bootstrap-ci-rabbitmq \
   --publish 127.0.0.1:5672:5672 \
