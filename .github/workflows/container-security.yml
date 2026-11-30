@@ -72,7 +72,7 @@ jobs:
           - name: prometheus
             image: prom/prometheus:v3.16.0
           - name: grafana
-            image: grafana/grafana:13.3.2
+            dockerfile: infra/grafana/Dockerfile
     steps:
       - name: Checkout without persisted credentials
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

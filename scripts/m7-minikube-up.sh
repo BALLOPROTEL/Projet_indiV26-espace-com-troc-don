@@ -102,6 +102,10 @@ images=(
   projet-indiv26-minio-bootstrap:lot9b-local
 )
 
+if [ "${M7_SKIP_OBSERVABILITY:-false}" != "true" ]; then
+  images+=(projet-indiv26-grafana:sec03-local)
+fi
+
 # A long Docker build can be interrupted by a Codespaces/Minikube restart.
 # Recover the existing profile once before importing images; never delete it.
 if ! minikube -p minikube status >/dev/null 2>&1; then

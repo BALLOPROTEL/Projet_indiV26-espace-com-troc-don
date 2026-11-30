@@ -108,7 +108,7 @@ fi
 "${KIND_CMD[@]}" create cluster   --name "${CLUSTER_NAME}"   --image "${KIND_NODE_IMAGE}"   --wait 120s   --kubeconfig "${KUBECONFIG}"
 CLUSTER_CREATED=true
 
-bash scripts/m7-build-images.sh
+M7_SKIP_OBSERVABILITY=true bash scripts/m7-build-images.sh
 
 images=(
   projet-indiv26-postgres:sec03-local
