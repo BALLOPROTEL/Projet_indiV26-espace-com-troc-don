@@ -51,6 +51,17 @@ jobs:
           pnpm --filter commerce-service test:coverage
           pnpm --filter notification-service test --coverage --coverageDirectory=../../coverage/notification-service --coverageReporters=lcov
           node scripts/sonar-normalize-lcov.mjs
+      - name: Test LCOV normalization and measure tooling coverage
+        run: |
+          set -euo pipefail
+          mkdir -p reports/sonar
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/sonar-normalize-lcov.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/tools.lcov \
+            scripts/sonar-normalize-lcov.test.mjs
       - name: Upload coverage evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -48,3 +48,7 @@ Une fois l'analyse initiale et une PR vérifiées, ajouter le check stable Sonar
 Restent hors périmètre : DAST OWASP ZAP, SBOM, scan de toutes les images, couverture LCOV Web/Gateway et règles de merge CodeQL. Le projet reste un laboratoire ; aucun scanner ne garantit à lui seul une sécurité exhaustive.
 
 Références : https://docs.sonarsource.com/sonarqube-cloud/ et https://docs.github.com/en/code-security/code-scanning.
+
+## Remédiation du premier Quality Gate PR #178
+
+L'analyse CI initiale a réellement échoué sur la couverture du nouveau code (0 %, seuil 80 %). Le normaliseur LCOV est désormais testé avec Node Test Runner, un seuil local de 80 % des lignes et un rapport `tools.lcov` importé dans Sonar. Les tests vérifient les chemins relatifs/absolus, les compteurs inchangés, les fichiers absents et les chemins hors service. Aucun seuil Sonar ni exclusion de couverture n'a été ajouté pour contourner le gate. Le verdict final reste celui de Sonar.
