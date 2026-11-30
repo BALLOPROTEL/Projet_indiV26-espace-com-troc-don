@@ -2,3 +2,6 @@ com/thoughtworks/xstream/xstream/1.4.21/xstream-1.4.21.jar xstream-1.4.20.jar f5
 net/minidev/json-smart/2.5.2/json-smart-2.5.2.jar json-smart-2.5.0.jar 4fbdedb0105cedc7f766b95c297d2e88fb6a560da48f3bbaa0cc538ea8b7bf71
 net/minidev/accessors-smart/2.5.2/accessors-smart-2.5.2.jar accessors-smart-2.5.0.jar 9b8a7bc43861d6156c021166d941fb7dddbe4463e2fa5ee88077e4b01452a836
 org/ow2/asm/asm/9.7.1/asm-9.7.1.jar asm-9.6.jar 8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281
+com/fasterxml/jackson/core/jackson-core/2.18.11/jackson-core-2.18.11.jar jackson-core-2.16.1.jar 825fa72dfb9e2f8a642322f1390dbac22c30d15ebd6dc6b3772158821ee124eb
+com/fasterxml/jackson/core/jackson-databind/2.18.11/jackson-databind-2.18.11.jar jackson-databind-2.16.1.jar 075ad94a76c3edf83e1972dc26f476361eb6b9d0e260d93fc11105509bc79cab
+com/fasterxml/jackson/core/jackson-annotations/2.18.11/jackson-annotations-2.18.11.jar jackson-annotations-2.16.1.jar 9eab0d36da981645392427eedcb087e13be542488e37f935723dc0be50d18a53
