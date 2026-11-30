@@ -38,14 +38,24 @@ RUN pnpm db:generate \
   && cp -a "${GENERATED_PRISMA_CLIENT}/." "${RUNTIME_PACKAGE_NODE_MODULES}/.prisma/client/" \
   && test -f "${RUNTIME_PACKAGE_NODE_MODULES}/.prisma/client/default.js"
 
-FROM build AS migration
+FROM ${ALPINE_IMAGE} AS migration
+
+# Retain the installed workspace and Prisma CLI, but not npm/Corepack/pnpm.
+# The CLI uses the same schema and migration files as the original pnpm script.
+RUN apk upgrade --no-cache \
+  && apk add --no-cache ca-certificates libstdc++ openssl \
+  && addgroup -g 1000 -S node \
+  && adduser -u 1000 -S -G node -h /home/node node
 
 ENV NODE_ENV=production
-ENV COREPACK_ENABLE_NETWORK=0
-
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
+COPY --from=build --chown=node:node /workspace/ /workspace/
+WORKDIR /workspace/apps/api
 USER node
-
-CMD ["pnpm", "db:deploy"]
+RUN node --version \
+  && test -f node_modules/prisma/build/index.js \
+  && test -f prisma/schema.prisma
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy", "--schema", "prisma/schema.prisma"]
 
 FROM ${ALPINE_IMAGE} AS runtime
 

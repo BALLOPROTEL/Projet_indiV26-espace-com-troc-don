@@ -28,3 +28,7 @@ La matrice est explicite et doit être mise à jour lors de chaque ajout ou chan
 5. Conserver les rapports comme preuves de soutenance. Après validation, configurer le check agrégé comme obligatoire dans les règles de main.
 
 Le succès du scan n'est pas une garantie d'absence de vulnérabilités. Les résultats varient avec la base CVE et les images amont. Le premier verdict réel reste à établir.
+
+## Remédiation 1 — images applicatives et migrations
+
+Le run #1 confirme que les dix occurrences Node.js de chacun des six runtimes hors API proviennent des modules de npm global, et les 43 occurrences Node.js de chaque cible migration proviennent de npm global et de la distribution Corepack/pnpm. Les CVE OS concernent notamment musl, zlib et OpenSSL. Les images runtime sont reconstruites sur Alpine avec Node copié depuis le build, comme l'API existante, et mise à jour des paquets OS. Les migrations conservent le workspace installé et appellent directement Prisma CLI avec le même schéma, sans transporter les gestionnaires de paquets globaux. Les stages de build gardent la version pnpm du projet. Les tests de construction vérifient Node et la présence du CLI et du schéma pour les migrations ; la recette Compose/Kubernetes doit confirmer les migrations réelles. Aucun changement de seuil, aucune exclusion. Les CVE infrastructure et celles sans correctif restent à traiter séparément. Les résultats après modification restent à confirmer par CI.
