@@ -1,0 +1,66 @@
+"""Exercise sanitized report policy and stream-based CLI."""
+import importlib.util
+import io
+import json
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location(
+    "sec06_report", Path(__file__).resolve().parents[2] / "scripts/sec06-report.py")
+policy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(policy)
+
+
+def report(*alerts, target=policy.TARGET):
+    return {"site": [{"@name": target, "alerts": list(alerts)}]}
+
+
+def alert(risk=2, rule="10001", uri=policy.TARGET + "/"):
+    return {"pluginid": rule, "riskcode": str(risk),
+            "instances": [{"uri": uri, "evidence": "not for publication"}]}
+
+
+class ReportPolicyTest(unittest.TestCase):
+    def test_clean_report(self):
+        self.assertTrue(policy.summarize(report(), 0)["passed"])
+
+    def test_warn_report(self):
+        result = policy.summarize(report(alert(), alert(), alert(1)), 2)
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["alerts"], [
+            {"rule": "10001", "risk": 1, "instances": 1},
+            {"rule": "10001", "risk": 2, "instances": 2}])
+        self.assertNotIn("not for publication", json.dumps(result))
+
+    def test_high_and_scanner_failure(self):
+        self.assertFalse(policy.summarize(report(alert(3)), 2)["passed"])
+        self.assertFalse(policy.summarize(report(), 1)["passed"])
+        with self.assertRaises(ValueError):
+            policy.summarize(report(), 3)
+
+    def test_missing_sites(self):
+        for value in ({}, {"site": []}, {"site": "invalid"}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                policy.summarize(value, 0)
+
+    def test_wrong_targets(self):
+        for value in (report(target="https://example.invalid"),
+                      report(alert(uri=policy.TARGET + ".evil.invalid/"))):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                policy.summarize(value, 0)
+
+    def test_invalid_alert(self):
+        malformed = alert()
+        malformed["instances"] = "invalid"
+        for value in (alert(4), alert(rule="invalid"), malformed):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                policy.summarize(report(value), 0)
+
+    def test_stream_cli(self):
+        for status, expected in (("0", 0), ("1", 1), ("2", 0)):
+            destination = io.StringIO()
+            self.assertEqual(policy.main([status], io.StringIO(json.dumps(report())), destination), expected)
+            self.assertEqual(json.loads(destination.getvalue())["scanner_exit_code"], int(status))
+        for argv in ([], ["3"], ["0", "extra"]):
+            with self.assertRaises(ValueError):
+                policy.main(argv, io.StringIO("{}"), io.StringIO())

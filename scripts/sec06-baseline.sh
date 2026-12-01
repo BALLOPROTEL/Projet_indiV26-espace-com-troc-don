@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # No configurable target, external host, user credentials or active scan.
-test "${GITHUB_ACTIONS:-}" = true
-test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+[[ "${GITHUB_ACTIONS:-}" == true ]]
+[[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
 project="sec06-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 network="${project}-scanner"
 work="$(mktemp -d)"
@@ -24,11 +24,11 @@ image="$(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/zaprox
 printf '%s\n' "$image" > reports/dast/scanner-image.txt
 "${compose[@]}" up -d --build --wait --wait-timeout 300 web
 web_id="$("${compose[@]}" ps -q web)"
-test -n "$web_id"
-test "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$web_id")" = "$project"
+[[ -n "$web_id" ]]
+[[ "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$web_id")" == "$project" ]]
 docker network create --internal "$network" >/dev/null
 docker network connect --alias sec06-web "$network" "$web_id"
-test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
+[[ "$(docker network inspect --format '{{.Internal}}' "$network")" == true ]]
 # Scanner user needs write permission only in this ephemeral report mount.
 chmod 0777 "$work"
 set +e
@@ -39,4 +39,7 @@ status=$?
 set -e
 printf 'ZAP exit code: %s\n' "$status"
 # Raw requests, URLs, payloads, and scanner logs are never uploaded.
-python3 scripts/sec06-report.py "$work/raw.json" reports/dast/baseline.json "$status"
+gate=0
+python3 scripts/sec06-report.py "$status" < "$work/raw.json" > reports/dast/baseline.json || gate=$?
+cat reports/dast/baseline.json
+exit "$gate"

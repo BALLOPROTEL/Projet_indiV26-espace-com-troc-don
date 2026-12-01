@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate report policy
-        run: python3 scripts/sec06-report.py --self-test
+        run: python3 -m unittest discover -s tests/dast -p 'test_*.py' -v
       - name: Start isolated application and scan
         run: bash scripts/sec06-baseline.sh
       - name: Upload sanitized evidence
