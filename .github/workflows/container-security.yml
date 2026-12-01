@@ -156,6 +156,16 @@ jobs:
           ignore-unfixed: false
           exit-code: '1'
 
+      - name: Verify JMeter Batik scan inventory
+        if: ${{ !cancelled() && matrix.name == 'jmeter' && env.IMAGE_REF != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/load/verify_sec03_batik_inventory.py reports/container-security/trivy.json
+          cid="$(docker create --entrypoint /bin/true "$IMAGE_REF")"
+          trap 'docker rm "$cid" >/dev/null' EXIT
+          docker cp "$cid:/usr/share/jmeter-build/batik.sha256" reports/container-security/batik.sha256
+
       - name: Smoke-test JMeter HTTP assertions
         if: ${{ !cancelled() && matrix.name == 'jmeter' && env.IMAGE_REF != '' }}
         shell: bash

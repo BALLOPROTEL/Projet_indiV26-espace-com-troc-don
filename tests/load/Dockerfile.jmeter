@@ -44,6 +44,30 @@ RUN set -eu; \
     rm "$lib/freemarker-2.3.32.jar"; \
     rm -rf /tmp/freemarker /tmp/freemarker.tgz
 
+# Upgrade the complete installed Batik module family, not only the two
+# vulnerable modules. The archive is verified against Apache's published SHA512.
+COPY tests/load/batik-modules.lock /tmp/batik-modules.lock
+RUN set -eu; \
+    lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
+    curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 3 --retry-max-time 180 -fsSL https://archive.apache.org/dist/xmlgraphics/batik/binaries/batik-bin-1.17.zip -o /tmp/batik.zip; \
+    echo 'a132ddfcd60b4643d86a137aabcc1f307abae06f230254fc75f43ea9b20cdc82be798679cb42473e8428a6cdd9f6d05e4aae52ea67bbc92f1d4bb74388c24014  /tmp/batik.zip' | sha512sum -c -; \
+    mkdir /tmp/batik; \
+    unzip -q /tmp/batik.zip -d /tmp/batik; \
+    mkdir -p /usr/share/jmeter-build; \
+    while IFS= read -r module; do \
+      test -n "$module"; \
+      old="$lib/batik-$module-1.16.jar"; \
+      test -f "$old"; \
+      jar="$(find /tmp/batik -type f \( -name "batik-$module.jar" -o -name "batik-$module-1.17.jar" \) -print)"; \
+      test -f "$jar" || { echo "Missing or ambiguous Batik module: $module" >&2; exit 1; }; \
+      cp "$jar" "$lib/batik-$module-1.17.jar"; \
+      rm "$old"; \
+    done < /tmp/batik-modules.lock; \
+    test -z "$(find "$lib" -maxdepth 1 -name 'batik-*-1.16.jar' -print)"; \
+    (cd "$lib" && sha256sum batik-*-1.17.jar) > /usr/share/jmeter-build/batik.sha256; \
+    cp /tmp/batik-modules.lock /usr/share/jmeter-build/batik-modules.lock; \
+    rm -rf /tmp/batik /tmp/batik.zip /tmp/batik-modules.lock
+
 # This dedicated LOT8 image runs HTTP-only JMX, not the optional Neo4j Bolt
 # protocol. Remove its complete sampler module and shaded driver together.
 RUN set -eu; \
