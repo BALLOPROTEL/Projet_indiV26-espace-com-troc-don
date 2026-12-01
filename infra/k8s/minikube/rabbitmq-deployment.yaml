@@ -72,12 +72,17 @@ spec:
               memory: 768Mi
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             - name: data
               mountPath: /var/lib/rabbitmq
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: data
           persistentVolumeClaim:
             claimName: rabbitmq-data

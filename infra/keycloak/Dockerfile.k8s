@@ -2,3 +2,9 @@ ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.2
 FROM ${KEYCLOAK_IMAGE}
 
 COPY --chown=1000:0 infra/keycloak/themes/petite-maison /opt/keycloak/themes/petite-maison
+
+# Keep the upstream Keycloak runtime UID explicit.
+USER 1000
+
+# Pre-build the PostgreSQL configuration; runtime must not re-augment Quarkus.
+RUN /opt/keycloak/bin/kc.sh build --db=postgres

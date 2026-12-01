@@ -30,11 +30,14 @@ spec:
           image: projet-indiv26-keycloak:m7-local
           imagePullPolicy: Never
           args:
-            - start-dev
+            - start
+            - --optimized
             - --import-realm
           env:
             - name: KC_DB
               value: postgres
+            - name: KC_CACHE
+              value: local
             - name: KC_DB_URL
               value: jdbc:postgresql://postgres:5432/keycloak
             - name: KC_DB_USERNAME
@@ -96,14 +99,22 @@ spec:
               memory: 1Gi
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
           volumeMounts:
+            - name: runtime-data
+              mountPath: /opt/keycloak/data
+            - name: tmp
+              mountPath: /tmp
             - name: realm
-              mountPath: /opt/keycloak/data/import/realm.json
-              subPath: realm.json
+              mountPath: /opt/keycloak/data/import
               readOnly: true
       volumes:
+        - name: runtime-data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
         - name: realm
           configMap:
             name: keycloak-realm
