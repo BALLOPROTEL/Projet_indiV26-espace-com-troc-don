@@ -2,9 +2,10 @@
 // OFFLINE only: never calls APIs, accesses Docker or changes user data.
 // --metadata verifies the planned structure; --assets must fail until the actual
 // second member, complete and attributable photos, and explicit readiness exist.
-import { readFileSync, lstatSync, realpathSync, existsSync, statSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isJuryImageFile } from './jury-image.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const directory = join(repo, 'demo', 'jury');
@@ -12,8 +13,6 @@ const meaningful = value => typeof value === 'string' && value.trim().length > 0
 const actor = value => meaningful(value) ? value.trim() : '';
 const label = (value, min, max) =>
   meaningful(value) && value.trim().length >= min && value.trim().length <= max;
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 function strictCalendarDate(value) {
   const match = typeof value === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -24,26 +23,6 @@ function strictCalendarDate(value) {
   return date.getUTCFullYear() === year &&
     date.getUTCMonth() === month - 1 && date.getUTCDate() === day &&
     date.getTime() <= Date.now();
-}
-
-function checkPhotoFile(file, expectedExt) {
-  const size = statSync(file).size;
-  if (size < 64 || size > MAX_IMAGE_BYTES) return false;
-  const bytes = readFileSync(file);
-  if (expectedExt === 'png') {
-    return bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) &&
-      bytes.subarray(12, 16).toString('ascii') === 'IHDR';
-  }
-  if (expectedExt === 'jpg' || expectedExt === 'jpeg') {
-    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff &&
-      bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
-  }
-  if (expectedExt === 'webp') {
-    return bytes.toString('ascii', 0, 4) === 'RIFF' &&
-      bytes.toString('ascii', 8, 12) === 'WEBP' &&
-      ['VP8 ', 'VP8L', 'VP8X'].includes(bytes.toString('ascii', 12, 16));
-  }
-  return false;
 }
 
 function loadRegistry(root, errors) {
@@ -127,7 +106,6 @@ export function inspectPlan(plan, { assets = false, directory: root = directory 
     }
     for (const [index, photo] of item.images.entries()) {
       const name = photo?.file;
-      const extension = typeof name === 'string' ? name.split('.').at(-1) : '';
       const prefix = typeof item.key === 'string' ? 'assets/' + item.key + '/' : '';
       const expectedNumber = String(index + 1).padStart(2, '0');
       if (typeof name !== 'string' ||
@@ -143,9 +121,7 @@ export function inspectPlan(plan, { assets = false, directory: root = directory 
       }
       const absolute = resolve(root, name);
       try {
-        if (!absolute.startsWith(resolve(root) + sep) || !existsSync(absolute) ||
-            !lstatSync(absolute).isFile() || !realpathSync(absolute).startsWith(realpathSync(root) + sep) ||
-            !checkPhotoFile(absolute, extension)) {
+        if (!isJuryImageFile(root, absolute)) {
           errors.push('Missing/invalid real image file: ' + name);
         }
       } catch {

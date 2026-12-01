@@ -7,12 +7,14 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
+import { isJuryImageFile, MAX_IMAGE_BYTES } from './jury-image.mjs';
+
+export { checkImageSignature, MAX_IMAGE_BYTES } from './jury-image.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const juryRoot = resolve(repo, 'demo', 'jury');
 const assetsRoot = resolve(juryRoot, 'assets');
 const sourceCatalogPath = resolve(assetsRoot, 'sources.json');
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_RATE_LIMIT_RETRIES = 5;
 export const BASE_RETRY_DELAY_MS = 2000;
 export const MAX_RETRY_DELAY_MS = 60000;
@@ -194,25 +196,6 @@ export function ensureSafeParentDirs(root, targetDir, { create = false } = {}) {
   return current;
 }
 
-export function checkImageSignature(bytes, extension) {
-  if (!Buffer.isBuffer(bytes) || bytes.length < 64 || bytes.length > MAX_IMAGE_BYTES) return false;
-  const ext = extension.replace(/^\./, '').toLowerCase();
-  if (ext === 'jpg' || ext === 'jpeg') {
-    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff &&
-      bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9;
-  }
-  if (ext === 'png') {
-    return bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) &&
-      bytes.subarray(12, 16).toString('ascii') === 'IHDR';
-  }
-  if (ext === 'webp') {
-    return bytes.toString('ascii', 0, 4) === 'RIFF' &&
-      bytes.toString('ascii', 8, 12) === 'WEBP' &&
-      ['VP8 ', 'VP8L', 'VP8X'].includes(bytes.toString('ascii', 12, 16));
-  }
-  return false;
-}
-
 export function validateSourceCatalog(catalog) {
   const errors = [];
   if (catalog?.version !== 1 || catalog?.provider !== 'Wikimedia Commons' ||
@@ -268,13 +251,14 @@ export function validateSourceCatalog(catalog) {
   return errors;
 }
 
-function verifyExistingFile(path) {
-  if (!existsSync(path)) return false;
-  const stat = lstatSync(path);
-  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Existing candidate is not a regular file: ' + path);
-  const bytes = readFileSync(path);
-  if (!checkImageSignature(bytes, extname(path))) throw new Error('Existing candidate is invalid: ' + path);
-  return true;
+export function verifyExistingFile(root, path) {
+  try {
+    if (isJuryImageFile(root, path)) return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+  throw new Error('Existing candidate is invalid: ' + path);
 }
 
 async function requestWithRateLimitRetry(url) {
@@ -345,7 +329,7 @@ async function fetchOne(source, mediaUrl) {
   const target = resolveAssetTarget(juryRoot, source.target);
   ensureSafeParentDirs(assetsRoot, dirname(target), { create: true });
 
-  if (verifyExistingFile(target)) {
+  if (verifyExistingFile(assetsRoot, target)) {
     console.log('SKIP valid existing: ' + source.target);
     return;
   }
@@ -382,8 +366,9 @@ async function fetchOne(source, mediaUrl) {
       createWriteStream(part, { flags: 'wx', mode: 0o644 })
     );
 
-    const bytes = readFileSync(part);
-    if (!checkImageSignature(bytes, extname(target))) throw new Error('Downloaded file signature is invalid');
+    if (!isJuryImageFile(assetsRoot, part, extname(target))) {
+      throw new Error('Downloaded file signature is invalid');
+    }
 
     ensureSafeParentDirs(assetsRoot, dirname(target), { create: false });
     renameSync(part, target);

@@ -51,6 +51,7 @@ export class ListingImagesService {
     ownerId: string,
     files: UploadedImageFile[],
   ): Promise<PublicListingImage[]> {
+    if (!Array.isArray(files)) throw new BadRequestException('An image collection is required');
     this.assertBatchSize(files.length);
 
     const listing = await this.requireEditableListing(
