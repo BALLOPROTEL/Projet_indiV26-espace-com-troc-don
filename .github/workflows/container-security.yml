@@ -156,6 +156,21 @@ jobs:
           ignore-unfixed: false
           exit-code: '1'
 
+      - name: Summarize Trivy findings without raw evidence
+        if: ${{ !cancelled() && env.IMAGE_REF != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          report=reports/container-security/trivy.json
+          test -s "$report"
+          jq -e '(.Results | type) == "array"' "$report" >/dev/null
+          jq '[.Results[]? | .Vulnerabilities[]? |
+            {id: .VulnerabilityID, package: .PkgName, installed: .InstalledVersion,
+             fixed: (.FixedVersion // ""), severity: .Severity}] |
+            group_by([.id, .package, .installed, .fixed, .severity]) |
+            map(.[0] + {occurrences: length})' "$report" > reports/container-security/findings.json
+          jq -c '.[]' reports/container-security/findings.json
+
       - name: Verify JMeter Batik scan inventory
         if: ${{ !cancelled() && matrix.name == 'jmeter' && env.IMAGE_REF != '' }}
         shell: bash
@@ -177,7 +192,7 @@ jobs:
         run: bash scripts/sec03-prometheus-smoke.sh "$IMAGE_REF"
 
       - name: Smoke-test Grafana provisioning
-        if: matrix.name == 'grafana'
+        if: ${{ !cancelled() && matrix.name == 'grafana' && env.IMAGE_REF != '' }}
         shell: bash
         run: bash scripts/sec03-grafana-smoke.sh "$IMAGE_REF"
 
