@@ -146,6 +146,18 @@ kubectl -n projet-indiv26 create secret generic rabbitmq-credentials \
 
 M7_SKIP_OBSERVABILITY=true bash scripts/m7-k8s-apply.sh
 
+# Verify the actual runtime identity and persistence on the disposable Kind PVC.
+test "$(kubectl -n projet-indiv26 exec deployment/postgres -- id -u)" = 70
+kubectl -n projet-indiv26 exec deployment/postgres -- sh -ec '
+  psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE TABLE sec03_persistence_probe (value integer PRIMARY KEY); INSERT INTO sec03_persistence_probe VALUES (42);"
+'
+kubectl -n projet-indiv26 rollout restart deployment/postgres
+kubectl -n projet-indiv26 rollout status deployment/postgres --timeout=240s
+test "$(kubectl -n projet-indiv26 exec deployment/postgres -- id -u)" = 70
+test "$(kubectl -n projet-indiv26 exec deployment/postgres -- sh -ec 'psql -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT value FROM sec03_persistence_probe"')" = 42
+kubectl -n projet-indiv26 exec deployment/postgres -- sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP TABLE sec03_persistence_probe"'
+echo "[OK] PostgreSQL runs as UID 70 and retains data after pod recreation."
+
 for deployment in legacy-api catalog-service marketplace-service notification-service commerce-service gateway web; do
   kubectl -n projet-indiv26 rollout status "deployment/${deployment}" --timeout=240s
 done

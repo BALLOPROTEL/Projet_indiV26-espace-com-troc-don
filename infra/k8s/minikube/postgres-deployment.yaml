@@ -23,6 +23,47 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # Only prepare empty volume roots. Refuse unexpected ownership of
+        # existing database files; never recursively modify or erase PGDATA.
+        - name: prepare-postgres-volume
+          image: projet-indiv26-postgres:sec03-local
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              data=/var/lib/postgresql/data
+              if [ "$(stat -c '%u:%g' "$data")" != 70:70 ]; then
+                if [ -n "$(find "$data" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+                  echo "Existing PostgreSQL volume has unexpected ownership; stop for operator review." >&2
+                  exit 1
+                fi
+                chown 70:70 "$data"
+              fi
+              chmod 0700 "$data"
+              chown 70:70 /run/postgresql
+              chmod 03775 /run/postgresql
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN, FOWNER, DAC_OVERRIDE]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: postgres-run
+              mountPath: /run/postgresql
+            - name: data
+              mountPath: /var/lib/postgresql/data
       containers:
         - name: postgres
           image: projet-indiv26-postgres:sec03-local
@@ -61,8 +102,13 @@ spec:
               cpu: 500m
               memory: 512Mi
           securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 70
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           volumeMounts:
             - name: postgres-run
               mountPath: /run/postgresql

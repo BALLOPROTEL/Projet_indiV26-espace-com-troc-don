@@ -17,3 +17,8 @@ RUN gosu --version \
     && test "$(gosu postgres id -u)" = "$(id -u postgres)" \
     && test "$(gosu postgres id -g)" = "$(id -g postgres)" \
     && gosu postgres postgres --version
+
+# PostgreSQL Alpine uses UID/GID 70; keep the existing PGDATA and named-volume layout.
+RUN test "$(id -u postgres):$(id -g postgres)" = 70:70 \
+    && test "$(stat -c '%u:%g' "$PGDATA")" = 70:70
+USER 70:70
