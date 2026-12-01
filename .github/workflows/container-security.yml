@@ -196,6 +196,64 @@ jobs:
         shell: bash
         run: bash scripts/sec03-grafana-smoke.sh "$IMAGE_REF"
 
+      # Candidate evidence only: never install or execute unreviewed JARs.
+      - name: Collect upstream checksum evidence for candidate Java fixes
+        if: ${{ !cancelled() && (matrix.name == 'jmeter' || matrix.name == 'keycloak-custom') }}
+        shell: bash
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          mkdir -p reports/container-security
+          evidence=reports/container-security/java-candidates.tsv
+          printf 'artifact\tsha256\tverification\n' > "$evidence"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          case "$MATRIX_NAME" in
+            jmeter) artifacts=(
+              org/jsoup/jsoup/1.23.2/jsoup-1.23.2.jar
+              dnsjava/dnsjava/3.6.0/dnsjava-3.6.0.jar
+              org/apache/tika/tika-core/3.2.2/tika-core-3.2.2.jar
+            ) ;;
+            keycloak-custom) artifacts=(
+              com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar
+            ) ;;
+            *) exit 1 ;;
+          esac
+          fetch() {
+            curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 1 --retry-delay 60 -fsSL "$1" -o "$2"
+          }
+          for artifact in "${artifacts[@]}"; do
+            url="https://repo.maven.apache.org/maven2/$artifact"
+            rm -f "$work/candidate.jar" "$work/candidate.checksum"
+            if ! fetch "$url" "$work/candidate.jar"; then
+              printf '%s\t-\tdownload-failed\n' "$artifact" >> "$evidence"
+              continue
+            fi
+            actual="$(sha256sum "$work/candidate.jar" | cut -d ' ' -f1)"
+            verification=unverified
+            if fetch "$url.sha256" "$work/candidate.checksum"; then
+              expected="$(awk 'NR == 1 {print tolower($1)}' "$work/candidate.checksum")"
+              if [[ "$expected" =~ ^[0-9a-f]{64}$ && "$expected" == "$actual" ]]; then
+                verification=published-sha256-match
+              else
+                verification=checksum-mismatch
+              fi
+            elif fetch "$url.sha512" "$work/candidate.checksum"; then
+              expected="$(awk 'NR == 1 {print tolower($1)}' "$work/candidate.checksum")"
+              actual512="$(sha512sum "$work/candidate.jar" | cut -d ' ' -f1)"
+              if [[ "$expected" =~ ^[0-9a-f]{128}$ && "$expected" == "$actual512" ]]; then
+                verification=published-sha512-match
+              else
+                verification=checksum-mismatch
+              fi
+            fi
+            printf '%s\t%s\t%s\n' "$artifact" "$actual" "$verification" >> "$evidence"
+          done
+          cat "$evidence"
+          # A mismatch is an error, not a candidate for the lockfile.
+          if grep -Fq checksum-mismatch "$evidence"; then exit 1; fi
+
       - name: Upload per-image evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

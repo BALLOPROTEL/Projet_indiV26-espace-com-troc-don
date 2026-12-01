@@ -79,6 +79,8 @@ jobs:
               select(.Status == "FAIL") | {target: $target, id: .ID, severity: .Severity, title: .Title}]
           ' reports/iac/dockerfiles.json reports/iac/kubernetes-source.json reports/iac/kubernetes-rendered.json > reports/iac/findings.json
           jq 'group_by(.severity) | map({severity: .[0].severity, occurrences: length})' reports/iac/findings.json
+          # Map sanitized Dockerfile slots to tracked paths without exposing configuration.
+          cat reports/iac/dockerfiles.tsv
           # Emit only rule IDs, target names and severity; never resolved configuration.
           jq -c '.[] | select(.severity == "HIGH" or .severity == "CRITICAL") | {target, id, severity}' reports/iac/findings.json
           jq -e 'all(.[]; .severity != "HIGH" and .severity != "CRITICAL")' reports/iac/findings.json >/dev/null
