@@ -7,7 +7,7 @@ ARG JMETER_SHA512=5978a1a35edb5a7d428e270564ff49d2b1b257a65e17a759d259a9283fc170
 
 RUN apk upgrade --no-cache \
   && apk add --no-cache ca-certificates curl tar \
-  && curl --proto '=https' -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" -o /tmp/jmeter.tgz \
+  && curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 3 --retry-max-time 180 -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" -o /tmp/jmeter.tgz \
   && echo "${JMETER_SHA512}  /tmp/jmeter.tgz" | sha512sum -c - \
   && tar -xzf /tmp/jmeter.tgz -C /opt \
   && rm -f /tmp/jmeter.tgz \
@@ -26,14 +26,15 @@ RUN set -eu; \
       test -n "$artifact"; \
       test -f "$lib/$old"; \
       jar="${artifact##*/}"; \
-      curl --proto '=https' -fsSL "https://repo.maven.apache.org/maven2/$artifact" -o "/tmp/$jar"; \
+      printf 'Downloading locked JMeter dependency: %s\n' "$artifact"; \
+      curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 4 --retry-max-time 120 -fsSL "https://repo.maven.apache.org/maven2/$artifact" -o "/tmp/$jar"; \
       echo "$digest  /tmp/$jar" | sha256sum -c -; \
       mv "/tmp/$jar" "$lib/$jar"; \
       rm "$lib/$old"; \
     done < /tmp/security-patches.lock; \
     rm /tmp/security-patches.lock; \
     test -f "$lib/freemarker-2.3.32.jar"; \
-    curl --proto '=https' -fsSL https://archive.apache.org/dist/freemarker/engine/2.3.35/binaries/apache-freemarker-bin-2.3.35.tgz -o /tmp/freemarker.tgz; \
+    curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 3 --retry-max-time 180 -fsSL https://archive.apache.org/dist/freemarker/engine/2.3.35/binaries/apache-freemarker-bin-2.3.35.tgz -o /tmp/freemarker.tgz; \
     echo '992b2d186f86d464439f4ef8b853a8f4179c9e1b156d76c07a6d4ec095dd3b99c8fdf2f0dd11434259e6c46d1b382b68749cded198a0ba2e023076795f6c6f0f  /tmp/freemarker.tgz' | sha512sum -c -; \
     mkdir /tmp/freemarker; \
     tar -xzf /tmp/freemarker.tgz -C /tmp/freemarker; \
