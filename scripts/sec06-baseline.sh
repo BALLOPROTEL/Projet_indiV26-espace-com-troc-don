@@ -36,8 +36,10 @@ docker network connect --alias sec06-web "$network" "$web_id"
 # Scanner user needs write permission only in this ephemeral report mount.
 chmod 0777 "$work"
 # Check the real application and authorization boundary before scanning.
-bash scripts/sec06-api-check.sh > reports/dast/api-checks.tsv
+api_status=0
+bash scripts/sec06-api-check.sh > reports/dast/api-checks.tsv || api_status=$?
 cat reports/dast/api-checks.tsv
+if [[ "$api_status" != 0 ]]; then exit "$api_status"; fi
 set +e
 docker run --rm --network "$network" --cap-drop ALL --security-opt no-new-privileges \
   -v "$work:/zap/wrk:rw" "$image" zap-baseline.py \
