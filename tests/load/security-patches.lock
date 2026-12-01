@@ -7,3 +7,4 @@ com/fasterxml/jackson/core/jackson-databind/2.18.11/jackson-databind-2.18.11.jar
 com/fasterxml/jackson/core/jackson-annotations/2.18.11/jackson-annotations-2.18.11.jar jackson-annotations-2.16.1.jar 9eab0d36da981645392427eedcb087e13be542488e37f935723dc0be50d18a53
 org/apache/httpcomponents/core5/httpcore5/5.4.3/httpcore5-5.4.3.jar httpcore5-5.2.4.jar 18bfbbabb478dfb67f31aeaf428c387f3c3df654582e1309f708ee1f3086830a
 org/apache/httpcomponents/core5/httpcore5-h2/5.4.3/httpcore5-h2-5.4.3.jar httpcore5-h2-5.2.4.jar c7db7026b8e2dea39132b04a6069f6671e2858309b20a146ec5c7dd6ed73a0b6
+org/jsoup/jsoup/1.23.2/jsoup-1.23.2.jar jsoup-1.17.1.jar e9d8c856856680427f096d156f02a414289985c930998fcb519ce5be39b42003
