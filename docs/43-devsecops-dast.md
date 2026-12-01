@@ -26,3 +26,6 @@ Reference: https://www.zaproxy.org/docs/docker/baseline-scan/
 - Disable Next.js X-Powered-By (ZAP 10037). CSP 10055 is retained for triage; do not blindly weaken or enforce a policy that breaks hydration/login.
 - Fixed loopback HTTP assertions for public listings/products, anonymous protected routes, synthetic USER and ADMIN access. Read-only GETs, no token/body in artifacts, no configurable host. Separate anonymous passive ZAP baseline seeded at `/api/listings`.
 - Authenticated checks are deterministic HTTP/RBAC checks, not yet authenticated ZAP spidering. HTTPS, full authorization coverage and CSP refinement remain outstanding.
+
+## Increment 3 — CSP triage
+Add the same-origin form-action directive to the existing policy (Keycloak login is initiated via its JavaScript redirect). Browser regression tests must pass. Preserve sanitized ZAP alertRef sub-rule identifiers and distinguish Web/API seed reports; no raw payload, URL or token is exported. Remaining CSP findings require targeted triage; no claim of complete CSP coverage.

@@ -5,7 +5,9 @@ import sys
 
 TARGET = "http://sec06-web:3001"
 
-def summarize(report, exit_code):
+def summarize(report, exit_code, scope="web"):
+    if scope not in ("web", "api"):
+        raise ValueError("Invalid report scope")
     if exit_code not in (0, 1, 2):
         raise ValueError("Scanner execution failed")
     sites = report.get("site")
@@ -18,8 +20,11 @@ def summarize(report, exit_code):
         for alert in site["alerts"]:
             plugin = str(alert["pluginid"])
             risk = int(alert["riskcode"])
+            variant = str(alert.get("alertRef", plugin))
             if not re.fullmatch(r"[0-9]+", plugin) or risk not in (0, 1, 2, 3):
                 raise ValueError("Invalid rule ID or risk")
+            if not re.fullmatch(re.escape(plugin) + r"(?:-[0-9]+)?", variant):
+                raise ValueError("Invalid rule variant")
             instances = alert.get("instances", [])
             if not isinstance(instances, list):
                 raise ValueError("Invalid instances")
@@ -27,18 +32,18 @@ def summarize(report, exit_code):
                 uri = instance.get("uri", "")
                 if not (uri == TARGET or uri.startswith(TARGET + "/")):
                     raise ValueError("Unexpected instance target")
-            key = (plugin, risk)
+            key = (plugin, risk, variant)
             alerts[key] = alerts.get(key, 0) + len(instances)
-    return {"scope": "anonymous-passive-web", "target": TARGET,
+    return {"scope": "anonymous-passive-" + scope, "target": TARGET,
             "scanner_exit_code": exit_code,
-            "alerts": [{"rule": k[0], "risk": k[1], "instances": v}
+            "alerts": [{"rule": k[0], "risk": k[1], "variant": k[2], "instances": v}
                        for k, v in sorted(alerts.items())],
             "passed": exit_code != 1 and not any(k[1] == 3 for k in alerts)}
 
 def main(argv, source, destination):
-    if len(argv) != 1 or argv[0] not in ("0", "1", "2"):
+    if len(argv) != 2 or argv[0] not in ("0", "1", "2") or argv[1] not in ("web", "api"):
         raise ValueError("Invalid scanner status")
-    result = summarize(json.load(source), int(argv[0]))
+    result = summarize(json.load(source), int(argv[0]), argv[1])
     json.dump(result, destination, indent=2)
     destination.write("\n")
     print("ZAP baseline gate:", "PASS" if result["passed"] else "FAIL",

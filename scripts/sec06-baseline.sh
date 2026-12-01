@@ -49,7 +49,7 @@ set -e
 printf 'ZAP exit code: %s\n' "$status"
 # Raw requests, URLs, payloads, and scanner logs are never uploaded.
 gate=0
-python3 scripts/sec06-report.py "$status" < "$work/raw.json" > reports/dast/baseline.json || gate=$?
+python3 scripts/sec06-report.py "$status" web < "$work/raw.json" > reports/dast/baseline.json || gate=$?
 cat reports/dast/baseline.json
 if [[ "$gate" != 0 ]]; then exit "$gate"; fi
 # Separate passive scan seeded at a public API route; no auth token or active scan.
@@ -59,6 +59,6 @@ docker run --rm --network "$network" --cap-drop ALL --security-opt no-new-privil
   -v "$work:/zap/wrk:rw" "$image" zap-baseline.py \
   -t http://sec06-web:3001/api/listings -m 1 -T 10 -J raw.json > "$work/scanner-api.log" 2>&1 || status=$?
 gate=0
-python3 scripts/sec06-report.py "$status" < "$work/raw.json" > reports/dast/api-baseline.json || gate=$?
+python3 scripts/sec06-report.py "$status" api < "$work/raw.json" > reports/dast/api-baseline.json || gate=$?
 cat reports/dast/api-baseline.json
 exit "$gate"

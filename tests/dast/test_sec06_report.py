@@ -28,8 +28,8 @@ class ReportPolicyTest(unittest.TestCase):
         result = policy.summarize(report(alert(), alert(), alert(1)), 2)
         self.assertTrue(result["passed"])
         self.assertEqual(result["alerts"], [
-            {"rule": "10001", "risk": 1, "instances": 1},
-            {"rule": "10001", "risk": 2, "instances": 2}])
+            {"rule": "10001", "risk": 1, "variant": "10001", "instances": 1},
+            {"rule": "10001", "risk": 2, "variant": "10001", "instances": 2}])
         self.assertNotIn("not for publication", json.dumps(result))
 
     def test_high_and_scanner_failure(self):
@@ -56,11 +56,25 @@ class ReportPolicyTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 policy.summarize(report(value), 0)
 
+    def test_variants_and_scope(self):
+        first = alert(rule="10055")
+        second = alert(rule="10055")
+        first["alertRef"] = "10055-4"
+        second["alertRef"] = "10055-13"
+        result = policy.summarize(report(first, second), 2, "api")
+        self.assertEqual(result["scope"], "anonymous-passive-api")
+        self.assertEqual({a["variant"] for a in result["alerts"]}, {"10055-4", "10055-13"})
+        second["alertRef"] = "unexpected"
+        with self.assertRaises(ValueError):
+            policy.summarize(report(second), 2)
+        with self.assertRaises(ValueError):
+            policy.summarize(report(), 0, "unknown")
+
     def test_stream_cli(self):
         for status, expected in (("0", 0), ("1", 1), ("2", 0)):
             destination = io.StringIO()
-            self.assertEqual(policy.main([status], io.StringIO(json.dumps(report())), destination), expected)
+            self.assertEqual(policy.main([status, "web"], io.StringIO(json.dumps(report())), destination), expected)
             self.assertEqual(json.loads(destination.getvalue())["scanner_exit_code"], int(status))
-        for argv in ([], ["3"], ["0", "extra"]):
+        for argv in ([], ["3", "web"], ["0", "extra"], ["0"]):
             with self.assertRaises(ValueError):
                 policy.main(argv, io.StringIO("{}"), io.StringIO())
