@@ -1,0 +1,159 @@
+name: DevSecOps Dependency Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '15 9 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: SCA pnpm all dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.24.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Verify committed manifests and frozen lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --lockfile-only --frozen-lockfile --ignore-scripts
+          git diff --exit-code -- package.json apps/ pnpm-workspace.yaml pnpm-lock.yaml
+      - name: Audit production and development dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/sca
+          status=0
+          pnpm audit --json --audit-level=high > reports/sca/pnpm-audit-all.json || status=$?
+          # pnpm 10 may exit 1 for lower-severity advisories even with --audit-level=high.
+          # Require a complete, non-error report and a recognized exit status.
+          jq -e '
+            def count: type == "number" and . >= 0 and floor == .;
+            type == "object" and (has("error") | not) and
+            (.actions | type == "array") and
+            (.advisories | type == "object") and
+            (.metadata.totalDependencies | count and . > 0) and
+            (.metadata.vulnerabilities |
+              type == "object" and
+              (.info | count) and (.low | count) and (.moderate | count) and
+              (.high | count) and (.critical | count))
+          ' reports/sca/pnpm-audit-all.json >/dev/null
+          jq '.metadata.vulnerabilities' reports/sca/pnpm-audit-all.json
+          if [[ "$status" -gt 1 ]]; then
+            echo "::error::pnpm audit technical failure."
+            exit "$status"
+          fi
+          jq -e '.metadata.vulnerabilities | .high == 0 and .critical == 0' reports/sca/pnpm-audit-all.json >/dev/null
+          if [[ "$status" -eq 1 ]]; then
+            # A nonzero status is admissible only when real lower-level advisories explain it.
+            jq -e '
+              (.metadata.vulnerabilities | .info + .low + .moderate > 0) and
+              (.advisories | length > 0) and
+              ([.advisories[] | .severity] | all(. == "info" or . == "low" or . == "moderate"))
+            ' reports/sca/pnpm-audit-all.json >/dev/null
+          fi
+          echo "SCA pnpm HIGH/CRITICAL gate passed."
+      - name: Upload pnpm audit evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sca-pnpm-${{ github.sha }}
+          path: reports/sca/pnpm-audit-all.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  lockfile:
+    name: SCA lockfile and CycloneDX SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        id: setup
+        with:
+          version: v0.70.0
+      - name: Generate and validate lockfile SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/sca
+          sha256sum pnpm-lock.yaml > reports/sca/pnpm-lock.sha256
+          trivy --version > reports/sca/trivy-version.txt
+          trivy fs --include-dev-deps --format cyclonedx \
+            --output reports/sca/pnpm-lock.cdx.json pnpm-lock.yaml
+          jq -e '
+            .bomFormat == "CycloneDX" and
+            (.specVersion | type == "string") and
+            (.components | type == "array" and length > 0) and
+            ([.components[].name] | index("react") != null and
+              index("ts-jest") != null and index("handlebars") != null)
+          ' reports/sca/pnpm-lock.cdx.json >/dev/null
+          jq '{specVersion, components: (.components | length)}' reports/sca/pnpm-lock.cdx.json
+      - name: Scan locked production and development dependencies
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports/sca
+          trivy fs --scanners vuln --include-dev-deps --list-all-pkgs \
+            --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null \
+            --format json --output reports/sca/trivy-lock.json --exit-code 1 pnpm-lock.yaml
+      - name: Verify scanner inventory
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq -e '
+            [.Results[]? | .Packages[]? | .Name] |
+            index("react") != null and index("ts-jest") != null and index("handlebars") != null
+          ' reports/sca/trivy-lock.json >/dev/null
+          sha256sum -c reports/sca/pnpm-lock.sha256
+      - name: Upload SBOM and scan evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sca-lockfile-${{ github.sha }}
+          path: reports/sca/
+          if-no-files-found: warn
+          retention-days: 30
+
+  gate:
+    name: SCA all dependencies gate
+    runs-on: ubuntu-latest
+    needs: [audit, lockfile]
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - name: Require audit and lockfile scan success
+        shell: bash
+        env:
+          AUDIT_RESULT: ${{ needs.audit.result }}
+          LOCKFILE_RESULT: ${{ needs.lockfile.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$AUDIT_RESULT" != success || "$LOCKFILE_RESULT" != success ]]; then
+            echo "::error::Audit, SBOM or lockfile scan did not pass."
+            exit 1
+          fi
+          echo "SCA gate passed."
