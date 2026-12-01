@@ -37,6 +37,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  poweredByHeader: false,
   reactStrictMode: true,
   async rewrites() {
     const apiInternalUrl = process.env.API_INTERNAL_URL;
