@@ -25,3 +25,16 @@ Démarrage indépendant de SEC-03 (#181) sur une branche issue de main protégé
 - https://trivy.dev/docs/latest/guide/supply-chain/sbom/
 
 Aucune modification de dépendance à ce stade. Pas de service payant supplémentaire. Stripe, déploiement et migration MinIO hors périmètre.
+
+## Premier run — 1 décembre 2026
+
+[Run SCA #1](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/46599540765) : les deux jobs d'audit et le gate agrégé échouent sur des vulnérabilités réelles, pas sur une erreur de génération. CycloneDX 1.6 : 979 composants ; inventaire Trivy : 978 entrées, avec les témoins React, ts-jest et Handlebars présents. Le compteur pnpm annonce 983 dépendances ; les périmètres et méthodes de comptage diffèrent, donc aucune affirmation de couverture exhaustive. Rapports JSON réellement examinés : artifact pnpm 15462204739 et lockfile/SBOM 15463042549. Bootstrap #870, Sonar/CodeQL #29 et Gitleaks #26 SUCCESS.
+
+| Paquet | Version | Correctif minimum | Alertes pnpm |
+| --- | --- | --- | --- |
+| handlebars via ts-jest | 4.7.9 | 4.7.10 | CVE-2026-106445 et CVE-2026-106446 CRITICAL |
+| cross-spawn via eslint | 7.0.6 | 7.1.0 | CVE-2026-137199 CRITICAL |
+| vite via vitest | 8.3.1 | 8.3.3 | CVE-2026-112942 HIGH |
+| zod via eslint-config-next / eslint-plugin-react-hooks | 4.6.5 | 4.6.6 | CVE-2023-54404 HIGH |
+
+pnpm : 3 CRITICAL, 2 HIGH, 14 MODERATE et 3 LOW. Trivy : 2 CRITICAL Handlebars, 1 HIGH Vite. Conserver les deux scanners. Les correctifs proposés sont des overrides ciblés sur les versions vulnérables, à confirmer par la résolution effective de pnpm et les tests. Le registre npm est inaccessible depuis l'environnement de travail local (DNS), donc ajout d'un job temporaire de préparation sur la seule PR SEC-04 : génère avec pnpm 10.24.0 sans scripts d'installation, vérifie le lockfile gelé, produit les deux fichiers, leur diff et empreintes SHA256, puis audite séparément le candidat. Aucun write token, aucune mutation automatique du dépôt, aucun remplacement des vrais rapports SCA par un rapport candidat. Le manifeste et le lockfile commis restent inchangés jusqu'à revue et application atomique des fichiers générés. Le job permanent d'audit vérifie aussi la cohérence du lockfile gelé. Retirer le job candidat après intégration du patch. Les tests applicatifs sont obligatoires avant fusion ; aucun seuil abaissé. SEC-03 demeure indépendant et ouvert (19 occurrences, 14 sans fix indiqué).
