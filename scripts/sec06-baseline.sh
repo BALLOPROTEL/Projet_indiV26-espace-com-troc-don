@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# No configurable target, external host, user credentials or active scan.
+test "${GITHUB_ACTIONS:-}" = true
+test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+project="sec06-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+network="${project}-scanner"
+work="$(mktemp -d)"
+mkdir -p reports/dast
+compose=(docker compose --env-file /dev/null -p "$project" -f compose.yaml)
+cleanup() {
+  local status=$?
+  trap - EXIT
+  "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup EXIT
+# Pull official scanner before isolating it; record the exact resolved digest.
+docker pull ghcr.io/zaproxy/zaproxy:stable
+image="$(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/zaproxy/zaproxy:stable)"
+[[ "$image" =~ ^ghcr\.io/zaproxy/zaproxy@sha256:[a-f0-9]{64}$ ]]
+printf '%s\n' "$image" > reports/dast/scanner-image.txt
+"${compose[@]}" up -d --build --wait --wait-timeout 300 web
+web_id="$("${compose[@]}" ps -q web)"
+test -n "$web_id"
+test "$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$web_id")" = "$project"
+docker network create --internal "$network" >/dev/null
+docker network connect --alias sec06-web "$network" "$web_id"
+test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
+# Scanner user needs write permission only in this ephemeral report mount.
+chmod 0777 "$work"
+set +e
+docker run --rm --network "$network" --cap-drop ALL --security-opt no-new-privileges \
+  -v "$work:/zap/wrk:rw" "$image" zap-baseline.py \
+  -t http://sec06-web:3001 -m 2 -T 10 -J raw.json > "$work/scanner.log" 2>&1
+status=$?
+set -e
+printf 'ZAP exit code: %s\n' "$status"
+# Raw requests, URLs, payloads, and scanner logs are never uploaded.
+python3 scripts/sec06-report.py "$work/raw.json" reports/dast/baseline.json "$status"
