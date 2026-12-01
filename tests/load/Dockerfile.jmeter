@@ -68,6 +68,17 @@ RUN set -eu; \
     cp /tmp/batik-modules.lock /usr/share/jmeter-build/batik-modules.lock; \
     rm -rf /tmp/batik /tmp/batik.zip /tmp/batik-modules.lock
 
+# Follow Apache JMeter's merged 5.6.x security backport (PR 6701):
+# remove the optional parser monolith, retain tika-core for MIME detection.
+# This image is dedicated to LOT8 HTTP load testing, not document extraction.
+RUN set -eu; \
+    lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
+    test -f "$lib/tika-parsers-1.28.5.jar"; \
+    test -f "$lib/tika-core-1.28.5.jar"; \
+    rm "$lib/tika-parsers-1.28.5.jar"; \
+    test -z "$(find "$lib" -type f -name 'tika-parsers*.jar' -print)"; \
+    test -f "$lib/tika-core-1.28.5.jar"
+
 # This dedicated LOT8 image runs HTTP-only JMX, not the optional Neo4j Bolt
 # protocol. Remove its complete sampler module and shaded driver together.
 RUN set -eu; \
