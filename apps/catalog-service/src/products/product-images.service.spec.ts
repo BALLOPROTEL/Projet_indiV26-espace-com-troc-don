@@ -59,6 +59,15 @@ describe('ProductImagesService', () => {
     jest.clearAllMocks();
   });
 
+  it('refuses a missing multipart collection without accessing the product', async () => {
+    await expect(
+      // @ts-expect-error Keep the runtime boundary covered as well as the typed caller.
+      service.replaceImages('product-1', null),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(product.findUnique).not.toHaveBeenCalled();
+    expect(storage.assertReady).not.toHaveBeenCalled();
+  });
+
   it('rejects an empty product image batch', async () => {
     await expect(
       service.replaceImages('product-1', []),

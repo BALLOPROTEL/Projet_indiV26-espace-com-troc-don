@@ -7,6 +7,8 @@ on:
       - 'demo/jury/**'
       - 'scripts/jury-demo-validate.mjs'
       - 'scripts/jury-demo-validate.test.mjs'
+      - 'scripts/jury-image.mjs'
+      - 'scripts/jury-image.test.mjs'
       - 'scripts/jury-keycloak-preflight.mjs'
       - 'scripts/jury-keycloak-preflight.test.mjs'
       - 'scripts/jury-realm-prepare.mjs'
@@ -50,7 +52,7 @@ jobs:
       - name: Validate candidate media catalog without network
         run: node scripts/jury-assets-fetch.mjs --check
       - name: Test guarded media acquisition helpers
-        run: node --test scripts/jury-assets-fetch.test.mjs
+        run: node --test scripts/jury-assets-fetch.test.mjs scripts/jury-image.test.mjs
       - name: Detect curated bundle readiness
         id: readiness
         run: |

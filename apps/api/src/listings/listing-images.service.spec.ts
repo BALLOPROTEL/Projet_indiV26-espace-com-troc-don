@@ -158,6 +158,15 @@ describe('ListingImagesService', () => {
     }
   });
 
+  it('rejects a missing multipart collection before looking up the listing', async () => {
+    await expect(
+      // @ts-expect-error The multipart boundary can supply an invalid runtime value.
+      service.replaceOwnedImages('listing-1', 'owner-1', null),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(listingApi.findUnique).not.toHaveBeenCalled();
+    expect(storage.assertReady).not.toHaveBeenCalled();
+  });
+
   it('rejects batches outside the 5 to 8 image range before storage access', async () => {
     await expect(
       service.replaceOwnedImages(
