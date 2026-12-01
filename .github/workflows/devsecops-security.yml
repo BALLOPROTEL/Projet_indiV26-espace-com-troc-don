@@ -62,12 +62,24 @@ jobs:
             --test-reporter-destination=stdout \
             --test-reporter-destination=reports/sonar/tools.lcov \
             scripts/sonar-normalize-lcov.test.mjs
+      - name: Test Compose policy and measure Python coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/sec05-coverage"
+          python="$RUNNER_TEMP/sec05-coverage/bin/python"
+          "$python" -m pip install --disable-pip-version-check --only-binary=:all: coverage==7.6.12
+          "$python" -m coverage run --include='*/scripts/sec05_compose_policy.py' -m unittest discover -s tests/iac -p 'test_*.py' -v
+          "$python" -m coverage report --fail-under=80
+          "$python" -m coverage xml -o reports/sonar/compose-policy.xml
       - name: Upload coverage evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sonar-coverage-${{ github.sha }}
-          path: reports/sonar/*.lcov
+          path: |
+            reports/sonar/*.lcov
+            reports/sonar/compose-policy.xml
           if-no-files-found: warn
           retention-days: 14
       - name: Require SonarQube configuration
