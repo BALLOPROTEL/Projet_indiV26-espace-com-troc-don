@@ -214,8 +214,8 @@ jobs:
           case "$MATRIX_NAME" in
             jmeter) artifacts=(
               org/jsoup/jsoup/1.23.2/jsoup-1.23.2.jar
-              dnsjava/dnsjava/3.6.0/dnsjava-3.6.0.jar
-              org/apache/tika/tika-core/3.2.2/tika-core-3.2.2.jar
+              dnsjava/dnsjava/3.7.1/dnsjava-3.7.1.jar
+              org/apache/tika/tika-core/3.4.0/tika-core-3.4.0.jar
             ) ;;
             keycloak-custom) artifacts=(
               com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar

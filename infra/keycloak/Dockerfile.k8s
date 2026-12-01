@@ -1,4 +1,5 @@
 ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.2
+FROM ${KEYCLOAK_IMAGE} AS keycloak-base
 FROM alpine:3.24.1 AS guava-fetch
 RUN apk add --no-cache ca-certificates curl unzip \
     && curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 60 -fsSL \
@@ -6,7 +7,23 @@ RUN apk add --no-cache ca-certificates curl unzip \
     && echo 'b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c  /tmp/guava.jar' | sha256sum -c - \
     && unzip -p /tmp/guava.jar META-INF/maven/com.google.guava/guava/pom.properties | grep -Fx 'version=33.7.2-jre'
 
-FROM ${KEYCLOAK_IMAGE}
+# UBI Micro has no package manager. Update the original RPM database and
+# libraries together in a UBI builder, using only official redistributable repos.
+FROM registry.access.redhat.com/ubi9/ubi:latest AS sqlite-patch
+COPY --from=keycloak-base / /mnt/rootfs/
+RUN set -eux; \
+    rpm --root /mnt/rootfs -q sqlite-libs; \
+    dnf -y --installroot /mnt/rootfs --releasever 9 \
+      --disablerepo='*' --enablerepo=ubi-9-baseos-rpms --enablerepo=ubi-9-appstream-rpms \
+      --setopt=gpgcheck=1 --setopt=install_weak_deps=False \
+      upgrade sqlite-libs; \
+    rpm --root /mnt/rootfs -q sqlite-libs; \
+    dnf -y --installroot /mnt/rootfs --releasever 9 clean all; \
+    rm -rf /mnt/rootfs/var/cache/dnf
+
+FROM keycloak-base
+# Preserve the original image metadata, entrypoint and UID.
+COPY --from=sqlite-patch /mnt/rootfs/ /
 
 COPY --chown=1000:0 infra/keycloak/themes/petite-maison /opt/keycloak/themes/petite-maison
 
