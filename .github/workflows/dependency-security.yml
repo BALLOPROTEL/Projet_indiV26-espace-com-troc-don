@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           pnpm install --lockfile-only --frozen-lockfile --ignore-scripts
-          git diff --exit-code -- package.json pnpm-workspace.yaml pnpm-lock.yaml
+          git diff --exit-code -- package.json apps/ pnpm-workspace.yaml pnpm-lock.yaml
       - name: Audit production and development dependency graph
         shell: bash
         run: |
@@ -142,34 +142,25 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sec04-candidate"
-          node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from 'node:fs';
-          const path = 'package.json';
-          const pkg = JSON.parse(readFileSync(path, 'utf8'));
-          const fixes = {
-            'handlebars@4.7.9': '4.7.10',
-            'cross-spawn@7.0.6': '7.1.0',
-            'vite@8.3.1': '8.3.3',
-            'zod@4.6.5': '4.6.6',
-          };
-          for (const [selector, version] of Object.entries(fixes)) {
-            if (pkg.pnpm.overrides[selector] &&
-                pkg.pnpm.overrides[selector] !== version) {
-              throw new Error('Conflicting override: ' + selector);
-            }
-            pkg.pnpm.overrides[selector] = version;
-          }
-          writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
-          NODE
+          jq '.pnpm.overrides += {
+            "handlebars@4.7.9": "4.7.10",
+            "cross-spawn@7.0.6": "7.1.0",
+            "vite": "8.3.3",
+            "zod@4.6.5": "4.6.6"
+          }' package.json > "$RUNNER_TEMP/sec04-candidate/package.new.json"
+          mv "$RUNNER_TEMP/sec04-candidate/package.new.json" package.json
+          pnpm --filter web add --save-dev --save-exact vite@8.3.3 --lockfile-only --ignore-scripts
           pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
           pnpm install --lockfile-only --frozen-lockfile --ignore-scripts
-          git diff --check -- package.json pnpm-lock.yaml
-          git diff --no-ext-diff --binary -- package.json pnpm-lock.yaml > "$RUNNER_TEMP/sec04-candidate/remediation.patch"
+          git diff --check -- package.json apps/web/package.json pnpm-lock.yaml
+          git diff --no-ext-diff --binary -- package.json apps/web/package.json pnpm-lock.yaml > "$RUNNER_TEMP/sec04-candidate/remediation.patch"
           test -s "$RUNNER_TEMP/sec04-candidate/remediation.patch"
+          mkdir -p "$RUNNER_TEMP/sec04-candidate/apps/web"
           cp package.json pnpm-lock.yaml "$RUNNER_TEMP/sec04-candidate/"
+          cp apps/web/package.json "$RUNNER_TEMP/sec04-candidate/apps/web/package.json"
           (
             cd "$RUNNER_TEMP/sec04-candidate"
-            sha256sum package.json pnpm-lock.yaml remediation.patch > manifest.sha256
+            sha256sum package.json apps/web/package.json pnpm-lock.yaml remediation.patch > manifest.sha256
             cat manifest.sha256
           )
           echo 'Candidate diff only; not committed and not the SCA gate.'
