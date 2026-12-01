@@ -1,10 +1,28 @@
 ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.2
+FROM alpine:3.24.1 AS guava-fetch
+RUN apk add --no-cache ca-certificates curl unzip \
+    && curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 60 -fsSL \
+      https://repo.maven.apache.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar -o /tmp/guava.jar \
+    && echo 'b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c  /tmp/guava.jar' | sha256sum -c - \
+    && unzip -p /tmp/guava.jar META-INF/maven/com.google.guava/guava/pom.properties | grep -Fx 'version=33.7.2-jre'
+
 FROM ${KEYCLOAK_IMAGE}
 
 COPY --chown=1000:0 infra/keycloak/themes/petite-maison /opt/keycloak/themes/petite-maison
 
 # Keep the upstream Keycloak runtime UID explicit.
 USER 1000
+
+# Keep the original Quarkus distribution path, which is referenced by its
+# serialized application model. The actual JAR content and Maven metadata
+# are 33.7.2-jre, not 33.6.0-jre; the locked digest is checked after copying.
+COPY --from=guava-fetch --chown=1000:0 /tmp/guava.jar /tmp/guava-patched.jar
+RUN set -eu; \
+    set -- /opt/keycloak/lib/lib/main/*guava-33.6.0-jre.jar; \
+    test "$#" -eq 1; test -f "$1"; \
+    cp /tmp/guava-patched.jar "$1"; \
+    printf '%s  %s\n' b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c "$1" | sha256sum -c -; \
+    rm /tmp/guava-patched.jar
 
 # Pre-build the PostgreSQL configuration; runtime must not re-augment Quarkus.
 RUN /opt/keycloak/bin/kc.sh build --db=postgres
