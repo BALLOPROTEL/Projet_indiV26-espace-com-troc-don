@@ -250,6 +250,23 @@ jobs:
                 verification=checksum-mismatch
               fi
             fi
+            # Apache publishes signed Maven artifacts; use the project-owned
+            # KEYS file, not a key retrieved from an untrusted signature/keyserver.
+            if [[ "$verification" == unverified && "$artifact" == org/apache/tika/* ]]; then
+              mkdir -m 700 "$work/tika-gnupg"
+              if fetch https://downloads.apache.org/tika/KEYS "$work/tika.keys" \
+                && fetch "$url.asc" "$work/candidate.asc" \
+                && gpg --no-options --batch --homedir "$work/tika-gnupg" --import "$work/tika.keys" >/dev/null 2>&1; then
+                if gpg --no-options --batch --no-auto-key-retrieve --homedir "$work/tika-gnupg" \
+                  --status-fd 1 --verify "$work/candidate.asc" "$work/candidate.jar" > "$work/tika.signature" 2>/dev/null \
+                  && grep -Eq '^\[GNUPG:\] VALIDSIG [0-9A-F]{40,64} ' "$work/tika.signature"; then
+                  verification=published-apache-signature-match
+                  grep -E '^\[GNUPG:\] VALIDSIG [0-9A-F]{40,64} ' "$work/tika.signature"
+                else
+                  verification=checksum-mismatch
+                fi
+              fi
+            fi
             printf '%s\t%s\t%s\n' "$artifact" "$actual" "$verification" >> "$evidence"
           done
           cat "$evidence"

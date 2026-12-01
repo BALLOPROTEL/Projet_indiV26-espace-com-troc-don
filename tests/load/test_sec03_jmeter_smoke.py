@@ -56,9 +56,39 @@ def run_case(image, port, path, expected, successful, directory):
                        stdout=subprocess.DEVNULL)
 
 
+def verify_dns_compatibility(image):
+    # Exercise JMeter 5.6.3's compiled DNSCacheManager against dnsjava 3.x.
+    # No external DNS access: the container has only its loopback network.
+    script = """
+import org.apache.jmeter.util.JMeterUtils
+import org.apache.jmeter.protocol.http.control.DNSCacheManager
+import org.xbill.DNS.ExtendedResolver
+JMeterUtils.setJMeterHome('/opt/jmeter')
+JMeterUtils.loadJMeterProperties('/opt/jmeter/bin/jmeter.properties')
+JMeterUtils.initLocale()
+def resolver = new ExtendedResolver(['127.0.0.1'] as String[])
+resolver.setTimeout(1, 0)
+assert resolver.getResolvers().length == 1
+def manager = new DNSCacheManager()
+manager.setCustomResolver(true)
+manager.addServer('127.0.0.1')
+def copy = manager.clone()
+def addresses = copy.resolve('localhost')
+assert addresses.length > 0
+assert addresses.every { it.isLoopbackAddress() }
+println('[OK] JMeter DNSCacheManager resolves localhost with patched dnsjava.')
+"""
+    docker("run", "--rm", "--network", "none", "--user", "10001:10001",
+           "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+           "--entrypoint", "java", image, "-cp",
+           "/opt/jmeter/lib/*:/opt/jmeter/lib/ext/*", "groovy.ui.GroovyMain",
+           "-e", script, timeout=60)
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("Usage: test_sec03_jmeter_smoke.py IMAGE")
+    verify_dns_compatibility(sys.argv[1])
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
