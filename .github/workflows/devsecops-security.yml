@@ -139,7 +139,7 @@ jobs:
               --data-urlencode "resolved=false" \
               --data-urlencode "ps=100" \
               "https://sonarcloud.io/api/issues/search" \
-              | jq '{total: .total, securityIssues: [.issues[] | select(.type == "VULNERABILITY" or any(.impacts[]?; .softwareQuality == "SECURITY")) | {key, rule, component, line, severity, type, impacts}]}'
+              | jq '{total: .total, issues: [.issues[] | {key, rule, component, line, severity, type, impacts}]}'
           fi
 
   codeql:
