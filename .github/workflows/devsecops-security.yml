@@ -62,6 +62,14 @@ jobs:
             --test-reporter-destination=stdout \
             --test-reporter-destination=reports/sonar/tools.lcov \
             scripts/sonar-normalize-lcov.test.mjs
+      - name: Measure coverage of jury image checks
+        run: |
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/jury-image.mjs \
+            --test-coverage-include=scripts/jury-assets-fetch.mjs \
+            --test-coverage-include=scripts/jury-demo-validate.mjs \
+            --test-reporter=lcov scripts/jury-image.test.mjs \
+            scripts/jury-assets-fetch.test.mjs scripts/jury-demo-validate.test.mjs >> reports/sonar/tools.lcov
       - name: Test Compose policy and measure Python coverage
         shell: bash
         run: |

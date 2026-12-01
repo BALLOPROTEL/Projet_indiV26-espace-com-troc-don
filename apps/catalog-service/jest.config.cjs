@@ -15,6 +15,7 @@ module.exports = {
     'src/listings/listings.service.ts',
     'src/listings/listing-images.service.ts',
     'src/listings/image-file.validator.ts',
+    'src/products/product-images.service.ts',
     'src/marketplace/marketplace-rules.service.ts',
   ],
   coverageDirectory: '../../coverage/catalog-service',
