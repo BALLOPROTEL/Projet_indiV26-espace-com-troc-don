@@ -7,7 +7,7 @@ ARG JMETER_SHA512=5978a1a35edb5a7d428e270564ff49d2b1b257a65e17a759d259a9283fc170
 
 RUN apk upgrade --no-cache \
   && apk add --no-cache ca-certificates curl tar \
-  && curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 3 --retry-max-time 180 -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" -o /tmp/jmeter.tgz \
+  && curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 90 --max-time 480 --retry 1 --retry-max-time 600 -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" -o /tmp/jmeter.tgz \
   && echo "${JMETER_SHA512}  /tmp/jmeter.tgz" | sha512sum -c - \
   && tar -xzf /tmp/jmeter.tgz -C /opt \
   && rm -f /tmp/jmeter.tgz \
@@ -34,7 +34,7 @@ RUN set -eu; \
     done < /tmp/security-patches.lock; \
     rm /tmp/security-patches.lock; \
     test -f "$lib/freemarker-2.3.32.jar"; \
-    curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 3 --retry-max-time 180 -fsSL https://archive.apache.org/dist/freemarker/engine/2.3.35/binaries/apache-freemarker-bin-2.3.35.tgz -o /tmp/freemarker.tgz; \
+    curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 90 --max-time 300 --retry 1 --retry-max-time 360 -fsSL https://archive.apache.org/dist/freemarker/engine/2.3.35/binaries/apache-freemarker-bin-2.3.35.tgz -o /tmp/freemarker.tgz; \
     echo '992b2d186f86d464439f4ef8b853a8f4179c9e1b156d76c07a6d4ec095dd3b99c8fdf2f0dd11434259e6c46d1b382b68749cded198a0ba2e023076795f6c6f0f  /tmp/freemarker.tgz' | sha512sum -c -; \
     mkdir /tmp/freemarker; \
     tar -xzf /tmp/freemarker.tgz -C /tmp/freemarker; \
@@ -49,7 +49,7 @@ RUN set -eu; \
 COPY tests/load/batik-modules.lock /tmp/batik-modules.lock
 RUN set -eu; \
     lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
-    curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 180 --retry 3 --retry-max-time 180 -fsSL https://archive.apache.org/dist/xmlgraphics/batik/binaries/batik-bin-1.17.zip -o /tmp/batik.zip; \
+    curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 90 --max-time 300 --retry 1 --retry-max-time 360 -fsSL https://archive.apache.org/dist/xmlgraphics/batik/binaries/batik-bin-1.17.zip -o /tmp/batik.zip; \
     echo 'a132ddfcd60b4643d86a137aabcc1f307abae06f230254fc75f43ea9b20cdc82be798679cb42473e8428a6cdd9f6d05e4aae52ea67bbc92f1d4bb74388c24014  /tmp/batik.zip' | sha512sum -c -; \
     mkdir /tmp/batik; \
     unzip -q /tmp/batik.zip -d /tmp/batik; \
