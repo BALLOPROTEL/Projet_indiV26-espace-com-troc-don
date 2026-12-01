@@ -28,7 +28,7 @@ RUN set -eu; \
       test -f "$lib/$old"; \
       jar="${artifact##*/}"; \
       printf 'Downloading locked JMeter dependency: %s\n' "$artifact"; \
-      curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 4 --retry-max-time 120 -fsSL "https://repo.maven.apache.org/maven2/$artifact" -o "/tmp/$jar"; \
+      curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 60 --retry-max-time 180 -fsSL "https://repo.maven.apache.org/maven2/$artifact" -o "/tmp/$jar"; \
       echo "$digest  /tmp/$jar" | sha256sum -c -; \
       mv "/tmp/$jar" "$lib/$jar"; \
       rm "$lib/$old"; \
