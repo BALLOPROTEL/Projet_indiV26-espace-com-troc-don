@@ -2,7 +2,6 @@
 """Check resolved Compose configurations without printing environment values."""
 import ipaddress
 import json
-from pathlib import Path
 import re
 import sys
 
@@ -94,12 +93,12 @@ def inspect_config(config):
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("Usage: sec05_compose_policy.py INPUT.json REPORT.json")
-    config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    # Read only from stdin and write only to stdout; the CI owns the paths.
+    config = json.load(sys.stdin)
     report = inspect_config(config)
-    Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"Checked {report['serviceCount']} services; {len(report['findings'])} findings.")
+    json.dump(report, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    print(f"Checked {report['serviceCount']} services; {len(report['findings'])} findings.", file=sys.stderr)
     return int(any(f["severity"] in {"HIGH", "CRITICAL"} for f in report["findings"]))
 
 

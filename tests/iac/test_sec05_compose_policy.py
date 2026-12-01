@@ -1,5 +1,8 @@
 import importlib.util
 import json
+import io
+from contextlib import redirect_stdout, redirect_stderr
+from unittest.mock import patch
 from pathlib import Path
 import unittest
 
@@ -55,6 +58,23 @@ class ComposePolicyTest(unittest.TestCase):
         report = self.check(service)
         self.assertEqual(report["findings"][0]["rule"], "COMPOSE-016")
         self.assertNotIn(marker, json.dumps(report))
+
+    def test_cli_status_and_report(self):
+        for privileged, expected in ((False, 0), (True, 1)):
+            service = self.safe_service()
+            service["privileged"] = privileged
+            with patch("sys.stdin", io.StringIO(json.dumps({"services": {"app": service}}))):
+                with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()):
+                    self.assertEqual(POLICY.main(), expected)
+                report = json.loads(output.getvalue())
+                self.assertEqual(report["serviceCount"], 1)
+                self.assertEqual(len(report["findings"]), expected)
+
+    def test_default_configuration_reports_hardening_gaps(self):
+        report = self.check({})
+        self.assertEqual({f["rule"] for f in report["findings"]},
+                         {"COMPOSE-010", "COMPOSE-011", "COMPOSE-012",
+                          "COMPOSE-013", "COMPOSE-014", "COMPOSE-015"})
 
     def test_missing_and_invalid_input(self):
         with self.assertRaises(ValueError):

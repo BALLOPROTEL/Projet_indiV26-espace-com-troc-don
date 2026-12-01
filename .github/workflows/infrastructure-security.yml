@@ -118,7 +118,7 @@ jobs:
               jury) args+=(-f demo/jury/compose.jury.yml) ;;
             esac
             docker compose --env-file /dev/null "${args[@]}" config --format json > "$work/$variant.json"
-            if python3 scripts/sec05_compose_policy.py "$work/$variant.json" "reports/compose-security/$variant.json"; then
+            if python3 scripts/sec05_compose_policy.py < "$work/$variant.json" > "reports/compose-security/$variant.json"; then
               echo "$variant policy passed."
             else
               status=1
