@@ -2,6 +2,8 @@
 FROM grafana/grafana:13.3.2
 
 USER root
+# Refresh the Alpine security packages together to keep OpenSSL ABI compatibility.
+RUN apk upgrade --no-cache libcrypto3 libssl3
 RUN set -eux; \
     base=/usr/share/grafana/data/plugins-bundled; \
     for plugin in \
