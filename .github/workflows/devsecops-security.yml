@@ -82,6 +82,16 @@ jobs:
             --test-reporter-destination=reports/sonar/chrome-target.lcov \
             scripts/m9-chrome-target.test.mjs
           cat reports/sonar/chrome-target.lcov >> reports/sonar/tools.lcov
+      - name: Test Keycloak preflight and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/jury-keycloak-preflight.mjs \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/keycloak-preflight.lcov \
+            scripts/jury-keycloak-preflight.test.mjs
+          cat reports/sonar/keycloak-preflight.lcov >> reports/sonar/tools.lcov
       - name: Test Compose policy and measure Python coverage
         shell: bash
         run: |
