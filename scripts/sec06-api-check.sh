@@ -46,15 +46,18 @@ assert_status() {
   printf '%s\t%s\t%s\t%s\n' "$actor" "$path" "$expected" "$actual"
   [[ "$actual" == "$expected" ]]
 }
-printf 'actor\tpath\texpected\tactual\n'
-assert_status anonymous /api/listings 200
-assert_status anonymous /api/products 200
-assert_status anonymous /api/cart 401
-assert_status anonymous /api/listings/me 401
-assert_status anonymous /api/admin/catalog/summary 401
-user_token="$(token_for demo-user)"
-admin_token="$(token_for demo-admin)"
-assert_status USER /api/cart 200 "$user_token"
-assert_status USER /api/listings/me 200 "$user_token"
-assert_status USER /api/admin/catalog/summary 403 "$user_token"
-assert_status ADMIN /api/admin/catalog/summary 200 "$admin_token"
+# Sourcing this file only exposes functions; execution runs the RBAC suite.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  printf 'actor\tpath\texpected\tactual\n'
+  assert_status anonymous /api/listings 200
+  assert_status anonymous /api/products 200
+  assert_status anonymous /api/cart 401
+  assert_status anonymous /api/listings/me 401
+  assert_status anonymous /api/admin/catalog/summary 401
+  user_token="$(token_for demo-user)"
+  admin_token="$(token_for demo-admin)"
+  assert_status USER /api/cart 200 "$user_token"
+  assert_status USER /api/listings/me 200 "$user_token"
+  assert_status USER /api/admin/catalog/summary 403 "$user_token"
+  assert_status ADMIN /api/admin/catalog/summary 200 "$admin_token"
+fi

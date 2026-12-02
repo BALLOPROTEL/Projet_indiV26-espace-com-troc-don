@@ -70,6 +70,13 @@ class ReportPolicyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             policy.summarize(report(), 0, "unknown")
 
+    def test_authenticated_scope(self):
+        value = report(alert(uri=policy.TARGET + "/api/cart"))
+        result = policy.summarize(value, 0, "user")
+        self.assertEqual(result["scope"], "authenticated-passive-user")
+        with self.assertRaises(ValueError):
+            policy.summarize(report(alert(uri=policy.TARGET + "/other")), 0, "user")
+
     def test_stream_cli(self):
         for status, expected in (("0", 0), ("1", 1), ("2", 0)):
             destination = io.StringIO()

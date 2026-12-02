@@ -29,3 +29,8 @@ Reference: https://www.zaproxy.org/docs/docker/baseline-scan/
 
 ## Increment 3 — CSP triage
 Add the same-origin form-action directive to the existing policy (Keycloak login is initiated via its JavaScript redirect). Browser regression tests must pass. Preserve sanitized ZAP alertRef sub-rule identifiers and distinguish Web/API seed reports; no raw payload, URL or token is exported. Remaining CSP findings require targeted triage; no claim of complete CSP coverage.
+
+## Increment 4 — Authenticated passive requestor
+A separate fixed-scope ZAP Automation Framework plan requests GET /api/cart and /api/listings/me as a synthetic USER (200), and GET /api/admin/catalog/summary (403). Authentication is injected with ZAP's header environment variables and scoped to the isolated application host; no credentials in the plan or artifacts. The requestor fails on status mismatch, then waits for passive analysis and exports a sanitized report. No spider or active scan in the authenticated plan. The first CI must validate execution. Existing anonymous scans and separate nine-case RBAC suite remain.
+
+CSP triage: 10055-4 (wildcard/missing resource constraints), 10055-5 (inline script), 10055-6 (inline style) each occurred three times per baseline #5. Form-action and X-Powered-By improvements are validated; remaining CSP work needs explicit resource inventory and a Next.js-compatible nonce/hash strategy for hydration and inline styles, with full browser regression. Do not mask these alerts or claim CSP complete.

@@ -61,4 +61,29 @@ docker run --rm --network "$network" --cap-drop ALL --security-opt no-new-privil
 gate=0
 python3 scripts/sec06-report.py "$status" api < "$work/raw.json" > reports/dast/api-baseline.json || gate=$?
 cat reports/dast/api-baseline.json
-exit "$gate"
+if [[ "$gate" != 0 ]]; then exit "$gate"; fi
+
+# A separate, deterministic authenticated passive scan. No spider or active
+# scan and no token written to disk. The requestor must observe 200/200/403.
+(
+  source scripts/sec06-api-check.sh
+  user_token="$(token_for demo-user)"
+  [[ -n "$user_token" ]]
+  printf '::add-mask::%s\n' "$user_token"
+  export ZAP_AUTH_HEADER_VALUE="Bearer $user_token"
+  export ZAP_AUTH_HEADER=Authorization
+  export ZAP_AUTH_HEADER_SITE=sec06-web:3001
+  cp scripts/sec06-authenticated.yaml "$work/authenticated.yaml"
+  if ! docker run --rm --network "$network" --cap-drop ALL --security-opt no-new-privileges \
+      --env ZAP_AUTH_HEADER_VALUE --env ZAP_AUTH_HEADER --env ZAP_AUTH_HEADER_SITE \
+      -v "$work:/zap/wrk:rw" "$image" zap.sh -cmd -autorun /zap/wrk/authenticated.yaml \
+      > "$work/scanner-auth.log" 2>&1; then
+    echo "[FAIL] Authenticated ZAP plan did not complete successfully."
+    exit 1
+  fi
+  printf '%s\n' 'Authenticated requestor expected status checks completed.'
+  auth_gate=0
+  python3 scripts/sec06-report.py 0 user < "$work/auth-raw.json" > reports/dast/user-baseline.json || auth_gate=$?
+  cat reports/dast/user-baseline.json
+  exit "$auth_gate"
+)
