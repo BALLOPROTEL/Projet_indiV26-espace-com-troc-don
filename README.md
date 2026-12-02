@@ -171,7 +171,7 @@ Le retour navigateur Stripe n’est **jamais** utilisé comme preuve de paiement
 Workflows principaux :
 
 - Build & Test — compilation, tests et contrôles Web/SEO ;
-- Integration & E2E ; Browser Acceptance Tests ;
+- Integration & E2E — deux jobs indépendants : intégration microservices et recette navigateur ;
 - Code Quality & Security ; Secret Scanning ; Dependency Security ; Infrastructure Security ; Dynamic Security ;
 - Release (manuel).
 
