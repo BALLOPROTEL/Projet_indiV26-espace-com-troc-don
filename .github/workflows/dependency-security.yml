@@ -1,4 +1,4 @@
-name: DevSecOps Dependency Security
+name: Dependency Security
 
 on:
   push:

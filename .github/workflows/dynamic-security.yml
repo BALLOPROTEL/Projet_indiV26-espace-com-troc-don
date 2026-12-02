@@ -1,10 +1,16 @@
-name: DevSecOps Dynamic Security
+name: Dynamic Security
 on:
   pull_request:
     branches: [main]
     paths:
       - '.github/workflows/dynamic-security.yml'
       - 'scripts/sec06-*'
+      - 'tests/dast/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'infra/minio/**'
+      - 'infra/postgres/**'
+      - 'infra/rabbitmq/**'
       - 'docs/43-devsecops-dast.md'
       - 'apps/**'
       - 'compose.yaml'
@@ -17,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   baseline:
-    name: ZAP isolated anonymous baseline
+    name: ZAP isolated web, API and authenticated checks
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

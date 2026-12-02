@@ -170,13 +170,12 @@ Le retour navigateur Stripe n’est **jamais** utilisé comme preuve de paiement
 
 Workflows principaux :
 
-- Bootstrap CI ;
-- M8 Microservices Contracts ;
-- M8 Real Microservice E2E Integration ;
-- M9 Web Donation Trade Quality ;
-- Jury final browser recette ;
-- Jury demo offline validation ;
-- Jury assets acquisition.
+- Build & Test — compilation, tests et contrôles Web/SEO ;
+- Microservice Contracts ; Integration & E2E ; Browser Acceptance Tests ;
+- Code Quality & Security ; Secret Scanning ; Dependency Security ; Infrastructure Security ; Dynamic Security ;
+- Demo Kit Validation ; Jury Media Preparation (ponctuel) ; Release (manuel).
+
+Le scan exhaustif Container Security (21 images, SEC-03) reste sur la PR #182 en suivi des risques résiduels. Le gate Trivy API reste actif dans Build & Test. Les noms des six checks obligatoires sont conservés.
 
 Les gates couvrent notamment :
 

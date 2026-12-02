@@ -1,4 +1,4 @@
-name: DevSecOps Security
+name: Code Quality & Security
 
 on:
   push:

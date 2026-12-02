@@ -1,4 +1,4 @@
-name: M8 Microservices Contracts
+name: Microservice Contracts
 
 on:
   pull_request:

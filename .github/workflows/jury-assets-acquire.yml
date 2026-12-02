@@ -1,4 +1,4 @@
-name: Jury assets acquisition
+name: Jury Media Preparation
 
 on:
   workflow_dispatch:

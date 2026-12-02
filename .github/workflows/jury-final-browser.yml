@@ -1,4 +1,4 @@
-name: Jury final browser recette
+name: Browser Acceptance Tests
 
 on:
   pull_request:

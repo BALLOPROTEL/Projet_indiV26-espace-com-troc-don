@@ -1,4 +1,4 @@
-name: Jury demo offline validation
+name: Demo Kit Validation
 
 on:
   pull_request:
