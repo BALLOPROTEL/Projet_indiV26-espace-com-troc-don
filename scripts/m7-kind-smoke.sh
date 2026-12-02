@@ -112,6 +112,7 @@ M7_SKIP_OBSERVABILITY=true bash scripts/m7-build-images.sh
 
 images=(
   projet-indiv26-postgres:sec03-local
+  projet-indiv26-rabbitmq:sec03-local
   projet-indiv26-legacy-api:m7-local
   projet-indiv26-legacy-migrate:m7-local
   projet-indiv26-gateway:m7-local

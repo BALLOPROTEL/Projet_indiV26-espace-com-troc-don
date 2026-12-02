@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: rabbitmq
-          image: rabbitmq:4.1-management-alpine
+          image: projet-indiv26-rabbitmq:sec03-local
           imagePullPolicy: IfNotPresent
           env:
             - name: RABBITMQ_NODENAME
