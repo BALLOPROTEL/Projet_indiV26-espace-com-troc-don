@@ -1,0 +1,38 @@
+name: DevSecOps Dynamic Security
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/dynamic-security.yml'
+      - 'scripts/sec06-*'
+      - 'docs/43-devsecops-dast.md'
+      - 'apps/**'
+      - 'compose.yaml'
+      - 'infra/keycloak/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dynamic-security-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline:
+    name: ZAP isolated anonymous baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate report policy
+        run: python3 -m unittest discover -s tests/dast -p 'test_*.py' -v
+      - name: Start isolated application and scan
+        run: bash scripts/sec06-baseline.sh
+      - name: Upload sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sec06-baseline-${{ github.sha }}
+          path: reports/dast/
+          retention-days: 30
+          if-no-files-found: warn

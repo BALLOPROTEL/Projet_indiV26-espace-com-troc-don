@@ -80,6 +80,15 @@ jobs:
           "$python" -m coverage run --include='*/scripts/sec05_compose_policy.py' -m unittest discover -s tests/iac -p 'test_*.py' -v
           "$python" -m coverage report --fail-under=80
           "$python" -m coverage xml -o reports/sonar/compose-policy.xml
+      - name: Test DAST report policy and measure Python coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          python="$RUNNER_TEMP/sec05-coverage/bin/python"
+          "$python" -m coverage erase
+          "$python" -m coverage run --include='*/scripts/sec06-report.py' -m unittest discover -s tests/dast -p 'test_*.py' -v
+          "$python" -m coverage report --fail-under=80
+          "$python" -m coverage xml -o reports/sonar/dast-policy.xml
       - name: Upload coverage evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -88,6 +97,7 @@ jobs:
           path: |
             reports/sonar/*.lcov
             reports/sonar/compose-policy.xml
+            reports/sonar/dast-policy.xml
           if-no-files-found: warn
           retention-days: 14
       - name: Require SonarQube configuration

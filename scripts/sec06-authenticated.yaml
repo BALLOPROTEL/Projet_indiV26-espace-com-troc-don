@@ -1,0 +1,46 @@
+# SEC-06: authenticated, fixed-scope, GET-only passive plan.
+env:
+  contexts:
+    - name: isolated-user-api
+      urls:
+        - http://sec06-web:3001
+      includePaths:
+        - 'http://sec06-web:3001/api/(cart|listings/me|admin/catalog/summary)$'
+  parameters:
+    failOnError: true
+    failOnWarning: true
+    continueOnFailure: false
+    progressToStdout: true
+    maxDuration: 120
+jobs:
+  - type: passiveScan-config
+    parameters:
+      scanOnlyInScope: true
+  - type: requestor
+    parameters: {}
+    requests:
+      - url: http://sec06-web:3001/api/cart
+        method: GET
+        headers:
+          - 'Authorization: ${ZAP_AUTH_HEADER_VALUE}'
+        responseCode: 200
+      - url: http://sec06-web:3001/api/listings/me
+        method: GET
+        headers:
+          - 'Authorization: ${ZAP_AUTH_HEADER_VALUE}'
+        responseCode: 200
+      - url: http://sec06-web:3001/api/admin/catalog/summary
+        method: GET
+        headers:
+          - 'Authorization: ${ZAP_AUTH_HEADER_VALUE}'
+        responseCode: 403
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 1
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: auth-raw.json
+      reportTitle: Isolated USER passive checks
+      displayReport: false
