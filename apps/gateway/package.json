@@ -8,7 +8,7 @@
     "start:dev": "ts-node --transpile-only src/main.ts",
     "start:prod": "node dist/main.js",
     "test": "pnpm build && node --test test/*.test.mjs",
-    "test:coverage": "tsc -p tsconfig.json --sourceMap --inlineSources && node --enable-source-maps --experimental-test-coverage --test --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=../../coverage/gateway/lcov.info test/*.test.mjs",
+    "test:coverage": "node -e \"require('node:fs').mkdirSync('../../coverage/gateway', { recursive: true })\" && tsc -p tsconfig.json --sourceMap --inlineSources && node --enable-source-maps --experimental-test-coverage --test --test-reporter=spec --test-reporter=lcov --test-reporter-destination=stdout --test-reporter-destination=../../coverage/gateway/lcov.info test/*.test.mjs",
     "quality": "pnpm typecheck && pnpm test"
   },
   "dependencies": {
