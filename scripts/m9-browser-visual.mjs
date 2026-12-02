@@ -10,6 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { localChromePageSocket } from './m9-chrome-target.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -87,12 +88,11 @@ function command(method, params = {}) {
 }
 
 async function startCdp(port) {
-  const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+  const response = await fetch(`http://127.0.0.1:${port}/json/list`, { redirect: 'error' });
   assert.equal(response.status, 200);
   const pages = await response.json();
   const page = pages.find(p => p.type === 'page');
-  assert.ok(page?.webSocketDebuggerUrl, 'Missing Chrome page target');
-  socket = new WebSocket(page.webSocketDebuggerUrl);
+  socket = new WebSocket(localChromePageSocket(page, port));
   await new Promise((resolve, reject) => {
     socket.addEventListener('open', resolve, { once: true });
     socket.addEventListener('error', reject, { once: true });
