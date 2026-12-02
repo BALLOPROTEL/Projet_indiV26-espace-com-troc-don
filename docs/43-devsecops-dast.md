@@ -37,3 +37,15 @@ CSP triage: 10055-4 (wildcard/missing resource constraints), 10055-5 (inline scr
 
 ## Increment 5 — resource allowlist
 ZAP #7 validates all three fixed USER requests and returns no alerts for those responses; Web/API seeds still each report 9 MEDIUM (10055-4/5/6), 0 HIGH. Add explicit default-src and resource directives with exact configured Keycloak/API origins (HTTP(S), no credentials); preserve same-origin images and existing blob/data image previews. Next.js production script and style inline remain explicitly allowed until compatible nonces/hashes are validated. No production unsafe-eval. Verify effective CSP via the isolated runtime, full browser regression and ZAP. This is partial CSP remediation, not closure or a guarantee of zero alerts. Next.js request-specific nonces impose dynamic rendering and caching tradeoffs; assess separately rather than force all routes dynamic without performance validation.
+
+## Bilan de validation et risques résiduels — 2 décembre 2026
+
+Référence : [ZAP #8](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/46845484026), commit 214c59f, 9 workflows verts dont recette navigateur #258 et Bootstrap #914. Neuf tests RBAC passent. Les trois requêtes GET USER authentifiées (200, 200, 403) passent, rapport sans alerte. Les deux scans anonymes passent : chacun 0 HIGH, 9 MEDIUM (10055-5 x4 et 10055-6 x5), 0 LOW, 6 INFO (10019-1 x5, 10109 x1). Les deux rapports peuvent se chevaucher ; ne pas additionner. 10055-4 (sources trop permissives) n'est plus détectée. X-Powered-By retiré, form-action et default-src self, origines explicites, aucune directive unsafe-eval en production. 
+
+| Risque résiduel | Traitement et décision proposée | Suivi |
+|---|---|---|
+| 10055-5 / scripts inline | CSP limite les origines mais unsafe-inline reste permis pour l'hydratation Next.js. Ne constitue pas un faux positif. Étudier nonce/hash, compatibilité SSO et impact rendu/cache ; restriction actuelle acceptable uniquement pour la recette isolée sous réserve de revue. | Avant production, et à chaque évolution Next.js/CSP |
+| 10055-6 / styles inline | Styles React/preview ; inventaire et suppression progressive des styles inline lorsque possible. Risque non déclaré corrigé. | Avant production |
+| 10019-1 / type de contenu et 10109 / information | Constats informatifs à vérifier selon les réponses et le périmètre ; aucun classement en faux positif sans preuve. | Prochaine revue sécurité |
+
+Périmètre réalisé : scans passifs Web/API et trois GET USER, RBAC indépendant. Ni scan actif, ni couverture exhaustive des routes/roles, ni certification HTTPS de production. Aucun risque accepté implicitement ; aucune dérogation au gate HIGH, aucune exclusion. Recommandation : intégrer le contrôle DAST après validation du SHA synchronisé et revue des risques MEDIUM pour environnement de test uniquement ; garder le suivi de la CSP et bloquer la publication production non validée. Les rapports restent visibles. Le lot CI-OPT-01 #199 doit préserver ces preuves et le contrôle dynamique.
