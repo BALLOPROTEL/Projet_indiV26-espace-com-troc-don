@@ -47,8 +47,9 @@ Elle vérifie :
 - contrat d'enveloppe RabbitMQ / publisher confirm ;
 - Ingress `app.* /api` dirigé directement vers Gateway.
 
-Une CI ciblée `.github/workflows/m8-contracts.yml` exécute cette gate en
-pull request. Il s'agit d'une **première régression de compatibilité**, pas
+Le workflow Build & Test (`.github/workflows/bootstrap-ci.yml`) exécute cette gate en
+pull request. Les tests Marketplace et Notification existants couvrent les
+vérifications unitaires auparavant répétées dans une CI séparée. Il s'agit d'une **première régression de compatibilité**, pas
 d'une certification de bout en bout du comportement réseau, des données,
 des rôles ou des transactions.
 

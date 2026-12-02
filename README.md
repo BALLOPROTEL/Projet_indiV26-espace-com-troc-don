@@ -171,9 +171,11 @@ Le retour navigateur Stripe n’est **jamais** utilisé comme preuve de paiement
 Workflows principaux :
 
 - Build & Test — compilation, tests et contrôles Web/SEO ;
-- Microservice Contracts ; Integration & E2E ; Browser Acceptance Tests ;
+- Integration & E2E ; Browser Acceptance Tests ;
 - Code Quality & Security ; Secret Scanning ; Dependency Security ; Infrastructure Security ; Dynamic Security ;
-- Demo Kit Validation ; Jury Media Preparation (ponctuel) ; Release (manuel).
+- Release (manuel).
+
+Build & Test couvre également les contrats microservices, les tests Marketplace/Notification et la validation hors ligne du kit jury. Les scripts de récupération contrôlée des médias restent disponibles localement ; le workflow ponctuel est retiré.
 
 Le scan exhaustif Container Security (21 images, SEC-03) reste sur la PR #182 en suivi des risques résiduels. Le gate Trivy API reste actif dans Build & Test. Les noms des six checks obligatoires sont conservés.
 
