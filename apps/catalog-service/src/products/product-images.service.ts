@@ -46,6 +46,7 @@ export class ProductImagesService {
     files: UploadedImageFile[],
   ): Promise<AdminProductImageView[]> {
     if (
+      !Array.isArray(files) ||
       files.length < 1 ||
       files.length > MAX_PRODUCT_IMAGES
     ) {

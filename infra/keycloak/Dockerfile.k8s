@@ -9,21 +9,23 @@ RUN apk add --no-cache ca-certificates curl unzip \
 
 # UBI Micro has no package manager. Update the original RPM database and
 # libraries together in a UBI builder, using only official redistributable repos.
-FROM registry.access.redhat.com/ubi9/ubi:latest AS sqlite-patch
+# Red Hat RHSB-2026-012 / CVE-2026-91403: update the system CA trust store.
+# This mitigates the certificate compromise; Trivy may still flag the JDK RPM.
+FROM registry.access.redhat.com/ubi9/ubi:latest AS ubi-security-patch
 COPY --from=keycloak-base / /mnt/rootfs/
 RUN set -eux; \
-    rpm --root /mnt/rootfs -q sqlite-libs; \
+    rpm --root /mnt/rootfs -q sqlite-libs ca-certificates; \
     dnf -y --installroot /mnt/rootfs --releasever 9 \
       --disablerepo='*' --enablerepo=ubi-9-baseos-rpms --enablerepo=ubi-9-appstream-rpms \
       --setopt=gpgcheck=1 --setopt=install_weak_deps=False \
-      upgrade sqlite-libs; \
-    rpm --root /mnt/rootfs -q sqlite-libs; \
+      upgrade sqlite-libs ca-certificates; \
+    rpm --root /mnt/rootfs -q sqlite-libs ca-certificates; \
     dnf -y --installroot /mnt/rootfs --releasever 9 clean all; \
     rm -rf /mnt/rootfs/var/cache/dnf
 
 FROM keycloak-base
 # Preserve the original image metadata, entrypoint and UID.
-COPY --from=sqlite-patch /mnt/rootfs/ /
+COPY --from=ubi-security-patch /mnt/rootfs/ /
 
 COPY --chown=1000:0 infra/keycloak/themes/petite-maison /opt/keycloak/themes/petite-maison
 
