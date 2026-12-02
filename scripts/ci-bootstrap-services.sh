@@ -4,37 +4,12 @@
 # fallback can execute). Nothing here touches a Codespace or persistent volume.
 set -euo pipefail
 
-pull_official() {
-  local image="$1" source attempt
-  if docker image inspect "${image}" >/dev/null 2>&1; then
-    echo "[CI] Cached official image: ${image}"
-    return 0
-  fi
-  # Same official Docker library tags, two independently operated registries.
-  # Do NOT fall back to unofficial community mirrors or an unverified image.
-  for source in "public.ecr.aws/docker/library/${image}" "docker.io/library/${image}"; do
-    for attempt in 1 2 3; do
-      echo "[CI] Pull ${image} from ${source} (try ${attempt}/3)"
-      if docker pull "${source}"; then
-        docker tag "${source}" "${image}"
-        return 0
-      fi
-      echo "[CI] Official registry unavailable; retrying or using fallback."
-      if [[ "${attempt}" -lt 3 ]]; then sleep "$((attempt * 3))"; fi
-    done
-  done
-  echo "[FAIL] Both official registries failed for ${image}" >&2
-  return 1
+# Use the same bounded official-image preparation as Integration & E2E.
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || {
+  echo "[FAIL] Disposable Bootstrap services require a GitHub-hosted CI runner." >&2
+  exit 1
 }
-
-# Preload exactly the base images used by the existing CI Docker builds too.
-for image in \
-  postgres:16-alpine \
-  rabbitmq:4.1-management-alpine \
-  alpine:3.24.1 \
-  node:24.20.0-alpine3.24; do
-  pull_official "${image}"
-done
+bash "$(dirname "${BASH_SOURCE[0]}")/ci-preload-images.sh"
 
 cleanup_on_error() {
   docker rm -f bootstrap-ci-postgres bootstrap-ci-rabbitmq >/dev/null 2>&1 || true

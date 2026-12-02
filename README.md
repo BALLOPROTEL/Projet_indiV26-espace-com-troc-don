@@ -4,7 +4,7 @@ Projet individuel CESI — bloc **« Superviser et assurer le développement des
 
 La V2 fait évoluer le POC DON/TROC initial vers une plateforme **Boutique + Communauté** en architecture microservices, avec identité Keycloak, stockage MinIO, événements RabbitMQ, commerce réel et paiement Stripe Checkout en mode test.
 
-> **État au 21 novembre 2026 :** la V2 consolidée est en PR #166 vers `main`. La pile fonctionnelle DON/TROC, catalogue, favoris, notifications, panier, commandes et réservation de stock est implémentée. Stripe Checkout est intégré en mode test et doit encore faire l’objet d’une recette manuelle avec secrets de test avant toute activation réelle. Le projet reste un laboratoire CESI et n’est pas déclaré production-ready.
+> **État au 2 décembre 2026 :** V2 intégrée à `main` ([PR #166](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/166)), version `v2.0.0` publiée. Les parcours DON/TROC et Commerce sont implémentés. Stripe reste en mode test, hors recette finale. Le projet est un laboratoire CESI, non déclaré prêt pour la production.
 
 ## Fonctionnalités principales
 
@@ -112,9 +112,9 @@ Aucun service métier ne doit importer le Prisma Client d’un autre domaine.
 | `/parametres` | identité Keycloak réelle, préférences encore non persistées |
 | `/moderation` | modération réelle |
 | `/admin/boutique` | administration catalogue réelle |
-| `/fanzines` / lecteur | visuel, backend éditorial absent |
-| `/festival` | visuel, flux éditorial absent |
-| `/contact` | visuel, transmission backend absente |
+| `/fanzines` / lecteur | connecté au catalogue éditorial |
+| `/festival` | connecté au catalogue éditorial |
+| `/contact` | formulaire connecté, demandes de confidentialité |
 
 ## Démarrage GitHub Codespaces
 
@@ -193,15 +193,14 @@ Les gates couvrent notamment :
 - Trivy HIGH/CRITICAL ;
 - tests DON/TROC, RBAC et conversations privées.
 
-## État GitHub V2
+## Suivi du projet
 
-La V2 est consolidée dans la PR **#166**.
+- [CI-OPT-01 — optimisation et simplification (#199)](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/199)
+- [SEC-03 — risques résiduels des images (#181)](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/181)
+- [SEC-06 — validation DAST passive (#185)](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/185)
+- [Historique des versions](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/releases)
 
-Les anciennes PR #146 (SEO), #147 (profil) et #148 (conversations) ont divergé de la refonte ; leurs capacités utiles ont été portées manuellement dans la branche de consolidation au lieu d’être fusionnées aveuglément.
-
-La pile #150 → #164 reste historique tant que #166 n’est pas validée et intégrée.
-
-**Aucune fusion et aucun auto-merge sans accord explicite du propriétaire.**
+Les preuves et décisions historiques restent dans Git et les tickets associés.
 
 ## Limites assumées
 
@@ -216,8 +215,6 @@ Restent notamment :
 - rate limiting distribué incomplet ;
 - HA / sauvegardes production non démontrées ;
 - observabilité principalement centrée sur Gateway ;
-- Fanzines / Festival sans backend éditorial ;
-- Contact sans backend ;
 - préférences utilisateur non persistées ;
 - conformité légale / RGPD #112 à finaliser avant publication publique ;
 - Stripe uniquement en mode test à ce stade.
@@ -227,6 +224,9 @@ Restent notamment :
 - [Architecture finale M10](docs/24-m10-architecture-finale.md)
 - [Runbook et limites](docs/25-m10-operations-limits.md)
 - [Codespaces](docs/18-codespaces.md)
+- [Contrôles de dépendances et SBOM](docs/41-devsecops-sca-sbom.md)
+- [Sécurité de l’infrastructure](docs/42-devsecops-iac-security.md)
+- [DAST et risques CSP résiduels](docs/43-devsecops-dast.md)
 - [Commerce panier](docs/27-l5a-commerce-cart.md)
 - [Commandes](docs/28-l5b-order-drafts.md)
 - [Réservation stock](docs/29-l5c1-stock-reservations.md)
