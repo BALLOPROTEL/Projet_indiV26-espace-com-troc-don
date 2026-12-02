@@ -48,6 +48,16 @@ assert_status() {
 }
 # Sourcing this file only exposes functions; execution runs the RBAC suite.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  # Check the effective HTML policy, not just the configuration file.
+  # Only emit a constant PASS marker, never the response or cookies.
+  csp="$("${http[@]}" --dump-header - --output /dev/null "$web/" |
+    tr -d '\r' | awk 'tolower($1) == "content-security-policy:" { $1=""; sub(/^ /, ""); print }')"
+  [[ "$csp" == *"default-src 'self'"* ]]
+  [[ "$csp" == *"object-src 'none'"* ]]
+  [[ "$csp" == *"frame-src 'self' http://localhost:8081"* ]]
+  [[ "$csp" != *"unsafe-eval"* ]]
+  [[ "$csp" != *" *"* ]]
+  echo '[OK] Restrictive production CSP header present.' >&2
   printf 'actor\tpath\texpected\tactual\n'
   assert_status anonymous /api/listings 200
   assert_status anonymous /api/products 200
