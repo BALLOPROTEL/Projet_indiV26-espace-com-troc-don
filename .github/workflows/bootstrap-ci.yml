@@ -318,6 +318,9 @@ jobs:
       - name: Test API Gateway
         run: pnpm gateway:quality
 
+      - name: Validate microservice contracts
+        run: pnpm m8:contracts:validate
+
       - name: Test Catalog Service
         run: pnpm catalog:test
 
@@ -591,6 +594,20 @@ jobs:
             process.exit(1);
           });
           NODE
+
+      - name: Validate demo kit and isolated environment tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/jury-demo-validate.mjs --metadata
+          node --test scripts/jury-demo-validate.test.mjs scripts/jury-keycloak-preflight.test.mjs scripts/jury-realm-prepare.test.mjs scripts/jury-stack-prepare.test.mjs scripts/jury-assets-fetch.test.mjs scripts/jury-image.test.mjs
+          for script in scripts/jury-stack-{up,check,down}.sh; do
+            bash -n "$script"
+          done
+          node scripts/jury-assets-fetch.mjs --check
+          if [[ "$(node -p 'require("./demo/jury/manifest.json").readiness === "READY_FOR_REVIEW"')" == true ]]; then
+            node scripts/jury-demo-validate.mjs --assets
+          fi
 
       - name: Static web quality audit
         run: pnpm web:quality:static
