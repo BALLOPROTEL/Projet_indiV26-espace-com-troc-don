@@ -10,22 +10,29 @@ env:
     failOnError: true
     failOnWarning: true
     continueOnFailure: false
-    progressToStdout: false
+    progressToStdout: true
     maxDuration: 120
 jobs:
   - type: passiveScan-config
     parameters:
       scanOnlyInScope: true
   - type: requestor
+    parameters: {}
     requests:
       - url: http://sec06-web:3001/api/cart
         method: GET
+        headers:
+          - 'Authorization: ${ZAP_AUTH_HEADER_VALUE}'
         responseCode: 200
       - url: http://sec06-web:3001/api/listings/me
         method: GET
+        headers:
+          - 'Authorization: ${ZAP_AUTH_HEADER_VALUE}'
         responseCode: 200
       - url: http://sec06-web:3001/api/admin/catalog/summary
         method: GET
+        headers:
+          - 'Authorization: ${ZAP_AUTH_HEADER_VALUE}'
         responseCode: 403
   - type: passiveScan-wait
     parameters:

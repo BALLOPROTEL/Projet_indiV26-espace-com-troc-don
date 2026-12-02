@@ -72,14 +72,22 @@ if [[ "$gate" != 0 ]]; then exit "$gate"; fi
   printf '::add-mask::%s\n' "$user_token"
   export ZAP_AUTH_HEADER_VALUE="Bearer $user_token"
   export ZAP_AUTH_HEADER=Authorization
-  export ZAP_AUTH_HEADER_SITE=sec06-web:3001
+  export ZAP_AUTH_HEADER_SITE=sec06-web
   cp scripts/sec06-authenticated.yaml "$work/authenticated.yaml"
-  if ! docker run --rm --network "$network" --cap-drop ALL --security-opt no-new-privileges \
+  plan_status=0
+  docker run --rm --network "$network" --cap-drop ALL --security-opt no-new-privileges \
       --env ZAP_AUTH_HEADER_VALUE --env ZAP_AUTH_HEADER --env ZAP_AUTH_HEADER_SITE \
       -v "$work:/zap/wrk:rw" "$image" zap.sh -cmd -autorun /zap/wrk/authenticated.yaml \
-      > "$work/scanner-auth.log" 2>&1; then
+      > "$work/scanner-auth.log" 2>&1 || plan_status=$?
+  # Report only fixed categories/counts. Raw lines can contain Authorization.
+  printf 'Authenticated ZAP process exit: %s\n' "$plan_status"
+  for pattern in 'requestor' 'response code' 'warning' 'error' 'report' 'passiveScan-wait'; do
+    count="$(grep -icF -- "$pattern" "$work/scanner-auth.log" || true)"
+    printf 'ZAP diagnostic %s: %s\n' "$pattern" "$count"
+  done
+  if [[ "$plan_status" != 0 ]]; then
     echo "[FAIL] Authenticated ZAP plan did not complete successfully."
-    exit 1
+    exit "$plan_status"
   fi
   printf '%s\n' 'Authenticated requestor expected status checks completed.'
   auth_gate=0
