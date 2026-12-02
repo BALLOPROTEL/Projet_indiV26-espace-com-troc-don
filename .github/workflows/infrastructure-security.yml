@@ -1,4 +1,4 @@
-name: DevSecOps Infrastructure Security
+name: Infrastructure Security
 
 on:
   push:

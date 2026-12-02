@@ -1,4 +1,4 @@
-name: M8 Real Microservice E2E Integration
+name: Integration & E2E
 
 on:
   pull_request:

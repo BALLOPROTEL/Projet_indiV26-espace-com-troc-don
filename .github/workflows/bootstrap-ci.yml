@@ -1,10 +1,16 @@
-name: Bootstrap CI
+name: Build & Test
 
 on:
   push:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
+
+# Cancel superseded PR runs; do not interrupt immutable main publications.
+concurrency:
+  group: build-test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -586,6 +592,9 @@ jobs:
           });
           NODE
 
+      - name: Static web quality audit
+        run: pnpm web:quality:static
+
       - name: Lint Web
         run: pnpm web:lint
 
@@ -597,6 +606,9 @@ jobs:
 
       - name: Build Web
         run: pnpm web:build
+
+      - name: SEO runtime smoke
+        run: pnpm web:seo:runtime
 
       - name: Smoke test M6 Docker Compose stack
         shell: bash
