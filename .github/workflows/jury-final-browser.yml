@@ -9,13 +9,22 @@ on:
       - 'scripts/jury-stack-*.sh'
       - 'demo/jury/**'
       - 'compose.yaml'
+      - '.dockerignore'
       - 'apps/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'infra/keycloak/**'
       - '.github/workflows/jury-final-browser.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Superseded PR runs no longer certify the current commit.
+concurrency:
+  group: browser-acceptance-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   jury-final-browser:

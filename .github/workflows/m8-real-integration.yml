@@ -11,7 +11,11 @@ on:
       - 'scripts/lot9bf-media-certification.mjs'
       - 'scripts/m6-compose-smoke.sh'
       - 'compose.yaml'
+      - '.dockerignore'
       - 'apps/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'infra/keycloak/**'
       - 'infra/minio/**'
       - '.github/workflows/m8-real-integration.yml'
@@ -19,6 +23,11 @@ on:
 
 permissions:
   contents: read
+
+# Superseded PR runs no longer certify the current commit.
+concurrency:
+  group: integration-e2e-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   compose-integration:

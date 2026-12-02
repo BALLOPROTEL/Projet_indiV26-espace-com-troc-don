@@ -14,6 +14,7 @@ on:
       - 'docs/43-devsecops-dast.md'
       - 'apps/**'
       - 'compose.yaml'
+      - '.dockerignore'
       - 'infra/keycloak/**'
   workflow_dispatch:
 permissions:
