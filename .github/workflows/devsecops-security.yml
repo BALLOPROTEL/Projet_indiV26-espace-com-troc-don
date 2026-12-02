@@ -50,6 +50,8 @@ jobs:
           pnpm --filter marketplace-service test:coverage
           pnpm --filter commerce-service test:coverage
           pnpm --filter notification-service test --coverage --coverageDirectory=../../coverage/notification-service --coverageReporters=lcov
+          mkdir -p coverage/gateway
+          pnpm --filter gateway test:coverage
           node scripts/sonar-normalize-lcov.mjs
       - name: Test LCOV normalization and measure tooling coverage
         run: |
