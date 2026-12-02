@@ -85,10 +85,36 @@ println('[OK] JMeter DNSCacheManager resolves localhost with patched dnsjava.')
            "-e", script, timeout=60)
 
 
+def verify_tika_compatibility(image):
+    # Retain the MIME-detection contract of the HTTP-only image. No optional
+    # document parser modules are installed or required.
+    script = """
+import org.apache.tika.Tika
+import org.apache.tika.parser.AutoDetectParser
+import org.apache.tika.metadata.Metadata
+import org.apache.tika.sax.BodyContentHandler
+import org.apache.tika.parser.ParseContext
+def tika = new Tika()
+assert tika.detect('%PDF-1.4'.getBytes('UTF-8')) == 'application/pdf'
+assert tika.detect('fixture'.getBytes('UTF-8'), 'fixture.txt') == 'text/plain'
+assert new AutoDetectParser() != null
+assert new Metadata() != null
+assert new BodyContentHandler(1024) != null
+assert new ParseContext() != null
+println('[OK] Tika MIME detection and JMeter parser API constructors.')
+"""
+    docker("run", "--rm", "--network", "none", "--user", "10001:10001",
+           "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+           "--entrypoint", "java", image, "-cp",
+           "/opt/jmeter/lib/*:/opt/jmeter/lib/ext/*", "groovy.ui.GroovyMain",
+           "-e", script, timeout=60)
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("Usage: test_sec03_jmeter_smoke.py IMAGE")
     verify_dns_compatibility(sys.argv[1])
+    verify_tika_compatibility(sys.argv[1])
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()

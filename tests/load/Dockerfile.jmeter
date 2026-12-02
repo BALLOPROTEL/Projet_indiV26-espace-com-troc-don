@@ -75,10 +75,11 @@ RUN set -eu; \
 RUN set -eu; \
     lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
     test -f "$lib/tika-parsers-1.28.5.jar"; \
-    test -f "$lib/tika-core-1.28.5.jar"; \
+    test -f "$lib/tika-core-3.4.0.jar"; \
+    test ! -e "$lib/tika-core-1.28.5.jar"; \
     rm "$lib/tika-parsers-1.28.5.jar"; \
     test -z "$(find "$lib" -type f -name 'tika-parsers*.jar' -print)"; \
-    test -f "$lib/tika-core-1.28.5.jar"
+    test -f "$lib/tika-core-3.4.0.jar"
 
 # This dedicated LOT8 image runs HTTP-only JMX, not the optional Neo4j Bolt
 # protocol. Remove its complete sampler module and shaded driver together.
