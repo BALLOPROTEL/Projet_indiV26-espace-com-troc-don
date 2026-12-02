@@ -128,9 +128,15 @@ images=(
   projet-indiv26-minio-bootstrap:lot9b-local
 )
 
+# Kind supports multiple images in one docker save archive. Shared layers
+# are transferred once rather than re-exported for each service/migration.
 for image in "${images[@]}"; do
-  "${KIND_CMD[@]}" load docker-image --name "${CLUSTER_NAME}" "${image}"
+  docker image inspect "${image}" >/dev/null
 done
+load_started=$SECONDS
+echo "[INFO] Loading ${#images[@]} local images into kind in one batch..."
+"${KIND_CMD[@]}" load docker-image --name "${CLUSTER_NAME}" "${images[@]}"
+echo "[OK] Kind image batch loaded in $((SECONDS - load_started)) seconds."
 
 kubectl apply -f infra/k8s/minikube/namespace.yaml >/dev/null
 kubectl -n projet-indiv26 create secret generic postgres-credentials \
