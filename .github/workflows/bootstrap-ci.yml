@@ -48,6 +48,9 @@ jobs:
 
       # Native job.services pull before checkout, where no retry or fallback
       # logic can run. Start equivalent disposable services after checkout.
+      - name: Test shared Docker image preparation
+        run: bash tests/ci/test-preload-images.sh
+
       - name: Preload official images and start disposable CI services
         shell: bash
         run: bash scripts/ci-bootstrap-services.sh
