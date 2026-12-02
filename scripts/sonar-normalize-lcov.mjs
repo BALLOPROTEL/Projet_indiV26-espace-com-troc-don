@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const services = ['api', 'catalog-service', 'marketplace-service', 'notification-service', 'commerce-service'];
+const services = ['api', 'catalog-service', 'marketplace-service', 'notification-service', 'commerce-service', 'gateway'];
 
 export function normalizeReports(root) {
   const output = resolve(root, 'reports/sonar');
@@ -20,6 +20,9 @@ export function normalizeReports(root) {
         return rel !== '' && !rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel) && existsSync(candidate);
       });
       if (!file) throw new Error('Unresolved or out-of-scope LCOV path for ' + service + ': ' + source);
+      if (service === 'gateway' && (!relative(app, file).startsWith('src' + sep) || !file.endsWith('.ts'))) {
+        throw new Error('Gateway LCOV must reference TypeScript sources: ' + source);
+      }
       sources++;
       return 'SF:' + relative(root, file).split(sep).join('/');
     });

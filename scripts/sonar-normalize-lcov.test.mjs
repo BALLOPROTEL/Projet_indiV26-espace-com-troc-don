@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { normalizeReports } from './sonar-normalize-lcov.mjs';
 
-const services = ['api', 'catalog-service', 'marketplace-service', 'notification-service', 'commerce-service'];
+const services = ['api', 'catalog-service', 'marketplace-service', 'notification-service', 'commerce-service', 'gateway'];
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'sonar-lcov-'));
@@ -54,4 +54,12 @@ test('rejects an empty report and a missing report', t => {
   assert.throws(() => normalizeReports(root), /No source records/);
   rmSync(join(root, 'coverage/api/lcov.info'));
   assert.throws(() => normalizeReports(root), { code: 'ENOENT' });
+});
+
+test('rejects Gateway coverage attributed to compiled JavaScript', t => {
+  const root = fixture(t);
+  mkdirSync(join(root, 'apps/gateway/dist'));
+  writeFileSync(join(root, 'apps/gateway/dist/sample.js'), 'exports.value = 1;\n');
+  report(root, 'gateway', 'SF:dist/sample.js\nDA:1,1\nend_of_record\n');
+  assert.throws(() => normalizeReports(root), /Gateway LCOV must reference TypeScript sources/);
 });
