@@ -603,7 +603,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/jury-demo-validate.mjs --metadata
-          node --test scripts/jury-demo-validate.test.mjs scripts/jury-keycloak-preflight.test.mjs scripts/jury-realm-prepare.test.mjs scripts/jury-stack-prepare.test.mjs scripts/jury-assets-fetch.test.mjs scripts/jury-image.test.mjs
+          node --test scripts/jury-demo-validate.test.mjs scripts/jury-keycloak-preflight.test.mjs scripts/jury-realm-prepare.test.mjs scripts/jury-stack-prepare.test.mjs scripts/jury-assets-fetch.test.mjs scripts/jury-image.test.mjs scripts/m9-chrome-target.test.mjs
           for script in scripts/jury-stack-{up,check,down}.sh; do
             bash -n "$script"
           done
