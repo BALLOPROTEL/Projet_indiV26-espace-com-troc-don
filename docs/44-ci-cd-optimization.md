@@ -48,3 +48,7 @@ Trivy : les deux appels visaient la même image, les mêmes sévérités et type
 ## Critères d'acceptation
 
 Sur le SHA exact : CI et revue Codex vertes, mêmes suites unitaires API, intégration/E2E inchangées, Compose et Kind réels, rapport Trivy valide et blocage HIGH/CRITICAL, couverture inchangée, checks requis conservés, mesures avant/après documentées. Ne pas annoncer de réduction globale tant qu'elle n'a pas été mesurée. Aucune fusion automatique.
+
+## Livraison contrôlée — preuve du SHA exact
+
+Pour une nouvelle release V2, le workflow doit être lancé depuis main et conserve le SHA du déclenchement (pas un main relu plus tard). Il exige les cinq workflows push main et les deux campagnes E2E / DAST déclenchées manuellement sur le même SHA main. Un résultat PR sur un autre SHA ne suffit pas. Le dernier run de chaque contrôle doit être terminé avec succès ; un ancien succès ne masque pas un échec récent. Le fichier ci-evidence.json attaché à la release contient le SHA et les identifiants de runs, sans secret. Aucun nouveau workflow ni déploiement. La release historique jury-final-2026-11-19 garde son chemin distinct et son SHA figé ; elle n'est pas une nouvelle certification au regard de ce gate. SEC-03 multi-images reste à intégrer après résolution de #182. Aucun tag n'est créé pour tester cette modification.
