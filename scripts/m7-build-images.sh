@@ -15,7 +15,18 @@ build_image() {
   local image="$1"
   shift
 
-  if [ "${M7_REUSE_LOCAL_IMAGES:-false}" = "true" ] &&
+  if [ "${CI_REUSE_COMPOSE_IMAGES:-false}" = "true" ]; then
+    local decision
+    decision="$(node scripts/ci-compose-kind-images.mjs reuse "${image}" "$@")"
+    if [ "${decision}" = "reused" ]; then
+      echo "[REUSE] Verified Compose image: ${image}"
+      return 0
+    fi
+    if [ "${decision}" != "build" ]; then
+      echo "[FAIL] Unexpected image reuse decision."
+      exit 1
+    fi
+  elif [ "${M7_REUSE_LOCAL_IMAGES:-false}" = "true" ] &&
     docker image inspect "${image}" >/dev/null 2>&1; then
     echo "[SKIP] Existing local image: ${image}"
     return 0

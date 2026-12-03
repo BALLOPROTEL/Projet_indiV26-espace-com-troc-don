@@ -48,3 +48,7 @@ Trivy : les deux appels visaient la même image, les mêmes sévérités et type
 ## Critères d'acceptation
 
 Sur le SHA exact : CI et revue Codex vertes, mêmes suites unitaires API, intégration/E2E inchangées, Compose et Kind réels, rapport Trivy valide et blocage HIGH/CRITICAL, couverture inchangée, checks requis conservés, mesures avant/après documentées. Ne pas annoncer de réduction globale tant qu'elle n'a pas été mesurée. Aucune fusion automatique.
+
+## Incrément 2 — réutilisation Compose / Kind dans un même job
+
+Après fusion #215 (06294cb), 13 cibles compatibles sont recensées. Le smoke Compose en CI capture les IDs réellement utilisés par ses conteneurs après succès des tests. Le manifeste temporaire est associé au SHA, au run et à sa tentative. Le script Kind ne retague que les IDs locaux vérifiés, pour un contexte, Dockerfile et target équivalents, sans argument ou autre option de build non contrôlée. Tout changement de définition incompatible impose une reconstruction ; toute provenance invalide bloque la réutilisation. Aucun partage de volumes, de données de test ou de manifeste entre jobs. Web et Keycloak restent construits séparément. La publication OCI de l'API et son scan restent inchangés. Activation exclusive sur runner GitHub-hosted du job repository-structure, pas sur Codespaces. Mesures de démarrage Compose, préparation Kind et import des images dans les logs. Validation et gain réel encore à mesurer.
