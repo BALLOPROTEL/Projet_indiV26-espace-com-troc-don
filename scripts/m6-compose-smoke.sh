@@ -60,7 +60,9 @@ fs.writeFileSync(
 NODE
 
 echo "=== M6 isolated Compose smoke ==="
+compose_started=$SECONDS
 docker compose -f compose.yaml up -d --build
+echo "[TIME] Compose build and startup: $((SECONDS - compose_started))s"
 
 bash scripts/m6-compose-check.sh
 
@@ -162,4 +164,9 @@ if [[ "${M8_RUN_INTEGRATION:-false}" == "true" ]]; then
       node scripts/m9-browser-visual.mjs
     fi
   fi
+fi
+
+# Export image provenance only for the subsequent Kind smoke in the same CI job.
+if [[ "${CI_REUSE_COMPOSE_IMAGES:-false}" == "true" ]]; then
+  node scripts/ci-compose-kind-images.mjs capture
 fi
