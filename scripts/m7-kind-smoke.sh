@@ -108,7 +108,9 @@ fi
 "${KIND_CMD[@]}" create cluster   --name "${CLUSTER_NAME}"   --image "${KIND_NODE_IMAGE}"   --wait 120s   --kubeconfig "${KUBECONFIG}"
 CLUSTER_CREATED=true
 
+build_started=$SECONDS
 bash scripts/m7-build-images.sh
+echo "[TIME] Kind image preparation: $((SECONDS - build_started))s"
 
 images=(
   projet-indiv26-legacy-api:m7-local
