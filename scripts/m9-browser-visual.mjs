@@ -673,6 +673,12 @@ async function assertKeycloakPasswordLayout(viewport) {
 }
 
 async function journeySwitchUser(username) {
+  // Public pages (such as the mobile gallery) can finish rendering before
+  // Keycloak's asynchronous check-sso has restored the authenticated header.
+  await waitUntil('authenticated account menu before logout',
+    'location.origin===' + JSON.stringify(new URL(base).origin) +
+    '&&!!document.querySelector(".pm-account-menu summary")' +
+    '&&!!document.querySelector(".pm-account-menu [data-account-action=logout]")', 120);
   const logout = '(() => {const root=document.querySelector(".pm-account-menu");' +
     'if(!root)return false;if(!root.open)root.querySelector("summary")?.click();' +
     'const button=root.querySelector("[data-account-action=logout]");' +
@@ -680,7 +686,9 @@ async function journeySwitchUser(username) {
   assert.equal(await evaluate(logout), true, 'Missing real browser logout');
   await waitUntil('Keycloak logout and app return',
     'location.origin===' + JSON.stringify(new URL(base).origin) +
-    '&& !document.querySelector(".pm-account-menu")', 120);
+    '&&document.querySelector(".pm-header__login")?.textContent.trim()==="Se connecter"' +
+    '&&!document.querySelector(".pm-header__login")?.disabled' +
+    '&&!document.querySelector(".pm-account-menu")', 120);
   await journeyOpen('/espace', '.gate-card button', 'member sign-in after logout');
   assert.equal(await evaluate('(() => {const b=document.querySelector(".gate-card button");if(!b)return false;b.click();return true;})()'),
     true, 'Missing sign-in button');
