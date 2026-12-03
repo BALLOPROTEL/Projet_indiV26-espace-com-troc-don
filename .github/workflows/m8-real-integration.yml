@@ -8,6 +8,7 @@ on:
       - 'scripts/m8-compose-e2e.mjs'
       - 'scripts/m9-compose-workflows.mjs'
       - 'scripts/m9-browser-visual.mjs'
+      - 'scripts/m9-session-state*.mjs'
       - 'scripts/lot9bf-media-certification.mjs'
       - 'scripts/m6-compose-smoke.sh'
       - 'compose.yaml'
