@@ -24,7 +24,12 @@ test('synthetic product creation requires draft, upload and published status', a
     ['/api/admin/products',201,'POST'], ['/api/admin/products/fixture/images',200,'PUT'],
     ['/api/admin/products/fixture/publish',200,'POST'],
   ]);
-  assert.equal(JSON.parse(calls[0].options.body).variants[1].stock,0);
+  const payload = JSON.parse(calls[0].options.body);
+  assert.equal(payload.slug, 'j00-abc-a');
+  assert.match(payload.slug, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+  assert.deepEqual(payload.variants.map(v => v.sku), ['J00-ABC-A-A', 'J00-ABC-A-B']);
+  for (const variant of payload.variants) assert.match(variant.sku, /^[A-Z0-9][A-Z0-9._-]*$/);
+  assert.equal(payload.variants[1].stock, 0);
   assert.ok(calls[1].options.body.get('images'));
   assert.equal(product.slug,'j00-abc-a');
   await assert.rejects(seedShopProduct({suffix:'abc',category:'Test',stock:3,png:new Uint8Array(),request:async()=>({status:'ARCHIVED'})}), /DRAFT/);
