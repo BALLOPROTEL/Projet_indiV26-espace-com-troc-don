@@ -1,4 +1,4 @@
-name: Build & Test
+name: CI - Build, Tests & Runtime Validation
 
 on:
   push:
@@ -198,7 +198,7 @@ jobs:
           test -d tests/load
           echo "Repository baseline: OK"
 
-      - name: Validate M6 Compose model
+      - name: Validate Docker Compose topology
         shell: bash
         run: |
           set -euo pipefail
@@ -219,7 +219,7 @@ jobs:
           fi
           echo "No tracked dotenv secret files detected."
 
-      - name: Validate M7 Kubernetes manifests
+      - name: Validate Kubernetes deployment manifests
         shell: bash
         run: bash scripts/m7-k8s-validate.sh --manifest-only
 
@@ -227,15 +227,15 @@ jobs:
         shell: bash
         run: bash scripts/lot7-observability-validate.sh --manifest-only
 
-      - name: Validate LOT 8 load-test artifacts
+      - name: Validate load-test scenarios and reporting tools
         shell: bash
         run: bash scripts/lot8-load-validate.sh
 
-      - name: Validate LOT 9 security controls
+      - name: Validate static application security controls
         shell: bash
         run: bash scripts/lot9-security-audit.sh --static
 
-      - name: Validate LOT 9B-B storage manifests
+      - name: Validate object storage security manifests
         shell: bash
         run: bash scripts/lot9b-storage-validate.sh --static
 
@@ -258,13 +258,13 @@ jobs:
       - name: Generate Prisma Client
         run: pnpm db:generate
 
-      - name: Validate LOT 9B-A marketplace domain
+      - name: Validate marketplace business rules
         run: pnpm marketplace:validate
 
-      - name: Validate LOT 9B-C enriched publication
+      - name: Validate listing publication rules
         run: pnpm publication:validate
 
-      - name: Apply Prisma migrations
+      - name: Apply legacy API database migrations
         run: pnpm db:deploy
 
       - name: Validate Catalog Prisma schema
@@ -279,7 +279,7 @@ jobs:
       - name: Apply Marketplace Prisma migrations
         run: pnpm marketplace-service:migrate:deploy
 
-      - name: Validate LOT 9B-B object storage
+      - name: Test object storage integration
         run: pnpm storage:validate
 
       - name: Lint API
@@ -288,16 +288,13 @@ jobs:
       - name: Typecheck API
         run: pnpm api:typecheck
 
-      - name: Unit tests
-        run: pnpm api:test
-
       - name: PostgreSQL integration tests
         run: pnpm api:test:integration
 
       - name: HTTP acceptance E2E tests
         run: pnpm api:test:e2e
 
-      - name: Coverage gate
+      - name: API unit tests and coverage gate
         run: pnpm api:test:coverage
 
       - name: Upload API coverage report
@@ -336,10 +333,10 @@ jobs:
       - name: Test Notification Service
         run: pnpm notification:quality
 
-      - name: Smoke test M5 RabbitMQ notifications
+      - name: Smoke test RabbitMQ notification delivery
         run: pnpm m5:smoke
 
-      - name: Smoke test M4 API Gateway routing
+      - name: Smoke test API Gateway routing
         run: pnpm gateway:smoke
 
       - name: Smoke test Catalog Service HTTP
@@ -630,11 +627,11 @@ jobs:
       - name: SEO runtime smoke
         run: pnpm web:seo:runtime
 
-      - name: Smoke test M6 Docker Compose stack
+      - name: Deploy and smoke test Docker Compose
         shell: bash
         run: pnpm m6:smoke
 
-      - name: Smoke test M7 Kubernetes multi-services
+      - name: Deploy and smoke test Kubernetes (Kind)
         shell: bash
         timeout-minutes: 25
         run: pnpm m7:k8s:smoke
@@ -698,22 +695,12 @@ jobs:
         shell: bash
         run: bash scripts/lot5-image-smoke.sh "${IMAGE_REF}"
 
-      - name: Trivy image report
+      - name: Trivy HIGH/CRITICAL gate
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.IMAGE_REF }}
           format: json
           output: reports/security/trivy-image.json
-          severity: HIGH,CRITICAL
-          vuln-type: os,library
-          ignore-unfixed: false
-          exit-code: '0'
-
-      - name: Trivy HIGH/CRITICAL gate
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: ${{ env.IMAGE_REF }}
-          format: table
           severity: HIGH,CRITICAL
           vuln-type: os,library
           ignore-unfixed: false
@@ -736,7 +723,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish immutable image to GHCR
+      - name: Publish versioned API image to GHCR (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
@@ -746,7 +733,7 @@ jobs:
           docker push "${IMAGE_NAME}:latest"
           echo "Published ${IMAGE_REF}"
           echo "Published ${IMAGE_NAME}:latest"
-      - name: Stop disposable Bootstrap CI services
+      - name: Clean up isolated CI services
         if: always()
         shell: bash
         run: |
