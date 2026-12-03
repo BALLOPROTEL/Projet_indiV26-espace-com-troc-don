@@ -36,8 +36,8 @@ export async function seedShopProduct({ request, png, suffix, category, stock })
       description: 'Produit synthétique réservé à la recette navigateur.',
       category,
       variants: [
-        { sku: 'J00-' + suffix + '-A', label: 'Standard', priceCents: 2599, stock },
-        { sku: 'J00-' + suffix + '-B', label: 'Épuisée', priceCents: 2999, stock: 0 },
+        { sku: 'J00-' + suffix.toUpperCase() + '-A', label: 'Standard', priceCents: 2599, stock },
+        { sku: 'J00-' + suffix.toUpperCase() + '-B', label: 'Épuisée', priceCents: 2999, stock: 0 },
       ],
     }),
   });
