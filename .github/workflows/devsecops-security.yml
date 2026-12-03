@@ -93,6 +93,17 @@ jobs:
             --test-reporter-destination=reports/sonar/browser-session.lcov \
             scripts/m9-session-state.test.mjs
           cat reports/sonar/browser-session.lcov >> reports/sonar/tools.lcov
+      - name: Test CI image provenance and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/ci-compose-kind-images.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/ci-image-reuse.lcov \
+            scripts/ci-compose-kind-images.test.mjs
+          cat reports/sonar/ci-image-reuse.lcov >> reports/sonar/tools.lcov
       - name: Test Compose policy and measure Python coverage
         shell: bash
         run: |
