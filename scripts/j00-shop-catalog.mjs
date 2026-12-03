@@ -10,6 +10,23 @@ export function assertShopTarget(projectName, origin) {
   'J00 shop fixture target must be an explicit local HTTP origin');
 }
 
+export async function prepareShopSeed({ projectName, base, gateway, issuer, browserToken, png, fetchImpl = fetch }) {
+  for (const origin of [base, gateway, issuer]) assertShopTarget(projectName, origin);
+  const admin = await browserToken('demo-admin');
+  assert.ok(admin.roles.includes('ADMIN'), 'J00 requires a real demo ADMIN');
+  const request = async (path, status, options) => {
+    const response = await fetchImpl(gateway + path, {
+      ...options,
+      headers: { ...options.headers, authorization: 'Bearer ' + admin.value },
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+    });
+    assert.equal(response.status, status, 'J00 fixture API ' + path);
+    return response.json();
+  };
+  return input => seedShopProduct({ ...input, request, png });
+}
+
 export async function seedShopProduct({ request, png, suffix, category, stock }) {
   const product = await request('/api/admin/products', 201, {
     method: 'POST',
