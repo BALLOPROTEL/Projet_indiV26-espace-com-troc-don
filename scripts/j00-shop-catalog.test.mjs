@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertShopTarget, seedShopProduct, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
+import { assertShopTarget, prepareShopSeed, seedShopProduct, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 
 test('shop fixtures are restricted to local disposable CI', () => {
   assert.doesNotThrow(() => assertShopTarget('projet-indiv26-m6-ci', 'http://127.0.0.1:13000'));
@@ -61,4 +61,26 @@ test('wrong environment fails before fixture writes; missing controls and stock 
   assert.deepEqual(a.calls,[]);
   await assert.rejects(runJ00ShopCatalog(harness({failClick:true}).deps));
   await assert.rejects(runJ00ShopCatalog(harness({stock:4}).deps));
+});
+
+test('fixture adapter checks local origins and admin rights before using authenticated API', async () => {
+  const calls = [];
+  const deps = {
+    projectName:'projet-indiv26-m6-ci', base:'http://localhost:13001',
+    gateway:'http://127.0.0.1:13000', issuer:'http://localhost:18081',
+    png:new Uint8Array([1,2,3]),
+    browserToken:async name=>{assert.equal(name,'demo-admin');return {roles:['ADMIN'],value:'test-only'};},
+    fetchImpl:async (url,options)=>{
+      calls.push({url,options});
+      return {status:calls.length===1?201:200,json:async()=>calls.length===1?{id:'p',status:'DRAFT'}:calls.length===3?{status:'PUBLISHED'}:[]};
+    },
+  };
+  const seed = await prepareShopSeed(deps);
+  await seed({suffix:'abc',category:'Test',stock:3});
+  assert.equal(calls.length,3);
+  assert.ok(calls.every(c=>c.options.headers.authorization==='Bearer test-only'&&c.options.redirect==='error'));
+  await assert.rejects(prepareShopSeed({...deps,issuer:'https://example.invalid'}));
+  await assert.rejects(prepareShopSeed({...deps,browserToken:async()=>({roles:['USER']})}), /demo ADMIN/);
+  const broken = await prepareShopSeed({...deps,fetchImpl:async()=>({status:403})});
+  await assert.rejects(broken({suffix:'abc',category:'Test',stock:3}), /fixture API/);
 });
