@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const requiredReleaseChecks = [
+  ['bootstrap-ci.yml', 'push'],
+  ['devsecops-security.yml', 'push'],
+  ['dependency-security.yml', 'push'],
+  ['infrastructure-security.yml', 'push'],
+  ['secret-scanning.yml', 'push'],
+  ['m8-real-integration.yml', 'workflow_dispatch'],
+  ['dynamic-security.yml', 'workflow_dispatch'],
+];
+
+export function verifyReleaseEvidence(sha, loadRuns) {
+  assert.match(sha, /^[a-f0-9]{40}$/, 'A full target commit SHA is required');
+  const checks = requiredReleaseChecks.map(([workflow, event]) => {
+    const runs = loadRuns(workflow, event, sha);
+    assert.ok(Array.isArray(runs), 'Invalid workflow response: ' + workflow);
+    const matching = runs.filter(run => run.head_sha === sha && run.head_branch === 'main' && run.event === event);
+    assert.ok(matching.length > 0, 'Missing exact-SHA main evidence: ' + workflow);
+    assert.ok(matching.every(run => Number.isSafeInteger(run.run_number) && run.run_number > 0 &&
+      Number.isSafeInteger(run.id) && run.id > 0 &&
+      Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0),
+    'Invalid workflow execution identity: ' + workflow);
+    // A previous successful attempt cannot conceal a more recent failed or pending run.
+    const latest = matching.reduce((a, b) => b.run_number > a.run_number ||
+      (b.run_number === a.run_number && b.run_attempt > a.run_attempt) ? b : a);
+    assert.ok(latest.status === 'completed' && latest.conclusion === 'success',
+      'Latest exact-SHA check not successful: ' + workflow);
+    return { workflow, event, runId: latest.id, runNumber: latest.run_number, attempt: latest.run_attempt };
+  });
+  return { revision: sha, branch: 'main', checks };
+}
+
+export function readWorkflowRuns(repository, workflow, event, sha, exec = execFileSync) {
+  assert.match(repository, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'Invalid repository');
+  assert.ok(requiredReleaseChecks.some(([file, trigger]) => file === workflow && trigger === event),
+    'Unexpected workflow or event');
+  assert.match(sha, /^[a-f0-9]{40}$/);
+  const endpoint = 'repos/' + repository + '/actions/workflows/' + workflow + '/runs?' +
+    new URLSearchParams({ branch: 'main', head_sha: sha, event, per_page: '100' });
+  const result = exec('gh', ['api', endpoint, '--paginate', '--jq',
+    '.workflow_runs[] | {id,run_number,run_attempt,head_sha,head_branch,event,status,conclusion}'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  return result ? result.split('\n').map(line => JSON.parse(line)) : [];
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try {
+    assert.equal(process.env.GITHUB_REF, 'refs/heads/main', 'Release must be dispatched from main');
+    assert.equal(process.env.TARGET, process.env.GITHUB_SHA, 'Release target must equal the dispatched SHA');
+    const evidence = verifyReleaseEvidence(process.env.TARGET, (workflow, event, sha) =>
+      readWorkflowRuns(process.env.GITHUB_REPOSITORY, workflow, event, sha));
+    const file = 'reports/release/ci-evidence.json';
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(evidence, null, 2) + '\n');
+    console.log('Release evidence: ' + evidence.checks.length + ' exact-SHA checks passed');
+  } catch (error) {
+    // Do not dump subprocess stderr or request environment.
+    console.error('Release evidence verification failed: ' +
+      (error instanceof assert.AssertionError ? error.message : 'GitHub evidence unavailable'));
+    process.exitCode = 1;
+  }
+}
