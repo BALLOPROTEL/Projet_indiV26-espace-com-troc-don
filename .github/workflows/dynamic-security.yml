@@ -1,4 +1,4 @@
-name: Dynamic Security
+name: CI - Dynamic Application Security (DAST)
 on:
   pull_request:
     branches: [main]
