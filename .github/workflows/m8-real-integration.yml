@@ -11,6 +11,7 @@ on:
       - 'scripts/m9-session-state*.mjs'
       - 'scripts/lot9bf-media-certification.mjs'
       - 'scripts/m6-compose-smoke.sh'
+      - 'scripts/ci-compose-kind-images*.mjs'
       - 'compose.yaml'
       - '.dockerignore'
       - 'apps/**'
