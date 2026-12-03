@@ -2231,8 +2231,6 @@ try {
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
     await capture('/annonces/' + encodeURIComponent(id), 390, 844,
       'don-detail-mobile', 'Cette trouvaille vous intéresse ?', '.marketplace-action');
-    await capture('/espace', 1440, 900,
-      'espace-login-desktop', 'Votre étagère vous attend.', '.gate-card');
     const shopSeed = await prepareShopSeed({
       projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
       issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
@@ -2242,6 +2240,8 @@ try {
       projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
       seed: shopSeed, command, journeyOpen, evaluate, waitUntil, journeyScreenshot,
     });
+    await capture('/espace', 1440, 900,
+      'espace-login-desktop', 'Votre étagère vous attend.', '.gate-card');
     await loginAsDemoOwner();
     await capture('/espace', 1440, 980,
       'espace-owner-inbox-desktop', 'Refusée', '.marketplace-dashboard');
