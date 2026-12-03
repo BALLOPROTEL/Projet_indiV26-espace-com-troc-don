@@ -1,4 +1,4 @@
-name: Code Quality & Security
+name: CI - Code Quality & SAST
 
 on:
   push:
