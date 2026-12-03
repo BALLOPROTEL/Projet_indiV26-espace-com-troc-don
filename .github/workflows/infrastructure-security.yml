@@ -1,4 +1,4 @@
-name: Infrastructure Security
+name: CI - Infrastructure Security (IaC)
 
 on:
   push:
