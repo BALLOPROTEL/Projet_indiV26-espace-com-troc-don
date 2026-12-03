@@ -629,11 +629,15 @@ jobs:
 
       - name: Deploy and smoke test Docker Compose
         shell: bash
+        env:
+          CI_REUSE_COMPOSE_IMAGES: 'true'
         run: pnpm m6:smoke
 
       - name: Deploy and smoke test Kubernetes (Kind)
         shell: bash
         timeout-minutes: 25
+        env:
+          CI_REUSE_COMPOSE_IMAGES: 'true'
         run: pnpm m7:k8s:smoke
 
       - name: Audit production dependencies
