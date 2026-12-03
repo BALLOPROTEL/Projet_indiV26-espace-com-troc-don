@@ -2245,7 +2245,7 @@ try {
     await runProfileUpdate({
       projectName: process.env.COMPOSE_PROJECT_NAME, base,
       issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
-      journeyOpen, evaluate, waitUntil, journeyScreenshot,
+      journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
     });
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
