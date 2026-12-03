@@ -1,4 +1,4 @@
-name: Integration & E2E
+name: CI - Microservice Integration & Browser E2E
 
 on:
   pull_request:
