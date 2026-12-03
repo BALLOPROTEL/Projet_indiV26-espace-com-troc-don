@@ -25,17 +25,23 @@ export function verifyUserProfile(profile, expectedName = 'Demo User') {
   assert.equal(profile.restrictedLinks, 0, 'USER must not see privileged navigation');
 }
 
+export async function reloadVerifiedProfile({ evaluate, command, waitUntil }, expectedName) {
+  const previous = await evaluate('performance.timeOrigin');
+  assert.ok(Number.isFinite(previous) && previous > 0, 'Valid previous browser document required');
+  await command('Page.reload', { ignoreCache: true });
+  await waitUntil('J00.2 new document and restored authenticated profile',
+    'performance.timeOrigin>' + previous + '&&location.pathname==="/parametres"&&!!document.querySelector(".pm-settings-form")', 120);
+  const current = await evaluate('performance.timeOrigin');
+  assert.ok(Number.isFinite(current) && current > previous, 'Profile verification requires a new browser document');
+  verifyUserProfile(await evaluate(readProfile), expectedName);
+}
+
 export async function runAccountSession({ journeyOpen, evaluate, waitUntil, journeyScreenshot, command }) {
   await journeyOpen('/parametres', '.pm-settings-form', 'J00.2 authenticated profile');
   verifyUserProfile(await evaluate(readProfile));
   await journeyScreenshot('j00-account-profile');
 
-  const previous = await evaluate('performance.timeOrigin');
-  assert.ok(Number.isFinite(previous) && previous > 0);
-  await command('Page.reload', { ignoreCache: true });
-  await waitUntil('J00.2 new document and restored authenticated profile',
-    'performance.timeOrigin>' + previous + '&&location.pathname==="/parametres"&&!!document.querySelector(".pm-settings-form")', 120);
-  verifyUserProfile(await evaluate(readProfile));
+  await reloadVerifiedProfile({ evaluate, command, waitUntil }, 'Demo User');
   await journeyScreenshot('j00-account-profile-reload');
   console.log('[J00.2 Chrome] USER profile, disabled preferences and session after real reload: PASS');
 
@@ -47,7 +53,7 @@ export async function runAccountSession({ journeyOpen, evaluate, waitUntil, jour
 }
 
 export async function runProfileUpdate({
-  projectName, base, issuer, journeyOpen, evaluate, waitUntil, journeyScreenshot,
+  projectName, base, issuer, journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
 }) {
   assert.equal(projectName, 'projet-indiv26-m6-ci', 'Profile update requires isolated CI');
   for (const origin of [base, issuer]) {
@@ -86,11 +92,9 @@ export async function runProfileUpdate({
 
   await updateFirstName('Demo', 'RecetteJ00');
   await journeyScreenshot('j00-account-profile-updated');
-  await journeyOpen('/parametres', '.pm-settings-form', 'J00.2 persisted profile in a new page');
-  verifyUserProfile(await evaluate(readProfile), 'RecetteJ00 User');
+  await reloadVerifiedProfile({ evaluate, command, waitUntil }, 'RecetteJ00 User');
   await updateFirstName('RecetteJ00', 'Demo');
-  await journeyOpen('/parametres', '.pm-settings-form', 'J00.2 restored original profile');
-  verifyUserProfile(await evaluate(readProfile));
+  await reloadVerifiedProfile({ evaluate, command, waitUntil }, 'Demo User');
   await journeyScreenshot('j00-account-profile-restored');
   console.log('[J00.2 Chrome] Keycloak profile edited, persisted and restored: PASS');
   await journeyOpen('/espace', '.marketplace-dashboard', 'J00.2 resume member journeys');
