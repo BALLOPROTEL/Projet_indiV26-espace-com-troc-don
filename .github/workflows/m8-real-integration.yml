@@ -7,6 +7,7 @@ on:
       - 'scripts/m8-compose-integration.mjs'
       - 'scripts/m8-compose-e2e.mjs'
       - 'scripts/m9-compose-workflows.mjs'
+      - 'scripts/j00-shop-catalog*.mjs'
       - 'scripts/m9-browser-visual.mjs'
       - 'scripts/lot9bf-media-certification.mjs'
       - 'scripts/m6-compose-smoke.sh'
