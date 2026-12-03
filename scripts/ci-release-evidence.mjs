@@ -26,8 +26,13 @@ export function verifyReleaseEvidence(sha, loadRuns) {
       Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0),
     'Invalid workflow execution identity: ' + workflow);
     // A previous successful attempt cannot conceal a more recent failed or pending run.
-    const latest = matching.reduce((a, b) => b.run_number > a.run_number ||
-      (b.run_number === a.run_number && b.run_attempt > a.run_attempt) ? b : a);
+    let latest = matching[0];
+    for (const candidate of matching.slice(1)) {
+      if (candidate.run_number > latest.run_number ||
+        (candidate.run_number === latest.run_number && candidate.run_attempt > latest.run_attempt)) {
+        latest = candidate;
+      }
+    }
     assert.ok(latest.status === 'completed' && latest.conclusion === 'success',
       'Latest exact-SHA check not successful: ' + workflow);
     return { workflow, event, runId: latest.id, runNumber: latest.run_number, attempt: latest.run_attempt };
