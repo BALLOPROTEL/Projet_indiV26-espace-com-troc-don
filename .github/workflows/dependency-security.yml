@@ -1,4 +1,4 @@
-name: Dependency Security
+name: CI - Dependency Security & SBOM
 
 on:
   push:
