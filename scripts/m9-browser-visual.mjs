@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
-import { runAnonymousAccountGate, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
+import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2246,6 +2246,12 @@ try {
       projectName: process.env.COMPOSE_PROJECT_NAME, base,
       issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
       journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
+    });
+    await runPasswordUpdate({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base,
+      issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
+      originalPassword: browserPassword('demo-user'),
+      journeyOpen, evaluate, waitUntil, journeyScreenshot,
     });
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
