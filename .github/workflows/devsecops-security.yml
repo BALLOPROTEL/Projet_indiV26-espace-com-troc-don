@@ -82,6 +82,17 @@ jobs:
             --test-reporter-destination=reports/sonar/chrome-target.lcov \
             scripts/m9-chrome-target.test.mjs
           cat reports/sonar/chrome-target.lcov >> reports/sonar/tools.lcov
+      - name: Test J00 browser orchestration and measure tooling coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j00-public-navigation.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j00-public-navigation.lcov \
+            scripts/j00-public-navigation.test.mjs
+          cat reports/sonar/j00-public-navigation.lcov >> reports/sonar/tools.lcov
       - name: Test Compose policy and measure Python coverage
         shell: bash
         run: |
