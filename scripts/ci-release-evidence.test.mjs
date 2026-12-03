@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { requiredReleaseChecks, verifyReleaseEvidence, readWorkflowRuns } from './ci-release-evidence.mjs';
+import { requiredReleaseChecks, verifyReleaseEvidence, readWorkflowRuns, runReleaseGate } from './ci-release-evidence.mjs';
 
 const sha = 'a'.repeat(40);
 const run = (event, changes = {}) => ({
@@ -56,4 +56,28 @@ test('queries only exact repository workflow and parses paginated JSON lines', (
   assert.throws(() => readWorkflowRuns('owner/repo','unknown.yml','push',sha,exec));
   assert.throws(() => readWorkflowRuns('../bad/repo','bootstrap-ci.yml','push',sha,exec));
   assert.throws(() => readWorkflowRuns('owner/repo','bootstrap-ci.yml','push',sha,()=>{throw new Error('network');}));
+});
+
+test('release entrypoint records evidence only for the dispatched main SHA', () => {
+  const env = { GITHUB_REF:'refs/heads/main', TARGET:sha, GITHUB_SHA:sha };
+  const writes = [], errors = [], logs = [];
+  const deps = {
+    env, loadRuns: (_,event) => [run(event)],
+    save: (path,value) => writes.push([path,JSON.parse(value)]),
+    reportError: value => errors.push(value), log: value => logs.push(value),
+  };
+  assert.equal(runReleaseGate(deps),0);
+  assert.equal(writes[0][0],'reports/release/ci-evidence.json');
+  assert.equal(writes[0][1].checks.length,7);
+  assert.equal(logs.length,1);
+  assert.equal(runReleaseGate({...deps,env:{...env,GITHUB_REF:'refs/heads/feature'}}),1);
+  assert.equal(runReleaseGate({...deps,env:{...env,TARGET:'b'.repeat(40)}}),1);
+  assert.equal(runReleaseGate({...deps,loadRuns:()=>[]}),1);
+  assert.equal(runReleaseGate({...deps,loadRuns:()=>{throw new Error('private diagnostic');}}),1);
+  assert.equal(writes.length,1);
+  assert.equal(errors.length,4);
+  assert.match(errors[0],/dispatched from main/);
+  assert.match(errors[1],/dispatched SHA/);
+  assert.match(errors[2],/Missing exact-SHA/);
+  assert.equal(errors[3],'Release evidence verification failed: GitHub evidence unavailable');
 });
