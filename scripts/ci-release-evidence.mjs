@@ -48,20 +48,31 @@ export function readWorkflowRuns(repository, workflow, event, sha, exec = execFi
   return result ? result.split('\n').map(line => JSON.parse(line)) : [];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try {
-    assert.equal(process.env.GITHUB_REF, 'refs/heads/main', 'Release must be dispatched from main');
-    assert.equal(process.env.TARGET, process.env.GITHUB_SHA, 'Release target must equal the dispatched SHA');
-    const evidence = verifyReleaseEvidence(process.env.TARGET, (workflow, event, sha) =>
-      readWorkflowRuns(process.env.GITHUB_REPOSITORY, workflow, event, sha));
-    const file = 'reports/release/ci-evidence.json';
+export function runReleaseGate({
+  env = process.env,
+  loadRuns = (workflow, event, sha) => readWorkflowRuns(env.GITHUB_REPOSITORY, workflow, event, sha),
+  save = (file, value) => {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(evidence, null, 2) + '\n');
-    console.log('Release evidence: ' + evidence.checks.length + ' exact-SHA checks passed');
+    writeFileSync(file, value);
+  },
+  log = console.log,
+  reportError = console.error,
+} = {}) {
+  try {
+    assert.equal(env.GITHUB_REF, 'refs/heads/main', 'Release must be dispatched from main');
+    assert.equal(env.TARGET, env.GITHUB_SHA, 'Release target must equal the dispatched SHA');
+    const evidence = verifyReleaseEvidence(env.TARGET, loadRuns);
+    save('reports/release/ci-evidence.json', JSON.stringify(evidence, null, 2) + '\n');
+    log('Release evidence: ' + evidence.checks.length + ' exact-SHA checks passed');
+    return 0;
   } catch (error) {
     // Do not dump subprocess stderr or request environment.
-    console.error('Release evidence verification failed: ' +
+    reportError('Release evidence verification failed: ' +
       (error instanceof assert.AssertionError ? error.message : 'GitHub evidence unavailable'));
-    process.exitCode = 1;
+    return 1;
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  process.exitCode = runReleaseGate();
 }
