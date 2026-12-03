@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
-import { runAnonymousAccountGate, runAccountSession } from './j00-account-session.mjs';
+import { runAnonymousAccountGate, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2242,6 +2242,11 @@ try {
       'espace-requester-outbox-desktop', 'Mes demandes envoyées', '.marketplace-dashboard');
     console.log('[M9 Browser] Chrome desktop/mobile + both authenticated user roles: PASS');
     await runAccountSession({ journeyOpen, evaluate, waitUntil, journeyScreenshot, command });
+    await runProfileUpdate({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base,
+      issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
+      journeyOpen, evaluate, waitUntil, journeyScreenshot,
+    });
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
     if (process.env.FRONT_V2_RUN_HOME === 'true') await runFrontV2HomeJourney();
