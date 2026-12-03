@@ -288,12 +288,6 @@ jobs:
       - name: Typecheck API
         run: pnpm api:typecheck
 
-      - name: PostgreSQL integration tests
-        run: pnpm api:test:integration
-
-      - name: HTTP acceptance E2E tests
-        run: pnpm api:test:e2e
-
       - name: API unit tests and coverage gate
         run: pnpm api:test:coverage
 
@@ -305,6 +299,12 @@ jobs:
           path: coverage/api
           if-no-files-found: warn
           retention-days: 30
+
+      - name: PostgreSQL integration tests
+        run: pnpm api:test:integration
+
+      - name: HTTP acceptance E2E tests
+        run: pnpm api:test:e2e
 
       - name: Build API
         run: pnpm api:build
