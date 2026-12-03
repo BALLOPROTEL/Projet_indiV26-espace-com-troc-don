@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
+import { runAnonymousAccountGate, runAccountSession } from './j00-account-session.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2226,6 +2227,7 @@ try {
   if (juryFinalRun) {
     await runJuryFinalBrowserJourneys();
   } else {
+    await runAnonymousAccountGate({ journeyOpen, evaluate, waitUntil, journeyScreenshot });
     await capture('/annonces/' + encodeURIComponent(id), 1440, 1000,
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
     await capture('/annonces/' + encodeURIComponent(id), 390, 844,
@@ -2239,6 +2241,7 @@ try {
     await capture('/espace', 1440, 980,
       'espace-requester-outbox-desktop', 'Mes demandes envoyées', '.marketplace-dashboard');
     console.log('[M9 Browser] Chrome desktop/mobile + both authenticated user roles: PASS');
+    await runAccountSession({ journeyOpen, evaluate, waitUntil, journeyScreenshot, command });
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
     if (process.env.FRONT_V2_RUN_HOME === 'true') await runFrontV2HomeJourney();
