@@ -94,16 +94,16 @@ USER_TOKEN="$(get_token demo-user demo-user-local)"
 MODERATOR_TOKEN="$(get_token demo-moderator demo-moderator-local)"
 ADMIN_TOKEN="$(get_token demo-admin demo-admin-local)"
 
-expect_status "No token -> own listings" 401   "$(status_without_token /api/listings/me)"
+expect_status "No token -> protected" 401   "$(status_without_token /api/auth/protected)"
 
-expect_status "USER -> own listings" 200   "$(status_with_token /api/listings/me "${USER_TOKEN}")"
+expect_status "USER -> protected" 200   "$(status_with_token /api/auth/protected "${USER_TOKEN}")"
 
-expect_status "USER -> moderation listings" 403   "$(status_with_token /api/moderation/listings "${USER_TOKEN}")"
+expect_status "USER -> moderator" 403   "$(status_with_token /api/auth/moderator "${USER_TOKEN}")"
 
-expect_status "MODERATOR -> moderation listings" 200   "$(status_with_token /api/moderation/listings "${MODERATOR_TOKEN}")"
+expect_status "MODERATOR -> moderator" 200   "$(status_with_token /api/auth/moderator "${MODERATOR_TOKEN}")"
 
-expect_status "ADMIN -> moderation listings" 200   "$(status_with_token /api/moderation/listings "${ADMIN_TOKEN}")"
+expect_status "ADMIN -> moderator" 200   "$(status_with_token /api/auth/moderator "${ADMIN_TOKEN}")"
 
-expect_status "ADMIN -> admin products" 200   "$(status_with_token /api/admin/products "${ADMIN_TOKEN}")"
+expect_status "ADMIN -> admin" 200   "$(status_with_token /api/auth/admin "${ADMIN_TOKEN}")"
 
 echo "LOT 2 smoke test: PASS"

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { verifyBusinessRbac } from './simp-business-rbac.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'M8 integration refuses to touch an unisolated Compose project');
@@ -112,39 +113,6 @@ async function run() {
 
   await request(gateway, '/api/health/ready', {}, 200);
   await request(gateway, '/api/proposals/me', {}, 401);
-  // SIMP-01: certify access on actual business endpoints, not legacy diagnostics.
-  await request(gateway, '/api/listings/me', {}, 401);
-  await request(gateway, '/api/listings/me', {
-    headers: { authorization: 'Bearer invalid-test-token' },
-  }, 401);
-  await request(gateway, '/api/moderation/listings', {}, 401);
-  for (const actor of [requester, owner, admin]) {
-    const mine = await request(gateway, '/api/listings/me', {
-      headers: auth(actor),
-    }, 200);
-    assert.ok(Array.isArray(mine));
-    assert.ok(mine.every(listing => listing.ownerId === actor.subject));
-  }
-  await request(gateway, '/api/moderation/listings', {
-    headers: auth(requester),
-  }, 403);
-  for (const actor of [owner, admin]) {
-    const listings = await request(gateway, '/api/moderation/listings', {
-      headers: auth(actor),
-    }, 200);
-    assert.ok(Array.isArray(listings));
-  }
-  await request(gateway, '/api/admin/products', {
-    headers: auth(requester),
-  }, 403);
-  await request(gateway, '/api/admin/products', {
-    headers: auth(owner),
-  }, 403);
-  const adminProducts = await request(gateway, '/api/admin/products', {
-    headers: auth(admin),
-  }, 200);
-  assert.ok(Array.isArray(adminProducts));
-  info('SIMP-01 business RBAC: anonymous/invalid 401, forbidden roles 403, allowed roles and own listings 200: PASS');
   await request(gateway, '/api/internal/listings/unreachable', {}, 404);
   await request(gateway, '/api/notifications/recent', {}, 404);
   await request(gateway, '/api/notifications/me', {}, 401);
@@ -603,6 +571,8 @@ async function run() {
 
   seed(owner.subject);
   info('Two approved donation listings seeded in isolated Catalog DB');
+  await verifyBusinessRbac({ request: request.bind(null, gateway), requester, owner, admin, seededIds: [listingId, transientId] });
+  info('SIMP-01 business RBAC: HTTP 401/403/200 and seeded listing ownership: PASS');
 
   const unauth = await request(catalog, '/internal/listings/' + listingId, {}, 401);
   assert.ok(unauth);
