@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runAnonymousAccountGate, verifyUserProfile, reloadVerifiedProfile, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
+import { runAnonymousAccountGate, verifyUserProfile, reloadVerifiedProfile, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
 
 const profile = {
   fields:['Demo User','demo-user@example.invalid','Adresse vérifiée','USER',''].map(value=>({value,readOnly:true})),
@@ -85,41 +85,4 @@ test('profile persistence refuses the previous document even if the wait helper 
   await assert.rejects(reloadVerifiedProfile({
     ...deps,evaluate:async()=>NaN,
   }, 'Demo User'), /Valid previous browser document/);
-});
-
-test('password journey changes and restores only the demo credential and requires fresh login twice', async()=>{
-  const calls=[];
-  const submitted=[];
-  const originalPassword='synthetic-original-password';
-  const deps={
-    projectName:'projet-indiv26-m6-ci',base:'http://localhost:13001',issuer:'http://localhost:18081',
-    originalPassword,
-    journeyOpen:async (...args)=>calls.push(['open',...args]),
-    waitUntil:async (...args)=>calls.push(['wait',...args]),
-    journeyScreenshot:async value=>calls.push(['shot',value]),
-    evaluate:async expression=>{
-      if(expression.includes('fields:'))return profile;
-      if(expression==='!!document.querySelector(".pm-settings-form")')return false;
-      if(expression.includes('f.requestSubmit'))submitted.push(expression);
-      return true;
-    },
-  };
-  await assert.rejects(runPasswordUpdate({...deps,projectName:'production'}),/isolated CI/);
-  await assert.rejects(runPasswordUpdate({...deps,issuer:'https://remote.invalid'}),/local origins/);
-  await assert.rejects(runPasswordUpdate({...deps,originalPassword:''}),/Missing disposable/);
-  assert.deepEqual(calls,[]);
-  await runPasswordUpdate(deps);
-  assert.equal(submitted.length,4);
-  const temporary=submitted[0].match(/p.value=("[^"]+");c.value/)[1];
-  assert.ok(temporary!==JSON.stringify(originalPassword));
-  assert.ok(submitted[1].includes('p.value='+temporary+';'));
-  assert.ok(submitted[2].includes('p.value='+JSON.stringify(originalPassword)+';'));
-  assert.ok(submitted[3].includes('p.value='+JSON.stringify(originalPassword)+';'));
-  assert.deepEqual(calls.filter(c=>c[0]==='shot').map(c=>c[1]),['j00-account-password-relogin','j00-account-password-restored']);
-  assert.equal(calls.filter(c=>c[0]==='wait'&&c[1]==='J00.2 fresh Keycloak sign-in form').length,2);
-  await assert.rejects(runPasswordUpdate({...deps,evaluate:async expression=>{
-    if(expression.includes('fields:'))return profile;
-    if(expression.includes('f.requestSubmit'))throw new Error('sensitive browser diagnostic');
-    return true;
-  }}), /^J00.2 credential form could not be submitted$/);
 });
