@@ -63,6 +63,17 @@ jobs:
             --test-reporter-destination=stdout \
             --test-reporter-destination=reports/sonar/tools.lcov \
             scripts/sonar-normalize-lcov.test.mjs
+      - name: Test J00 shop catalogue orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j00-shop-catalog.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j00-shop-catalog.lcov \
+            scripts/j00-shop-catalog.test.mjs
+          cat reports/sonar/j00-shop-catalog.lcov >> reports/sonar/tools.lcov
       - name: Measure coverage of jury image checks
         run: |
           node --test --experimental-test-coverage \
@@ -93,6 +104,17 @@ jobs:
             --test-reporter-destination=reports/sonar/browser-session.lcov \
             scripts/m9-session-state.test.mjs
           cat reports/sonar/browser-session.lcov >> reports/sonar/tools.lcov
+      - name: Test J00 browser orchestration and measure tooling coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j00-public-navigation.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j00-public-navigation.lcov \
+            scripts/j00-public-navigation.test.mjs
+          cat reports/sonar/j00-public-navigation.lcov >> reports/sonar/tools.lcov
       - name: Test J00 account session orchestration and measure coverage
         run: |
           set -euo pipefail

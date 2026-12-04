@@ -12,6 +12,8 @@ import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
+import { runJ00PublicNavigation } from './j00-public-navigation.mjs';
+import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -2227,11 +2229,21 @@ try {
   if (juryFinalRun) {
     await runJuryFinalBrowserJourneys();
   } else {
+    await runJ00PublicNavigation({ command, journeyOpen, evaluate, waitUntil, journeyScreenshot, apiResponses });
     await runAnonymousAccountGate({ journeyOpen, evaluate, waitUntil, journeyScreenshot });
     await capture('/annonces/' + encodeURIComponent(id), 1440, 1000,
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
     await capture('/annonces/' + encodeURIComponent(id), 390, 844,
       'don-detail-mobile', 'Cette trouvaille vous intéresse ?', '.marketplace-action');
+    const shopSeed = await prepareShopSeed({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+      issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
+      browserToken, png: enrichedPng(90),
+    });
+    await runJ00ShopCatalog({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+      seed: shopSeed, command, journeyOpen, evaluate, waitUntil, journeyScreenshot,
+    });
     await capture('/espace', 1440, 900,
       'espace-login-desktop', 'Votre étagère vous attend.', '.gate-card');
     await loginAsDemoOwner();
