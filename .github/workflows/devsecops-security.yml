@@ -63,6 +63,17 @@ jobs:
             --test-reporter-destination=stdout \
             --test-reporter-destination=reports/sonar/tools.lcov \
             scripts/sonar-normalize-lcov.test.mjs
+      - name: Test J00 shop catalogue orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j00-shop-catalog.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j00-shop-catalog.lcov \
+            scripts/j00-shop-catalog.test.mjs
+          cat reports/sonar/j00-shop-catalog.lcov >> reports/sonar/tools.lcov
       - name: Measure coverage of jury image checks
         run: |
           node --test --experimental-test-coverage \
