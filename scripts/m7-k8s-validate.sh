@@ -57,15 +57,15 @@ require_rendered() {
   fi
 }
 
-for name in gateway legacy-api catalog-service marketplace-service notification-service commerce-service web rabbitmq keycloak postgres minio; do
+for name in gateway catalog-service marketplace-service notification-service commerce-service web rabbitmq keycloak postgres minio; do
   require_rendered "name: ${name}$" "resource ${name}"
 done
 
-for image in   projet-indiv26-gateway:m7-local   projet-indiv26-legacy-api:m7-local   projet-indiv26-catalog-service:m7-local   projet-indiv26-marketplace-service:m7-local   projet-indiv26-notification-service:m8-local   projet-indiv26-commerce-service:l5a-local   projet-indiv26-web:m7-local; do
+for image in   projet-indiv26-gateway:m7-local   projet-indiv26-catalog-service:m7-local   projet-indiv26-marketplace-service:m7-local   projet-indiv26-notification-service:m8-local   projet-indiv26-commerce-service:l5a-local   projet-indiv26-web:m7-local; do
   require_rendered "image: ${image}" "image ${image}"
 done
 
-for job in legacy-migrate catalog-migrate marketplace-migrate notification-migrate commerce-migrate minio-bootstrap; do
+for job in catalog-migrate marketplace-migrate notification-migrate commerce-migrate minio-bootstrap; do
   require_rendered "name: ${job}$" "job ${job}"
 done
 
@@ -210,11 +210,11 @@ command -v curl >/dev/null 2>&1 || {
   exit 1
 }
 
-for deployment in   postgres rabbitmq minio keycloak   legacy-api catalog-service marketplace-service notification-service commerce-service   gateway web prometheus grafana; do
+for deployment in   postgres rabbitmq minio keycloak   catalog-service marketplace-service notification-service commerce-service   gateway web prometheus grafana; do
   kubectl -n "${NAMESPACE}" rollout status "deployment/${deployment}" --timeout=240s
 done
 
-for job in minio-bootstrap legacy-migrate catalog-migrate marketplace-migrate notification-migrate commerce-migrate; do
+for job in minio-bootstrap catalog-migrate marketplace-migrate notification-migrate commerce-migrate; do
   kubectl -n "${NAMESPACE}" wait --for=condition=complete "job/${job}" --timeout=180s
 done
 

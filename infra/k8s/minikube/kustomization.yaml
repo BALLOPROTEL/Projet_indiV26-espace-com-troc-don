@@ -16,9 +16,6 @@ resources:
   - keycloak-deployment.yaml
   - keycloak-service.yaml
   - migration-jobs.yaml
-  - legacy-api-configmap.yaml
-  - legacy-api-deployment.yaml
-  - legacy-api-service.yaml
   - catalog-configmap.yaml
   - catalog-deployment.yaml
   - catalog-service.yaml

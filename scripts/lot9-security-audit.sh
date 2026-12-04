@@ -154,7 +154,6 @@ grep -q "X-Powered-By"   apps/api/src/security-headers.middleware.ts
 grep -q "Content-Security-Policy"   apps/web/next.config.ts
 grep -q "Permissions-Policy"   apps/web/next.config.ts
 grep -q "SWAGGER_ENABLED" apps/api/src/main.ts
-grep -q 'SWAGGER_ENABLED: "false"'   infra/k8s/minikube/legacy-api-configmap.yaml
 grep -q 'SWAGGER_ENABLED: "false"'   infra/k8s/minikube/catalog-configmap.yaml
 grep -q "Valid metrics bearer token is required"   apps/api/src/observability/metrics-access.service.ts
 
@@ -167,7 +166,6 @@ grep -q 'ssl-redirect: "true"' infra/k8s/minikube/platform-ingress.yaml
 
 service_files=(
   gateway-service.yaml
-  legacy-api-service.yaml
   catalog-service.yaml
   marketplace-service.yaml
   notification-service.yaml
@@ -191,10 +189,10 @@ fi
 
 app_deployment_files=(
   gateway-deployment.yaml
-  legacy-api-deployment.yaml
   catalog-deployment.yaml
   marketplace-deployment.yaml
   notification-deployment.yaml
+  commerce-deployment.yaml
   web-deployment.yaml
 )
 
@@ -209,10 +207,10 @@ done
 
 readonly_deployment_files=(
   gateway-deployment.yaml
-  legacy-api-deployment.yaml
   catalog-deployment.yaml
   marketplace-deployment.yaml
   notification-deployment.yaml
+  commerce-deployment.yaml
 )
 
 for deployment_file in "${readonly_deployment_files[@]}"; do
@@ -228,10 +226,8 @@ grep -q 'key: METRICS_TOKEN' \
 
 grep -q 'name: S3_ACCESS_KEY' infra/k8s/minikube/catalog-deployment.yaml
 grep -q 'name: S3_SECRET_KEY' infra/k8s/minikube/catalog-deployment.yaml
-grep -q 'name: S3_ACCESS_KEY' infra/k8s/minikube/legacy-api-deployment.yaml
-grep -q 'name: S3_SECRET_KEY' infra/k8s/minikube/legacy-api-deployment.yaml
 
-for deployment in catalog legacy-api gateway marketplace notification web; do
+for deployment in catalog gateway marketplace notification commerce web; do
   file="infra/k8s/minikube/${deployment}-deployment.yaml"
   if grep -q 'MINIO_ROOT_' "${file}"; then
     echo "[FAIL] Application deployment ${deployment} must not receive MinIO root credentials."
@@ -271,6 +267,11 @@ done
 
 if grep -Eq 'name: api$|name: api-config$|app\.kubernetes\.io/name: api$' "${RENDERED}"; then
   echo "[FAIL] Obsolete monolith API resources are still part of the rendered M7 deployment."
+  exit 1
+fi
+
+if grep -Eq '^[[:space:]]*name: legacy-(api|migrate)(-config|-secrets)?$' "${RENDERED}"; then
+  echo "[FAIL] Legacy workload/config remains in rendered stack."
   exit 1
 fi
 
