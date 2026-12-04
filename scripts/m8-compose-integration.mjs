@@ -112,11 +112,43 @@ async function run() {
 
   await request(gateway, '/api/health/ready', {}, 200);
   await request(gateway, '/api/proposals/me', {}, 401);
-  await request(gateway, '/api/auth/protected', {}, 401);
+  // SIMP-01: certify access on actual business endpoints, not legacy diagnostics.
+  await request(gateway, '/api/listings/me', {}, 401);
+  await request(gateway, '/api/listings/me', {
+    headers: { authorization: 'Bearer invalid-test-token' },
+  }, 401);
+  await request(gateway, '/api/moderation/listings', {}, 401);
+  for (const actor of [requester, owner, admin]) {
+    const mine = await request(gateway, '/api/listings/me', {
+      headers: auth(actor),
+    }, 200);
+    assert.ok(Array.isArray(mine));
+    assert.ok(mine.every(listing => listing.ownerId === actor.subject));
+  }
+  await request(gateway, '/api/moderation/listings', {
+    headers: auth(requester),
+  }, 403);
+  for (const actor of [owner, admin]) {
+    const listings = await request(gateway, '/api/moderation/listings', {
+      headers: auth(actor),
+    }, 200);
+    assert.ok(Array.isArray(listings));
+  }
+  await request(gateway, '/api/admin/products', {
+    headers: auth(requester),
+  }, 403);
+  await request(gateway, '/api/admin/products', {
+    headers: auth(owner),
+  }, 403);
+  const adminProducts = await request(gateway, '/api/admin/products', {
+    headers: auth(admin),
+  }, 200);
+  assert.ok(Array.isArray(adminProducts));
+  info('SIMP-01 business RBAC: anonymous/invalid 401, forbidden roles 403, allowed roles and own listings 200: PASS');
   await request(gateway, '/api/internal/listings/unreachable', {}, 404);
   await request(gateway, '/api/notifications/recent', {}, 404);
   await request(gateway, '/api/notifications/me', {}, 401);
-  info('Gateway paths, legacy fallback, protected and private routes: PASS');
+  info('Gateway paths, protected and private business routes: PASS');
 
   await request(gateway, '/api/admin/products', {}, 401);
   await request(gateway, '/api/admin/products', {

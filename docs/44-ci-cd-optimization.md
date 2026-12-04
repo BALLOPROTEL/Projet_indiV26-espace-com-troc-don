@@ -48,3 +48,8 @@ Trivy : les deux appels visaient la même image, les mêmes sévérités et type
 ## Critères d'acceptation
 
 Sur le SHA exact : CI et revue Codex vertes, mêmes suites unitaires API, intégration/E2E inchangées, Compose et Kind réels, rapport Trivy valide et blocage HIGH/CRITICAL, couverture inchangée, checks requis conservés, mesures avant/après documentées. Ne pas annoncer de réduction globale tant qu'elle n'a pas été mesurée. Aucune fusion automatique.
+
+
+## SIMP-01 — Préparer le retrait du Legacy (04/12/2026)
+
+Le premier incrément remplace les contrôles de diagnostic historiques par des appels métier réels dans les scripts existants : listings/me (identité et propriétaire), moderation/listings (MODERATOR/ADMIN), admin/products (ADMIN). La campagne M8 vérifie 401 sans jeton et jeton invalide, 403 rôle insuffisant, 200 rôles autorisés, et la propriété des annonces renvoyées. Les mutations métier, contrats de routage, vérification JWT dans chaque service et contrôles historiques non migrés restent inchangés. Aucun nouveau workflow. La compatibilité /api/auth et la readiness Legacy restent présentes à ce stade ; leur retrait nécessite validation de ce remplacement, inventaire des consommateurs et décision explicite de compatibilité. Les migrations historiques et toutes les données sont préservées. Aucun gain CI revendiqué pour cet incrément.
