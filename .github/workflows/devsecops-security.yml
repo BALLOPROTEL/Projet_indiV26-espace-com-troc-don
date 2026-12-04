@@ -137,6 +137,17 @@ jobs:
             --test-reporter-destination=reports/sonar/simp-business-rbac.lcov \
             scripts/simp-business-rbac.test.mjs
           cat reports/sonar/simp-business-rbac.lcov >> reports/sonar/tools.lcov
+      - name: Test listing rejection orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/simp-listing-rejections.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/simp-listing-rejections.lcov \
+            scripts/simp-listing-rejections.test.mjs
+          cat reports/sonar/simp-listing-rejections.lcov >> reports/sonar/tools.lcov
       - name: Test Compose policy and measure Python coverage
         shell: bash
         run: |
