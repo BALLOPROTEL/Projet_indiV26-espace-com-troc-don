@@ -84,11 +84,11 @@ marketplace_status="$(
 test "${marketplace_status}" = "401"
 echo "Gateway -> Marketplace unauthenticated protection: PASS"
 
-legacy_status="$(
-  curl -sS -o /tmp/m4-legacy-denied.json -w '%{http_code}'     http://127.0.0.1:3000/api/auth/protected
+catalog_status="$(
+  curl -sS -o /tmp/m4-catalog-denied.json -w '%{http_code}'     http://127.0.0.1:3000/api/listings/me
 )"
-test "${legacy_status}" = "401"
-echo "Gateway -> legacy fallback /api/auth/protected: PASS"
+test "${catalog_status}" = "401"
+echo "Gateway -> Catalog unauthenticated protection: PASS"
 
 curl -fsS http://127.0.0.1:3000/api/metrics > /tmp/m4-metrics.txt
 grep -q 'projet_indiv26_http_requests_total' /tmp/m4-metrics.txt

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { verifyBusinessRbac } from './simp-business-rbac.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'M8 integration refuses to touch an unisolated Compose project');
@@ -112,11 +113,10 @@ async function run() {
 
   await request(gateway, '/api/health/ready', {}, 200);
   await request(gateway, '/api/proposals/me', {}, 401);
-  await request(gateway, '/api/auth/protected', {}, 401);
   await request(gateway, '/api/internal/listings/unreachable', {}, 404);
   await request(gateway, '/api/notifications/recent', {}, 404);
   await request(gateway, '/api/notifications/me', {}, 401);
-  info('Gateway paths, legacy fallback, protected and private routes: PASS');
+  info('Gateway paths, protected and private business routes: PASS');
 
   await request(gateway, '/api/admin/products', {}, 401);
   await request(gateway, '/api/admin/products', {
@@ -571,6 +571,8 @@ async function run() {
 
   seed(owner.subject);
   info('Two approved donation listings seeded in isolated Catalog DB');
+  await verifyBusinessRbac({ request: request.bind(null, gateway), requester, owner, admin, seededIds: [listingId, transientId] });
+  info('SIMP-01 business RBAC: HTTP 401/403/200 and seeded listing ownership: PASS');
 
   const unauth = await request(catalog, '/internal/listings/' + listingId, {}, 401);
   assert.ok(unauth);
