@@ -138,7 +138,6 @@ jobs:
           test -f infra/k8s/minikube/catalog-deployment.yaml
           test -f infra/k8s/minikube/marketplace-deployment.yaml
           test -f infra/k8s/minikube/notification-deployment.yaml
-          test -f infra/k8s/minikube/legacy-api-deployment.yaml
           test -f infra/k8s/minikube/web-deployment.yaml
           test -f infra/k8s/minikube/rabbitmq-deployment.yaml
           test -f infra/k8s/minikube/keycloak-deployment.yaml
@@ -204,9 +203,13 @@ jobs:
           set -euo pipefail
           docker compose -f compose.yaml config --quiet
           docker compose -f compose.yaml config --services > /tmp/m6-services.txt
-          for service in             postgres rabbitmq keycloak minio minio-init             legacy-migrate catalog-migrate marketplace-migrate             legacy-api catalog-service marketplace-service             notification-service gateway web; do
+          for service in             postgres rabbitmq keycloak minio minio-init             catalog-migrate marketplace-migrate notification-migrate commerce-migrate             catalog-service marketplace-service             notification-service commerce-service gateway web; do
             grep -qx "${service}" /tmp/m6-services.txt
           done
+          if grep -Eq '^legacy-(api|migrate)$' /tmp/m6-services.txt; then
+            echo "Legacy service still present in Compose model" >&2
+            exit 1
+          fi
           echo "M6 Compose model: PASS"
 
       - name: Ensure no tracked dotenv secrets

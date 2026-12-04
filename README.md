@@ -75,10 +75,9 @@ API Gateway (:3000)
    │            ├─ réservation stock via Catalog
    │            └─ Stripe Checkout / webhook
    │
-   Ancien Legacy API (:3099) : hors routage Gateway, retrait runtime à venir
 
 Keycloak : identité / JWT / RBAC
-PostgreSQL : schémas public, catalog, marketplace, notification, commerce
+PostgreSQL : schémas catalog, marketplace, notification, commerce (public historique conservé si présent)
 Prometheus / Grafana : observabilité laboratoire
 ```
 
@@ -209,7 +208,7 @@ Le projet est démontrable mais n’est pas une cible production complète.
 Restent notamment :
 
 - PostgreSQL partagé et principaux SQL insuffisamment isolés ;
-- Legacy API encore présente en tant que service historique autonome, sans dépendance de routage ou readiness du Gateway ;
+- Legacy retiré des nouvelles installations Compose/Kind/Minikube ; le code, les migrations et les contrôles historiques restent temporairement présents jusqu'à SIMP-03. Les anciennes installations nécessitent un contrôle des données avant retrait des ressources existantes ;
 - outbox non généralisée à tous les événements ;
 - absence de NetworkPolicy et mTLS ;
 - rate limiting distribué incomplet ;

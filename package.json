@@ -71,7 +71,7 @@
     "m5:smoke": "bash scripts/m5-rabbitmq-notification-smoke.sh",
     "compose:up": "bash scripts/m6-compose-up.sh",
     "compose:check": "bash scripts/m6-compose-check.sh",
-    "compose:logs": "docker compose logs -f --tail=100 gateway legacy-api catalog-service marketplace-service notification-service commerce-service web",
+    "compose:logs": "docker compose logs -f --tail=100 gateway catalog-service marketplace-service notification-service commerce-service web",
     "compose:down": "docker compose down --remove-orphans",
     "m6:smoke": "bash scripts/m6-compose-smoke.sh",
     "m7:k8s:render": "kubectl kustomize infra/k8s/minikube",
