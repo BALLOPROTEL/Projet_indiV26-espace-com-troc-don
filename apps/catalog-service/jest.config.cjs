@@ -20,4 +20,18 @@ module.exports = {
   ],
   coverageDirectory: '../../coverage/catalog-service',
   coverageReporters: ['text', 'text-summary', 'json-summary', 'lcov'],
+  coverageThreshold: {
+    './src/listings/listings.service.ts': {
+      lines: 80,
+      statements: 80,
+    },
+    './src/listings/listing-images.service.ts': {
+      lines: 80,
+      statements: 80,
+    },
+    './src/listings/image-file.validator.ts': {
+      lines: 80,
+      statements: 80,
+    },
+  },
 };
