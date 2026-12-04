@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
+import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
 import { runJ00PublicNavigation } from './j00-public-navigation.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -674,14 +675,13 @@ async function assertKeycloakPasswordLayout(viewport) {
 }
 
 async function journeySwitchUser(username) {
+  await waitUntil('authenticated account menu before logout', accountMenuReady(new URL(base).origin), 120);
   const logout = '(() => {const root=document.querySelector(".pm-account-menu");' +
     'if(!root)return false;if(!root.open)root.querySelector("summary")?.click();' +
     'const button=root.querySelector("[data-account-action=logout]");' +
     'if(!button)return false;button.click();return true;})()';
   assert.equal(await evaluate(logout), true, 'Missing real browser logout');
-  await waitUntil('Keycloak logout and app return',
-    'location.origin===' + JSON.stringify(new URL(base).origin) +
-    '&& !document.querySelector(".pm-account-menu")', 120);
+  await waitUntil('Keycloak logout and app return', anonymousHeaderReady(new URL(base).origin), 120);
   await journeyOpen('/espace', '.gate-card button', 'member sign-in after logout');
   assert.equal(await evaluate('(() => {const b=document.querySelector(".gate-card button");if(!b)return false;b.click();return true;})()'),
     true, 'Missing sign-in button');
@@ -2116,7 +2116,6 @@ async function runFinalAccessibilityAutomation() {
   });
   console.log('[FRONT-V2/F7] Automated #71 evidence: zoom proxy + reduced-motion + full Slow 3G/outage recovery PASS');
 }
-
 
 async function runAdminDashboardBrowser() {
   assert.equal(process.env.FRONT_V2_RUN_ADMIN, 'true');
