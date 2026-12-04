@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
+import { runJ00PublicNavigation } from './j00-public-navigation.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2226,6 +2227,7 @@ try {
   if (juryFinalRun) {
     await runJuryFinalBrowserJourneys();
   } else {
+    await runJ00PublicNavigation({ command, journeyOpen, evaluate, waitUntil, journeyScreenshot, apiResponses });
     await capture('/annonces/' + encodeURIComponent(id), 1440, 1000,
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
     await capture('/annonces/' + encodeURIComponent(id), 390, 844,
