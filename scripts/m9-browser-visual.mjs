@@ -14,6 +14,7 @@ import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
 import { runJ00PublicNavigation } from './j00-public-navigation.mjs';
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
+import { runAnonymousAccountGate, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2229,6 +2230,7 @@ try {
     await runJuryFinalBrowserJourneys();
   } else {
     await runJ00PublicNavigation({ command, journeyOpen, evaluate, waitUntil, journeyScreenshot, apiResponses });
+    await runAnonymousAccountGate({ journeyOpen, evaluate, waitUntil, journeyScreenshot });
     await capture('/annonces/' + encodeURIComponent(id), 1440, 1000,
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
     await capture('/annonces/' + encodeURIComponent(id), 390, 844,
@@ -2251,6 +2253,12 @@ try {
     await capture('/espace', 1440, 980,
       'espace-requester-outbox-desktop', 'Mes demandes envoyées', '.marketplace-dashboard');
     console.log('[M9 Browser] Chrome desktop/mobile + both authenticated user roles: PASS');
+    await runAccountSession({ journeyOpen, evaluate, waitUntil, journeyScreenshot, command });
+    await runProfileUpdate({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base,
+      issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
+      journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
+    });
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
     if (process.env.FRONT_V2_RUN_HOME === 'true') await runFrontV2HomeJourney();
