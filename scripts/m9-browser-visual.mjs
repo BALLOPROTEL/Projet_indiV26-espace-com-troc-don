@@ -15,6 +15,7 @@ import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
 import { runJ00PublicNavigation } from './j00-public-navigation.mjs';
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
+import { verifyCompletedTrade } from './simp-trade-relations.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -1330,6 +1331,8 @@ async function runEnrichedBrowserJourneys() {
         'Photo ' + index + ' overwritten or altered after all three browser uploads: ' + listing.id);
     }
   }
+  await verifyCompletedTrade({ read: browserApi, owner: ownerToken, requester: requesterToken, targetId: traded.id, offeredId: offered.id });
+  console.log('[SIMP-03] Completed enriched trade: persisted proposal, transaction, owners and Catalog relations: PASS');
   console.log('[LOT9B-F Chrome] 15 image bytes + wish labels verified AFTER all Chrome publications: PASS');
   console.log('[LOT9B-F Chrome] Real Chrome: 3 listings, 15 photos, private moderation, DON/TROC two confirmations, COMPLETED: PASS');
 }
@@ -1542,6 +1545,9 @@ async function runJuryFinalBrowserJourneys() {
     assert.equal(record.status, 'APPROVED');
     assert.equal(record.availabilityStatus, availability);
   }
+
+  await verifyCompletedTrade({ read: browserApi, owner: ownerToken, requester: requesterToken, targetId: bag.id, offeredId: books.id });
+  console.log('[SIMP-03] Completed jury trade: persisted proposal, transaction, owners and Catalog relations: PASS');
 
   const recent = await waitForJuryRejectedNotification(rejectedProposal.id);
   const rejectedEvents = recent.filter(item =>
