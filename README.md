@@ -75,7 +75,7 @@ API Gateway (:3000)
    │            ├─ réservation stock via Catalog
    │            └─ Stripe Checkout / webhook
    │
-   └────────► Legacy API (:3099), fallback Strangler résiduel
+   Ancien Legacy API (:3099) : hors routage Gateway, retrait runtime à venir
 
 Keycloak : identité / JWT / RBAC
 PostgreSQL : schémas public, catalog, marketplace, notification, commerce
@@ -209,7 +209,7 @@ Le projet est démontrable mais n’est pas une cible production complète.
 Restent notamment :
 
 - PostgreSQL partagé et principaux SQL insuffisamment isolés ;
-- Legacy API encore présente ;
+- Legacy API encore présente en tant que service historique autonome, sans dépendance de routage ou readiness du Gateway ;
 - outbox non généralisée à tous les événements ;
 - absence de NetworkPolicy et mTLS ;
 - rate limiting distribué incomplet ;

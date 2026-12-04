@@ -105,11 +105,10 @@ test('routes only the authenticated notification inbox', () => {
   assert.equal(resolveGatewayRoute('/api/notifications/other'), null);
 });
 
-test('keeps temporary auth fallback prefixed with /api', () => {
-  assert.deepEqual(resolveGatewayRoute('/api/auth/user'), {
-    target: 'legacy',
-    upstreamPath: '/api/auth/user',
-  });
+test('rejects all retired legacy diagnostic routes', () => {
+  for (const route of ['/api/auth', '/api/auth/protected', '/api/auth/user', '/api/auth/moderator', '/api/auth/admin', '/api/auth/unknown?x=1']) {
+    assert.equal(resolveGatewayRoute(route), null, route);
+  }
 });
 
 test('keeps Gateway-owned health and metrics local', () => {

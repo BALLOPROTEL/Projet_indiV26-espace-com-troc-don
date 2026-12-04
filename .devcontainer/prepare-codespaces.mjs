@@ -77,7 +77,6 @@ const gatewayEnv = [
   'PORT=3000',
   'CATALOG_SERVICE_URL=http://127.0.0.1:3101',
   'MARKETPLACE_SERVICE_URL=http://127.0.0.1:3102',
-  'LEGACY_API_URL=http://127.0.0.1:3099',
   `WEB_ORIGIN=${webUrl}`,
   'METRICS_TOKEN=local_optional_metrics_token',
   '',

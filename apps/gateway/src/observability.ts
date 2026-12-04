@@ -133,10 +133,6 @@ function metricRouteLabel(requestUrl: string): string {
     return '/api/transactions/*';
   }
 
-  if (path === '/api/auth' || path.startsWith('/api/auth/')) {
-    return '/api/auth/*';
-  }
-
   return 'unknown';
 }
 

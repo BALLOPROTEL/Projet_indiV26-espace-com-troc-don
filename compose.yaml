@@ -382,14 +382,11 @@ services:
       MARKETPLACE_SERVICE_URL: http://marketplace-service:3102
       NOTIFICATION_SERVICE_URL: http://notification-service:3103
       COMMERCE_SERVICE_URL: http://commerce-service:3104
-      LEGACY_API_URL: http://legacy-api:3099
       WEB_ORIGIN: ${WEB_PUBLIC_URL:-http://localhost:3001}
       METRICS_TOKEN: local_optional_metrics_token
     ports:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-3000}:3000"
     depends_on:
-      legacy-api:
-        condition: service_healthy
       catalog-service:
         condition: service_healthy
       marketplace-service:
