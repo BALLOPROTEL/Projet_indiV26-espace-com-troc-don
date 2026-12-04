@@ -33,17 +33,25 @@ set -euo pipefail
 report="${@: -2:1}"
 image="${@: -1}"
 id="$TEST_ID"
-vulns='[]'
+result='{"Target":"fixture","Class":"os-pkgs","Type":"alpine","Vulnerabilities":[]}'
 if [[ "$image" == projet-indiv26-gateway:m7-local ]]; then
   case "$TEST_SCENARIO" in
     missing-report) exit 0;;
     malformed) echo invalid > "$report"; exit 0;;
     wrong-id) id=sha256:wrong;;
-    finding) vulns='[{"Severity":"HIGH"}]';;
+    finding) result='{"Target":"fixture","Class":"os-pkgs","Type":"alpine","Vulnerabilities":[{"Severity":"HIGH"}]}';;
+    null-result) result=null;;
+    scalar-result) result=false;;
+    empty-result) result='{}';;
+    wrong-class) result='{"Target":"fixture","Class":"config","Type":"alpine"}';;
+    false-vulnerabilities) result='{"Target":"fixture","Class":"os-pkgs","Type":"alpine","Vulnerabilities":false}';;
+    null-vulnerabilities) result='{"Target":"fixture","Class":"os-pkgs","Type":"alpine","Vulnerabilities":null}';;
+    object-vulnerabilities) result='{"Target":"fixture","Class":"os-pkgs","Type":"alpine","Vulnerabilities":{}}';;
+    absent-vulnerabilities) result='{"Target":"fixture","Class":"lang-pkgs","Type":"node-pkg"}';;
     scanner-error) exit 2;;
   esac
 fi
-printf '{"SchemaVersion":2,"ArtifactType":"container_image","Metadata":{"ImageID":"%s"},"Results":[{"Vulnerabilities":%s}]}\n' "$id" "$vulns" > "$report"
+printf '{"SchemaVersion":2,"ArtifactType":"container_image","Metadata":{"ImageID":"%s"},"Results":[%s]}\n' "$id" "$result" > "$report"
 MOCK
 chmod +x bin/docker bin/trivy
 run_policy() { bash "$root/scripts/ci-scan-active-images.sh" > run.log 2>&1; }
@@ -51,7 +59,25 @@ run_policy
 summary=reports/security/active-images/results.tsv
 [[ "$(grep -c $'\tPASS$' "$summary")" == 10 ]]
 [[ "$(wc -l < "$summary")" == 11 ]]
-for TEST_SCENARIO in missing-image wrong-revision missing-report malformed wrong-id finding scanner-error; do
+TEST_SCENARIO=absent-vulnerabilities
+run_policy
+[[ "$(grep -c 
+  if run_policy; then echo "[FAIL] accepted $TEST_SCENARIO"; exit 1; fi
+  [[ "$(grep -c $'\tPASS$' "$summary")" == 9 ]]
+  [[ "$(grep -c $'\tFAIL$' "$summary")" == 1 ]]
+done
+if GITHUB_SHA=invalid run_policy; then echo "[FAIL] accepted invalid CI SHA"; exit 1; fi
+echo "Active image scan policy: PASS (10 targets, 15 fail-closed cases)"
+\tPASS
+  if run_policy; then echo "[FAIL] accepted $TEST_SCENARIO"; exit 1; fi
+  [[ "$(grep -c $'\tPASS$' "$summary")" == 9 ]]
+  [[ "$(grep -c $'\tFAIL$' "$summary")" == 1 ]]
+done
+if GITHUB_SHA=invalid run_policy; then echo "[FAIL] accepted invalid CI SHA"; exit 1; fi
+echo "Active image scan policy: PASS (10 targets, 8 fail-closed cases)"
+ "$summary")" == 10 ]]
+for TEST_SCENARIO in missing-image wrong-revision missing-report malformed wrong-id finding scanner-error \
+  null-result scalar-result empty-result wrong-class false-vulnerabilities null-vulnerabilities object-vulnerabilities; do
   if run_policy; then echo "[FAIL] accepted $TEST_SCENARIO"; exit 1; fi
   [[ "$(grep -c $'\tPASS$' "$summary")" == 9 ]]
   [[ "$(grep -c $'\tFAIL$' "$summary")" == 1 ]]

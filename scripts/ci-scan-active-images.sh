@@ -33,7 +33,15 @@ for image in "${M7_APPLICATION_IMAGES[@]}"; do
           .SchemaVersion == 2 and .ArtifactType == "container_image" and
           .Metadata.ImageID == $id and
           (.Results | type == "array" and length > 0) and
-          all(.Results[]; ((.Vulnerabilities // []) | type == "array" and length == 0))
+          all(.Results[];
+            type == "object" and
+            (.Target | type == "string" and length > 0) and
+            (.Class == "os-pkgs" or .Class == "lang-pkgs") and
+            (.Type | type == "string" and length > 0) and
+            (if has("Vulnerabilities") then
+              (.Vulnerabilities | type == "array" and length == 0)
+             else true end)
+          )
         ' "$report" >/dev/null &&
           [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$id" ]]; then
           verdict=PASS
