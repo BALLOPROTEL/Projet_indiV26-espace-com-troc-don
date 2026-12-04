@@ -32,8 +32,6 @@ build_image() {
   docker build -t "${image}" "$@" .
 }
 
-build_image projet-indiv26-legacy-api:m7-local -f apps/api/Dockerfile
-build_image projet-indiv26-legacy-migrate:m7-local --target migration -f apps/api/Dockerfile
 
 build_image projet-indiv26-gateway:m7-local -f apps/gateway/Dockerfile
 

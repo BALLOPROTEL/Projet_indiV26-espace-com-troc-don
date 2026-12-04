@@ -111,8 +111,6 @@ CLUSTER_CREATED=true
 bash scripts/m7-build-images.sh
 
 images=(
-  projet-indiv26-legacy-api:m7-local
-  projet-indiv26-legacy-migrate:m7-local
   projet-indiv26-gateway:m7-local
   projet-indiv26-catalog-service:m7-local
   projet-indiv26-catalog-migrate:m7-local
@@ -151,13 +149,16 @@ kubectl -n projet-indiv26 create secret generic rabbitmq-credentials \
 
 M7_SKIP_OBSERVABILITY=true bash scripts/m7-k8s-apply.sh
 
-for deployment in legacy-api catalog-service marketplace-service notification-service commerce-service gateway web; do
+legacy_resources="$(kubectl -n projet-indiv26 get deployment/legacy-api service/legacy-api job/legacy-migrate --ignore-not-found -o name)"
+test -z "${legacy_resources}"
+echo "SIMP-02 Kind: no Legacy workload or migration job: PASS"
+
+for deployment in catalog-service marketplace-service notification-service commerce-service gateway web; do
   kubectl -n projet-indiv26 rollout status "deployment/${deployment}" --timeout=240s
 done
 
 kubectl -n projet-indiv26 exec deployment/gateway -- node -e "
 const targets = [
-  'http://legacy-api:3099/api/health/live',
   'http://catalog-service:3101/health/ready',
   'http://marketplace-service:3102/health/ready',
   'http://notification-service:3103/health/ready',
