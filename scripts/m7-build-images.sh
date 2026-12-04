@@ -9,6 +9,16 @@ AUTH_PUBLIC_URL="https://auth.projet-indiv26.test"
 
 echo "=== M7 - Building Kubernetes images ==="
 
+revision_args=()
+if [[ "${M7_CI_SCAN:-false}" == true ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ &&
+     "${M7_REUSE_LOCAL_IMAGES:-false}" == false ]] || {
+    echo "[FAIL] CI scans require a valid hosted CI SHA and fresh builds." >&2
+    exit 1
+  }
+  revision_args=(--label "org.opencontainers.image.revision=${GITHUB_SHA}")
+fi
+
 # Explicit opt-in for Codespaces resumptions: keep existing tagged images,
 # but build every missing one. Normal M7 runs continue to rebuild all images.
 build_image() {
@@ -29,7 +39,7 @@ build_image() {
   fi
 
   echo "[INFO] Building ${image}..."
-  docker build -t "${image}" "$@" .
+  docker build -t "${image}" "${revision_args[@]}" "$@" .
 }
 
 
