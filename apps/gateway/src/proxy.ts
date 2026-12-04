@@ -22,7 +22,6 @@ type TargetMap = {
   marketplace: URL;
   notification: URL;
   commerce: URL;
-  legacy: URL;
 };
 
 const HOP_BY_HOP_HEADERS = new Set([

@@ -81,7 +81,6 @@ require_rendered 'MARKETPLACE_SERVICE_URL: http://marketplace-service:3102' 'Gat
 require_rendered 'NOTIFICATION_SERVICE_URL: http://notification-service:3103' 'Gateway -> Notification DNS'
 require_rendered 'COMMERCE_SERVICE_URL: http://commerce-service:3104' 'Gateway -> Commerce DNS'
 require_rendered 'CATALOG_INTERNAL_URL: http://catalog-service:3101' 'Commerce -> Catalog DNS'
-require_rendered 'LEGACY_API_URL: http://legacy-api:3099' 'Gateway -> legacy DNS'
 require_rendered 'CATALOG_INTERNAL_URL: http://catalog-service:3101' 'Marketplace -> Catalog DNS'
 require_rendered 'MARKETPLACE_INTERNAL_URL: http://marketplace-service:3102' 'Catalog -> Marketplace privacy DNS'
 require_rendered 'NOTIFICATION_INTERNAL_URL: http://notification-service:3103' 'Catalog -> Notification privacy DNS'
@@ -240,7 +239,6 @@ echo "[OK] RabbitMQ pod responds to diagnostics."
 # deployment on the first request. The bounded timeout still detects real faults.
 kubectl -n "${NAMESPACE}" exec deployment/gateway -- node -e "
 const targets = [
-  ['legacy', 'http://legacy-api:3099/api/health/live'],
   ['catalog', 'http://catalog-service:3101/health/ready'],
   ['marketplace', 'http://marketplace-service:3102/health/ready'],
   ['notification', 'http://notification-service:3103/health/ready'],
@@ -263,7 +261,7 @@ const targets = [
   }
 })().catch((error) => { console.error(error); process.exit(1); });
 "
-echo "[OK] Gateway -> Legacy/Catalog/Marketplace/Notification/Commerce Kubernetes DNS."
+echo "[OK] Gateway -> Catalog/Marketplace/Notification/Commerce Kubernetes DNS."
 
 kubectl -n "${NAMESPACE}" exec deployment/marketplace-service -- node -e "
 (async () => {

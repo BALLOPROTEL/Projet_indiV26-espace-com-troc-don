@@ -64,6 +64,16 @@ docker compose -f compose.yaml up -d --build
 
 bash scripts/m6-compose-check.sh
 
+# The existing disposable smoke project owns this container. Leave Legacy
+# stopped for all remaining smoke and opt-in integration/browser journeys.
+docker compose -f compose.yaml stop legacy-api
+curl -fsS "http://127.0.0.1:${GATEWAY_HOST_PORT}/api/health/ready" >/dev/null
+for route in auth auth/protected auth/user auth/moderator auth/admin; do
+  status="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${GATEWAY_HOST_PORT}/api/${route}")"
+  test "${status}" = "404"
+done
+echo "SIMP-01 Gateway ready with Legacy stopped; retired routes return 404: PASS"
+
 echo "[INFO] Validating the Web OIDC redirect registered by the smoke realm..."
 verifier="m6-compose-smoke-pkce-verifier-2026"
 challenge="$(
