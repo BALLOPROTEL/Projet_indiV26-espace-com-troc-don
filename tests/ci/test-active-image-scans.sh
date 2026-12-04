@@ -55,32 +55,21 @@ printf '{"SchemaVersion":2,"ArtifactType":"container_image","Metadata":{"ImageID
 MOCK
 chmod +x bin/docker bin/trivy
 run_policy() { bash "$root/scripts/ci-scan-active-images.sh" > run.log 2>&1; }
-run_policy
 summary=reports/security/active-images/results.tsv
-[[ "$(grep -c $'\tPASS$' "$summary")" == 10 ]]
-[[ "$(wc -l < "$summary")" == 11 ]]
-TEST_SCENARIO=absent-vulnerabilities
-run_policy
-[[ "$(grep -c 
-  if run_policy; then echo "[FAIL] accepted $TEST_SCENARIO"; exit 1; fi
-  [[ "$(grep -c $'\tPASS$' "$summary")" == 9 ]]
-  [[ "$(grep -c $'\tFAIL$' "$summary")" == 1 ]]
+for TEST_SCENARIO in pass absent-vulnerabilities; do
+  if ! run_policy; then cat run.log; exit 1; fi
+  [[ "$(grep -c $'\tPASS$' "$summary")" == 10 ]]
+  [[ "$(wc -l < "$summary")" == 11 ]]
+  echo "[PASS] $TEST_SCENARIO"
 done
-if GITHUB_SHA=invalid run_policy; then echo "[FAIL] accepted invalid CI SHA"; exit 1; fi
-echo "Active image scan policy: PASS (10 targets, 15 fail-closed cases)"
-\tPASS
-  if run_policy; then echo "[FAIL] accepted $TEST_SCENARIO"; exit 1; fi
-  [[ "$(grep -c $'\tPASS$' "$summary")" == 9 ]]
-  [[ "$(grep -c $'\tFAIL$' "$summary")" == 1 ]]
-done
-if GITHUB_SHA=invalid run_policy; then echo "[FAIL] accepted invalid CI SHA"; exit 1; fi
-echo "Active image scan policy: PASS (10 targets, 8 fail-closed cases)"
- "$summary")" == 10 ]]
 for TEST_SCENARIO in missing-image wrong-revision missing-report malformed wrong-id finding scanner-error \
   null-result scalar-result empty-result wrong-class false-vulnerabilities null-vulnerabilities object-vulnerabilities; do
   if run_policy; then echo "[FAIL] accepted $TEST_SCENARIO"; exit 1; fi
   [[ "$(grep -c $'\tPASS$' "$summary")" == 9 ]]
   [[ "$(grep -c $'\tFAIL$' "$summary")" == 1 ]]
+  [[ "$(wc -l < "$summary")" == 11 ]]
+  echo "[PASS] rejected $TEST_SCENARIO"
 done
 if GITHUB_SHA=invalid run_policy; then echo "[FAIL] accepted invalid CI SHA"; exit 1; fi
-echo "Active image scan policy: PASS (10 targets, 8 fail-closed cases)"
+echo "[PASS] rejected invalid CI SHA"
+echo "Active image scan policy: PASS (10 targets, 2 positive cases, 15 fail-closed cases)"
