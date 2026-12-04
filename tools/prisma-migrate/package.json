@@ -1,0 +1,10 @@
+{
+  "name": "@projet-indiv26/prisma-migrate",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Isolated locked Prisma migration tooling for the five database images",
+  "dependencies": {
+    "prisma": "6.19.3",
+    "typescript": "5.9.3"
+  }
+}

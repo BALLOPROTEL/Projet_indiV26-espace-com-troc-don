@@ -1,0 +1,12 @@
+com/thoughtworks/xstream/xstream/1.4.21/xstream-1.4.21.jar xstream-1.4.20.jar f56586f3de59ae2a49430acbc9f27942b8c5cebec9245c869fae7136733333ec
+net/minidev/json-smart/2.5.2/json-smart-2.5.2.jar json-smart-2.5.0.jar 4fbdedb0105cedc7f766b95c297d2e88fb6a560da48f3bbaa0cc538ea8b7bf71
+net/minidev/accessors-smart/2.5.2/accessors-smart-2.5.2.jar accessors-smart-2.5.0.jar 9b8a7bc43861d6156c021166d941fb7dddbe4463e2fa5ee88077e4b01452a836
+org/ow2/asm/asm/9.7.1/asm-9.7.1.jar asm-9.6.jar 8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281
+com/fasterxml/jackson/core/jackson-core/2.18.11/jackson-core-2.18.11.jar jackson-core-2.16.1.jar 825fa72dfb9e2f8a642322f1390dbac22c30d15ebd6dc6b3772158821ee124eb
+com/fasterxml/jackson/core/jackson-databind/2.18.11/jackson-databind-2.18.11.jar jackson-databind-2.16.1.jar 075ad94a76c3edf83e1972dc26f476361eb6b9d0e260d93fc11105509bc79cab
+com/fasterxml/jackson/core/jackson-annotations/2.18.11/jackson-annotations-2.18.11.jar jackson-annotations-2.16.1.jar 9eab0d36da981645392427eedcb087e13be542488e37f935723dc0be50d18a53
+org/apache/httpcomponents/core5/httpcore5/5.4.3/httpcore5-5.4.3.jar httpcore5-5.2.4.jar 18bfbbabb478dfb67f31aeaf428c387f3c3df654582e1309f708ee1f3086830a
+org/apache/httpcomponents/core5/httpcore5-h2/5.4.3/httpcore5-h2-5.4.3.jar httpcore5-h2-5.2.4.jar c7db7026b8e2dea39132b04a6069f6671e2858309b20a146ec5c7dd6ed73a0b6
+org/jsoup/jsoup/1.23.2/jsoup-1.23.2.jar jsoup-1.17.1.jar e9d8c856856680427f096d156f02a414289985c930998fcb519ce5be39b42003
+dnsjava/dnsjava/3.7.1/dnsjava-3.7.1.jar dnsjava-2.1.9.jar aaa254e46bc92161296ac52678e617e028c62947fface075508df2210875558c
+org/apache/tika/tika-core/3.4.0/tika-core-3.4.0.jar tika-core-1.28.5.jar d0cb8d0706c9f02c13fcd0998c1d69ed3d98592ecc76b487b0eb813bf03bde5b

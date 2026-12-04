@@ -1,6 +1,9 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    build:
+      context: .
+      dockerfile: infra/postgres/Dockerfile
+    image: projet-indiv26-postgres:sec03-local
     restart: unless-stopped
     environment:
       POSTGRES_DB: projet_indiv26
@@ -17,7 +20,10 @@ services:
       retries: 20
 
   rabbitmq:
-    image: rabbitmq:4.1-management-alpine
+    build:
+      context: .
+      dockerfile: infra/rabbitmq/Dockerfile
+    image: projet_indiv26-rabbitmq:sec03-local
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: app
@@ -34,7 +40,7 @@ services:
       retries: 30
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.7.4
+    image: quay.io/keycloak/keycloak:26.8.2
     restart: unless-stopped
     command: ["start-dev", "--import-realm"]
     environment:

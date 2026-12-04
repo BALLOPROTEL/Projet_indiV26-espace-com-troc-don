@@ -2,14 +2,94 @@ FROM eclipse-temurin:17-jre-alpine
 
 ARG JMETER_VERSION=5.6.3
 
-RUN apk add --no-cache ca-certificates curl tar \
-  && curl -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" \
-    | tar -xz -C /opt \
+# Published SHA512, independently checked on the Apache release and archive servers.
+ARG JMETER_SHA512=5978a1a35edb5a7d428e270564ff49d2b1b257a65e17a759d259a9283fc17093e522fe46f474a043864aea6910683486340706d745fcdf3db1505fd71e689083
+
+RUN apk upgrade --no-cache \
+  && apk add --no-cache ca-certificates curl tar \
+  && (curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 90 --max-time 300 -fsSL "https://dlcdn.apache.org/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" -o /tmp/jmeter.tgz \
+      || { rm -f /tmp/jmeter.tgz; curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 90 --max-time 480 -fsSL "https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-${JMETER_VERSION}.tgz" -o /tmp/jmeter.tgz; }) \
+  && echo "${JMETER_SHA512}  /tmp/jmeter.tgz" | sha512sum -c - \
+  && tar -xzf /tmp/jmeter.tgz -C /opt \
+  && rm -f /tmp/jmeter.tgz \
   && ln -s "/opt/apache-jmeter-${JMETER_VERSION}" /opt/jmeter \
   && addgroup -S -g 10001 jmeter \
   && adduser -S -D -H -u 10001 -G jmeter jmeter \
   && mkdir -p /opt/load /results \
   && chown -R 10001:10001 /opt/load /results
+
+# Targeted replacements: the old JAR must exist and the new artifact must
+# match its committed digest before the old file is removed.
+COPY tests/load/security-patches.lock /tmp/security-patches.lock
+RUN set -eu; \
+    lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
+    while read -r artifact old digest; do \
+      test -n "$artifact"; \
+      test -f "$lib/$old"; \
+      jar="${artifact##*/}"; \
+      printf 'Downloading locked JMeter dependency: %s\n' "$artifact"; \
+      curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 60 --retry-max-time 180 -fsSL "https://repo.maven.apache.org/maven2/$artifact" -o "/tmp/$jar"; \
+      echo "$digest  /tmp/$jar" | sha256sum -c -; \
+      mv "/tmp/$jar" "$lib/$jar"; \
+      rm "$lib/$old"; \
+    done < /tmp/security-patches.lock; \
+    rm /tmp/security-patches.lock; \
+    test -f "$lib/freemarker-2.3.32.jar"; \
+    curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 90 --max-time 300 --retry 1 --retry-max-time 360 -fsSL https://archive.apache.org/dist/freemarker/engine/2.3.35/binaries/apache-freemarker-bin-2.3.35.tgz -o /tmp/freemarker.tgz; \
+    echo '992b2d186f86d464439f4ef8b853a8f4179c9e1b156d76c07a6d4ec095dd3b99c8fdf2f0dd11434259e6c46d1b382b68749cded198a0ba2e023076795f6c6f0f  /tmp/freemarker.tgz' | sha512sum -c -; \
+    mkdir /tmp/freemarker; \
+    tar -xzf /tmp/freemarker.tgz -C /tmp/freemarker; \
+    jar="$(find /tmp/freemarker -type f -name freemarker.jar)"; \
+    test -f "$jar"; \
+    cp "$jar" "$lib/freemarker-2.3.35.jar"; \
+    rm "$lib/freemarker-2.3.32.jar"; \
+    rm -rf /tmp/freemarker /tmp/freemarker.tgz
+
+# Upgrade the complete installed Batik module family, not only the two
+# vulnerable modules. The archive is verified against Apache's published SHA512.
+COPY tests/load/batik-modules.lock /tmp/batik-modules.lock
+RUN set -eu; \
+    lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
+    curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1024 --speed-time 90 --max-time 300 --retry 1 --retry-max-time 360 -fsSL https://archive.apache.org/dist/xmlgraphics/batik/binaries/batik-bin-1.17.zip -o /tmp/batik.zip; \
+    echo 'a132ddfcd60b4643d86a137aabcc1f307abae06f230254fc75f43ea9b20cdc82be798679cb42473e8428a6cdd9f6d05e4aae52ea67bbc92f1d4bb74388c24014  /tmp/batik.zip' | sha512sum -c -; \
+    mkdir /tmp/batik; \
+    unzip -q /tmp/batik.zip -d /tmp/batik; \
+    mkdir -p /usr/share/jmeter-build; \
+    while IFS= read -r module; do \
+      test -n "$module"; \
+      old="$lib/batik-$module-1.16.jar"; \
+      test -f "$old"; \
+      jar="$(find /tmp/batik -type f \( -name "batik-$module.jar" -o -name "batik-$module-1.17.jar" \) -print)"; \
+      test -f "$jar" || { echo "Missing or ambiguous Batik module: $module" >&2; exit 1; }; \
+      cp "$jar" "$lib/batik-$module-1.17.jar"; \
+      rm "$old"; \
+    done < /tmp/batik-modules.lock; \
+    test -z "$(find "$lib" -maxdepth 1 -name 'batik-*-1.16.jar' -print)"; \
+    (cd "$lib" && sha256sum batik-*-1.17.jar) > /usr/share/jmeter-build/batik.sha256; \
+    cp /tmp/batik-modules.lock /usr/share/jmeter-build/batik-modules.lock; \
+    rm -rf /tmp/batik /tmp/batik.zip /tmp/batik-modules.lock
+
+# Follow Apache JMeter's merged 5.6.x security backport (PR 6701):
+# remove the optional parser monolith, retain tika-core for MIME detection.
+# This image is dedicated to LOT8 HTTP load testing, not document extraction.
+RUN set -eu; \
+    lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
+    test -f "$lib/tika-parsers-1.28.5.jar"; \
+    test -f "$lib/tika-core-3.4.0.jar"; \
+    test ! -e "$lib/tika-core-1.28.5.jar"; \
+    rm "$lib/tika-parsers-1.28.5.jar"; \
+    test -z "$(find "$lib" -type f -name 'tika-parsers*.jar' -print)"; \
+    test -f "$lib/tika-core-3.4.0.jar"
+
+# This dedicated LOT8 image runs HTTP-only JMX, not the optional Neo4j Bolt
+# protocol. Remove its complete sampler module and shaded driver together.
+RUN set -eu; \
+    lib="/opt/apache-jmeter-${JMETER_VERSION}/lib"; \
+    test -f "$lib/ext/ApacheJMeter_bolt.jar"; \
+    test -f "$lib/neo4j-java-driver-4.4.13.jar"; \
+    rm "$lib/ext/ApacheJMeter_bolt.jar" "$lib/neo4j-java-driver-4.4.13.jar"; \
+    test -z "$(find "$lib" -type f \( -name 'ApacheJMeter_bolt*.jar' -o -name 'neo4j-java-driver*.jar' \) -print)"; \
+    test -f "$lib/ext/ApacheJMeter_http.jar"
 
 COPY --chown=10001:10001 tests/load/lot8-api-hpa.jmx /opt/load/plan.jmx
 

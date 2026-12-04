@@ -32,6 +32,9 @@ build_image() {
   docker build -t "${image}" "$@" .
 }
 
+build_image projet-indiv26-postgres:sec03-local -f infra/postgres/Dockerfile
+build_image projet-indiv26-rabbitmq:sec03-local -f infra/rabbitmq/Dockerfile
+
 build_image projet-indiv26-legacy-api:m7-local -f apps/api/Dockerfile
 build_image projet-indiv26-legacy-migrate:m7-local --target migration -f apps/api/Dockerfile
 
@@ -61,5 +64,10 @@ build_image projet-indiv26-web:m7-local \
 build_image projet-indiv26-keycloak:m7-local -f infra/keycloak/Dockerfile.k8s
 build_image projet-indiv26-minio:lot9b-local -f infra/minio/Dockerfile.server
 build_image projet-indiv26-minio-bootstrap:lot9b-local -f infra/minio/Dockerfile.mc-bootstrap
+
+if [ "${M7_SKIP_OBSERVABILITY:-false}" != "true" ]; then
+  build_image projet-indiv26-prometheus:sec03-local -f infra/prometheus/Dockerfile
+  build_image projet-indiv26-grafana:sec03-local -f infra/grafana/Dockerfile
+fi
 
 echo "M7 Kubernetes images: PASS"
