@@ -12,6 +12,7 @@ if [[ "$mode" == publish ]]; then
 fi
 source "$(dirname "${BASH_SOURCE[0]}")/m7-image-inventory.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/ci-image-report-policy.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/ci-registry-verification.sh"
 [[ "${#M7_APPLICATION_IMAGES[@]}" == 10 && "${#M6_APPLICATION_SERVICES[@]}" == 10 ]]
 root=reports/security/active-images
 output=reports/security/image-delivery
@@ -62,16 +63,15 @@ while IFS=$'\t' read -r image id revision run attempt hash target; do
   [[ "$(sha256sum "$root/${image%%:*}.json" | cut -d ' ' -f1)" == "$hash" ]]
   docker tag "$id" "$target"
   check_identity "$target" "$id"
-  pushed="$(docker push "$target")"
-  digest="$(sed -nE 's/^.*digest: (sha256:[0-9a-f]{64}) size: [0-9]+[[:space:]]*$/\1/p' <<< "$pushed")"
-  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-  remote="$(docker buildx imagetools inspect "$target")"
-  actual="$(sed -nE 's/^Digest:[[:space:]]+(sha256:[0-9a-f]{64})[[:space:]]*$/\1/p' <<< "$remote")"
-  [[ "$actual" == "$digest" ]]
-  # The manifest digest identifies the registry object, not the local config ID.
-  # Check the registry manifest points at precisely the scanned config ID.
-  docker buildx imagetools inspect --raw "${target%:*}@$digest" |
-    jq -e --arg id "$id" '.schemaVersion == 2 and .config.digest == $id' >/dev/null
+  platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$id")"
+  [[ "$platform" =~ ^linux/(amd64|arm64)$ ]] || {
+    echo "[FAIL] Unsupported lab image platform: $platform ($target)" >&2
+    exit 1
+  }
+  digest="$(verify_registry_image "$target" "$id" "$platform" "$output/registry/${image%%:*}")" || {
+    echo "[FAIL] Registry verification failed: $target; see archived registry evidence" >&2
+    exit 1
+  }
   printf '%s\t%s\t%s\t%s\n' "$target" "$digest" "$id" "$hash" >> "$partial"
   echo "Published and verified $target@$digest"
 done < <(tail -n +2 "$plan")
