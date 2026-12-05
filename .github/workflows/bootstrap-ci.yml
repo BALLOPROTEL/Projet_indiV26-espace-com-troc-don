@@ -282,6 +282,11 @@ jobs:
       - name: Apply Marketplace Prisma migrations
         run: pnpm marketplace-service:migrate:deploy
 
+      - name: Verify synthetic historical data migration
+        shell: bash
+        timeout-minutes: 5
+        run: bash scripts/ci-test-legacy-copy.sh
+
       - name: Test object storage integration
         run: pnpm storage:validate
 
