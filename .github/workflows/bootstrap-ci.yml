@@ -634,9 +634,15 @@ jobs:
         shell: bash
         run: pnpm m6:smoke
 
+      - name: Test active image scan policy
+        run: bash tests/ci/test-active-image-scans.sh
+
       - name: Deploy and smoke test Kubernetes (Kind)
         shell: bash
         timeout-minutes: 25
+        env:
+          M7_CI_SCAN: 'true'
+          M7_REUSE_LOCAL_IMAGES: 'false'
         run: pnpm m7:k8s:smoke
 
       - name: Audit production dependencies
@@ -708,6 +714,15 @@ jobs:
           vuln-type: os,library
           ignore-unfixed: false
           exit-code: '1'
+
+      - name: Scan built application and migration images (strict)
+        shell: bash
+        timeout-minutes: 15
+        env:
+          TRIVY_IMAGE_SRC: docker
+          TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
+          TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1
+        run: bash scripts/ci-scan-active-images.sh
 
       - name: Upload security reports
         if: always()
