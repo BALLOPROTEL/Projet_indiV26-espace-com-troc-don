@@ -1,6 +1,9 @@
 ARG NODE_IMAGE=node:24.20.0-alpine3.24
+ARG ALPINE_IMAGE=alpine:3.24.1
 
 FROM ${NODE_IMAGE} AS build
+
+RUN apk upgrade --no-cache
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=${PNPM_HOME}:${PATH}
@@ -36,9 +39,15 @@ RUN pnpm --filter web build \
   && cp -a apps/web/.next /runtime/web/.next \
   && cp -a apps/web/public /runtime/web/public
 
-FROM ${NODE_IMAGE} AS runtime
+FROM ${ALPINE_IMAGE} AS runtime
 
-RUN apk add --no-cache dumb-init
+# Match the minimal API runtime: ship Node, not the build package managers.
+RUN apk upgrade --no-cache \
+  && apk add --no-cache ca-certificates dumb-init libstdc++ openssl \
+  && addgroup -g 1000 -S node \
+  && adduser -u 1000 -S -G node -h /home/node node \
+  && mkdir -p /app \
+  && chown node:node /app
 
 ENV NODE_ENV=production
 ENV PORT=3001
@@ -46,9 +55,13 @@ ENV HOSTNAME=0.0.0.0
 
 WORKDIR /app
 
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
+
 COPY --from=build --chown=node:node /runtime/web/ ./
 
 USER node
+
+RUN node --version
 
 EXPOSE 3001
 
