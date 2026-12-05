@@ -632,6 +632,8 @@ jobs:
 
       - name: Deploy and smoke test Docker Compose
         shell: bash
+        env:
+          M6_CI_CAPTURE_IMAGES: 'true'
         run: pnpm m6:smoke
 
       - name: Test active image scan policy
@@ -715,10 +717,11 @@ jobs:
           ignore-unfixed: false
           exit-code: '1'
 
-      - name: Scan built application and migration images (strict)
+      - name: Scan built application and migration images (Kind and Compose, strict)
         shell: bash
         timeout-minutes: 15
         env:
+          CI_SCAN_COMPOSE: 'true'
           TRIVY_IMAGE_SRC: docker
           TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
           TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1

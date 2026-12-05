@@ -177,3 +177,8 @@ if [[ "${M8_RUN_INTEGRATION:-false}" == "true" ]]; then
     fi
   fi
 fi
+
+# Capture only in the hosted Build job, before the existing isolated cleanup.
+if [[ "${M6_CI_CAPTURE_IMAGES:-false}" == true ]]; then
+  bash scripts/ci-capture-compose-images.sh
+fi

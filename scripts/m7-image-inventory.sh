@@ -17,3 +17,9 @@ M7_INFRASTRUCTURE_IMAGES=(
   projet-indiv26-minio:lot9b-local
   projet-indiv26-minio-bootstrap:lot9b-local
 )
+
+# Compose service names in the same order as the Kind application inventory.
+M6_APPLICATION_SERVICES=(
+  gateway catalog-service catalog-migrate marketplace-service marketplace-migrate
+  notification-service notification-migrate commerce-service commerce-migrate web
+)
