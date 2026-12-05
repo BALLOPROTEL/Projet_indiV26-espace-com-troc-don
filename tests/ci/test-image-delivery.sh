@@ -12,6 +12,8 @@ export GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/42/merge
 export TEST_ID=sha256:$(printf 'a%.0s' {1..64})
 export OTHER_ID=sha256:$(printf 'b%.0s' {1..64})
 export DIGEST=sha256:$(printf 'c%.0s' {1..64})
+export CHILD=sha256:$(printf 'd%.0s' {1..64})
+export ATTEST=sha256:$(printf 'e%.0s' {1..64})
 export CASE=pass
 source "$ROOT/scripts/m7-image-inventory.sh"
 cat > bin/docker <<'MOCK'
@@ -20,6 +22,9 @@ set -euo pipefail
 case "$1" in
   image)
     [[ "$2 $3" == 'inspect --format' ]]
+    if [[ "$4" == '{{.Os}}/{{.Architecture}}' ]]; then
+      echo linux/amd64; exit 0
+    fi
     id="$TEST_ID"
     if [[ "$CASE" == drift ]]; then id="$OTHER_ID"; fi
     printf '%s %s https://github.com/%s\n' "$id" "$GITHUB_SHA" "$GITHUB_REPOSITORY";;
@@ -27,18 +32,29 @@ case "$1" in
   push)
     printf '%s\n' "$2" >> pushes
     if [[ "$CASE" == push-error ]]; then exit 1; fi
-    printf '%s: digest: %s size: 123\n' "${2##*:}" "$DIGEST";;
+    if [[ "$CASE" == missing-push-digest ]]; then exit 0; fi
+    printf '%s: digest: %s size: 123\r\n' "${2##*:}" "$DIGEST" >&2;;
   buildx)
     [[ "$2 $3" == 'imagetools inspect' ]]
     if [[ "$4" == --raw ]]; then
-      [[ "$5" == *@"$DIGEST" ]]
-      id="$TEST_ID"
-      if [[ "$CASE" == config-mismatch ]]; then id="$OTHER_ID"; fi
-      printf '{"schemaVersion":2,"config":{"digest":"%s"}}\n' "$id"
+      if [[ "$5" == *@"$DIGEST" && "$CASE" =~ ^(index|extra-platform|wrong-attestation|missing-platform)$ ]]; then
+        os=linux
+        attach="$CHILD"
+        if [[ "$CASE" == missing-platform ]]; then os=windows; fi
+        if [[ "$CASE" == wrong-attestation ]]; then attach="$OTHER_ID"; fi
+        jq -nc --arg c "$CHILD" --arg a "$ATTEST" --arg os "$os" --arg attach "$attach" --arg x "$OTHER_ID" --arg scenario "$CASE" '{schemaVersion:2,manifests:([{digest:$c,platform:{os:$os,architecture:"amd64"}},{digest:$a,platform:{os:"unknown",architecture:"unknown"},annotations:{"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":$attach}}] + (if $scenario == "extra-platform" then [{digest:$x,platform:{os:"linux",architecture:"arm64"}}] else [] end))}'
+      else
+        [[ "$5" == *@"$DIGEST" || "$5" == *@"$CHILD" ]]
+        id="$TEST_ID"
+        if [[ "$CASE" == config-mismatch ]]; then id="$OTHER_ID"; fi
+        printf '{"schemaVersion":2,"config":{"digest":"%s"}}\n' "$id"
+      fi
     else
+      [[ "$4 $5" == '--format {{json .Manifest}}' ]]
+      if [[ "$CASE" == inspect-error ]]; then exit 1; fi
       digest="$DIGEST"
       if [[ "$CASE" == digest-mismatch ]]; then digest="$OTHER_ID"; fi
-      printf 'Name: %s\nDigest: %s\n' "$4" "$digest"
+      printf '{"digest":"%s"}\n' "$digest"
     fi;;
   *) exit 1;;
 esac
@@ -88,7 +104,7 @@ printf '\n' >> "$report"
 reject run publish
 [[ ! -e pushes && ! -e "$published" ]]
 cp report.original "$report"
-for CASE in push-error digest-mismatch config-mismatch; do
+for CASE in push-error digest-mismatch config-mismatch missing-push-digest inspect-error extra-platform wrong-attestation missing-platform; do
   reject run publish
   [[ ! -e "$published" ]]
   echo "[PASS] rejected $CASE"
@@ -98,4 +114,9 @@ rm -f pushes
 run publish
 [[ "$(wc -l < "$published")" == 11 && "$(wc -l < pushes)" == 10 ]]
 [[ ! -e reports/security/image-delivery/published.partial.tsv ]]
-echo 'Kind lab delivery policy: PASS (2 positive, 12 negative cases)'
+CASE=index
+rm -f pushes
+run publish
+[[ "$(wc -l < "$published")" == 11 && "$(wc -l < pushes)" == 10 ]]
+[[ ! -e reports/security/image-delivery/published.partial.tsv ]]
+echo 'Kind lab delivery policy: PASS (3 positive, 17 negative cases)'
