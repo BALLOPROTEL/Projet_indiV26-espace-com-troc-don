@@ -637,7 +637,9 @@ jobs:
         run: pnpm m6:smoke
 
       - name: Test active image scan policy
-        run: bash tests/ci/test-active-image-scans.sh
+        run: |
+          bash tests/ci/test-active-image-scans.sh
+          bash tests/ci/test-compose-image-evidence.sh
 
       - name: Deploy and smoke test Kubernetes (Kind)
         shell: bash
