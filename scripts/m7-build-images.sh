@@ -16,7 +16,9 @@ if [[ "${M7_CI_SCAN:-false}" == true ]]; then
     echo "[FAIL] CI scans require a valid hosted CI SHA and fresh builds." >&2
     exit 1
   }
-  revision_args=(--label "org.opencontainers.image.revision=${GITHUB_SHA}")
+  [[ "${GITHUB_REPOSITORY:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+  revision_args=(--label "org.opencontainers.image.revision=${GITHUB_SHA}"
+    --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}")
 fi
 
 # Explicit opt-in for Codespaces resumptions: keep existing tagged images,
