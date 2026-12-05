@@ -9,28 +9,13 @@ set -euo pipefail
 }
 
 source "$(dirname "${BASH_SOURCE[0]}")/m7-image-inventory.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/ci-image-report-policy.sh"
 command -v trivy >/dev/null
 command -v jq >/dev/null
 output=reports/security/active-images
 mkdir -p "$output"
 declare -A clean_reports=()
 failed=0
-validate_report() {
-  jq -e --arg id "${1}" '
-          .SchemaVersion == 2 and .ArtifactType == "container_image" and
-          .Metadata.ImageID == $id and
-          (.Results | type == "array" and length > 0) and
-          all(.Results[];
-            type == "object" and
-            (.Target | type == "string" and length > 0) and
-            (.Class == "os-pkgs" or .Class == "lang-pkgs") and
-            (.Type | type == "string" and length > 0) and
-            (if has("Vulnerabilities") then
-              (.Vulnerabilities | type == "array" and length == 0)
-             else true end)
-          )
-        ' "${2}" >/dev/null
-}
 scan_one() {
   local image="$1" id="$2" report="$3" verdict=FAIL source=scan
   rm -f -- "$report"

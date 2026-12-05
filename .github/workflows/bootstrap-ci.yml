@@ -640,6 +640,7 @@ jobs:
         run: |
           bash tests/ci/test-active-image-scans.sh
           bash tests/ci/test-compose-image-evidence.sh
+          bash tests/ci/test-image-delivery.sh
 
       - name: Deploy and smoke test Kubernetes (Kind)
         shell: bash
@@ -729,14 +730,9 @@ jobs:
           TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1
         run: bash scripts/ci-scan-active-images.sh
 
-      - name: Upload security reports
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: security-reports-${{ github.sha }}
-          path: reports/security
-          if-no-files-found: warn
-          retention-days: 30
+      - name: Plan verified Kind lab image delivery
+        shell: bash
+        run: bash scripts/ci-image-delivery.sh plan
 
       - name: Login to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -756,6 +752,21 @@ jobs:
           docker push "${IMAGE_NAME}:latest"
           echo "Published ${IMAGE_REF}"
           echo "Published ${IMAGE_NAME}:latest"
+      - name: Publish verified Kind lab images (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        timeout-minutes: 15
+        run: bash scripts/ci-image-delivery.sh publish
+
+      - name: Upload security reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: security-reports-${{ github.sha }}
+          path: reports/security
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Clean up isolated CI services
         if: always()
         shell: bash
