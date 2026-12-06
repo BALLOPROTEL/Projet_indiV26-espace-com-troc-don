@@ -30,7 +30,10 @@ report=reports/security/catalog-storage-fixture.tsv
 rm -f -- "$report"
 pnpm catalog:migrate:deploy
 pnpm --filter catalog-service prisma:generate
-pnpm --filter catalog-service exec jest --config jest.integration.config.cjs --runInBand test/object-storage.integration-spec.ts
+# Reuse the normal Jest configuration; only select the integration test here.
+pnpm --filter catalog-service exec jest --config jest.config.cjs \
+  --testRegex '/test/.*\.integration-spec\.ts$' --runInBand --runTestsByPath \
+  test/object-storage.integration-spec.ts
 printf 'revision\trun_id\tattempt\timages\tmetadata\tprivate_access\tapproval\tpublic_bytes\tfixture_cleanup\n%s\t%s\t%s\t5\tPASS\tPASS\tPASS\tPASS\tPASS\n' \
   "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$report"
 echo 'SIMP-03 Catalog PostgreSQL/MinIO integration gate: PASS'
