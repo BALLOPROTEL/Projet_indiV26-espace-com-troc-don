@@ -329,8 +329,18 @@ jobs:
       - name: Validate microservice contracts
         run: pnpm m8:contracts:validate
 
-      - name: Test Catalog Service
-        run: pnpm catalog:test
+      - name: Catalog Service unit tests and M1 coverage gate
+        id: catalog_coverage
+        run: pnpm --filter catalog-service test:coverage
+
+      - name: Upload Catalog Service coverage report
+        if: ${{ always() && (steps.catalog_coverage.outcome == 'success' || steps.catalog_coverage.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: catalog-coverage-${{ github.sha }}
+          path: coverage/catalog-service
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Test Marketplace Service
         run: pnpm marketplace-service:test
