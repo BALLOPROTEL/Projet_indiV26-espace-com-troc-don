@@ -48,4 +48,18 @@ for pass in initial replay; do
 done
 printf 'revision\trun_id\tattempt\tlegacy_tables\tfixture_rows\tinitial\treplay\tsource_unchanged\n%s\t%s\t%s\t5\t32\tPASS\tPASS\tPASS\n' \
   "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$report"
+# Replay the two immutable historical correction scripts only on synthetic data.
+# All six cases run inside a single transaction that ends in ROLLBACK.
+correction_report=reports/security/legacy-corrections-fixture.tsv
+rm -f -- "$correction_report"
+cat tests/db/legacy-corrections/seed.sql \
+    tests/db/legacy-corrections/20260928_093000.sql \
+    tests/db/legacy-corrections/assert-initial.sql \
+    tests/db/legacy-corrections/20260928_104500.sql \
+    tests/db/legacy-corrections/assert-corrective.sql | psql_fixture
+[[ "$(source_hash)" == "$before" ]]
+psql_fixture < tests/db/legacy-copy-assert.sql
+printf 'revision\trun_id\tattempt\tscenarios\tinitial\tcorrective\trollback_source_unchanged\n%s\t%s\t%s\t6\tPASS\tPASS\tPASS\n' \
+  "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$correction_report"
+echo 'SIMP-03 historical correction fixture gate: PASS'
 echo 'SIMP-03 historical fixture migration gate: PASS'
