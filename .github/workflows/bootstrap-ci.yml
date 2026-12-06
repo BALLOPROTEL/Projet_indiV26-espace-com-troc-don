@@ -290,6 +290,11 @@ jobs:
       - name: Test object storage integration
         run: pnpm storage:validate
 
+      - name: Verify Catalog PostgreSQL and MinIO integration
+        shell: bash
+        timeout-minutes: 5
+        run: bash scripts/ci-test-catalog-storage.sh
+
       - name: Lint API
         run: pnpm api:lint
 
