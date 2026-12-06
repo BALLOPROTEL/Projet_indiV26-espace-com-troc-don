@@ -14,12 +14,30 @@ export OTHER_ID=sha256:$(printf 'b%.0s' {1..64})
 export DIGEST=sha256:$(printf 'c%.0s' {1..64})
 export CHILD=sha256:$(printf 'd%.0s' {1..64})
 export ATTEST=sha256:$(printf 'e%.0s' {1..64})
+export LAYER=sha256:$(printf 'f%.0s' {1..64})
+export CONFIG_ID="$TEST_ID"
 export CASE=pass
 source "$ROOT/scripts/m7-image-inventory.sh"
 cat > bin/docker <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
+# Deterministic raw OCI bytes and actual content hashes, not fabricated digests.
+config="$TEST_ID"
+case "$CASE" in index-id|layer-mismatch|platform-mismatch|bad-root|bad-child) config="$CONFIG_ID";; config-mismatch) config="$OTHER_ID";; esac
+child_json="$(jq -nc --arg id "$config" --arg layer "$LAYER" '{schemaVersion:2,config:{digest:$id},layers:[{digest:$layer}]}')"
+child="sha256:$(printf '%s' "$child_json" | sha256sum | cut -d ' ' -f1)"
+root_json="$child_json"
+case "$CASE" in
+  index|index-id|extra-platform|wrong-attestation|missing-platform|layer-mismatch|platform-mismatch|bad-root|bad-child)
+    os=linux
+    attach="$child"
+    if [[ "$CASE" == missing-platform ]]; then os=windows; fi
+    if [[ "$CASE" == wrong-attestation ]]; then attach="$OTHER_ID"; fi
+    root_json="$(jq -nc --arg c "$child" --arg a "$ATTEST" --arg os "$os" --arg attach "$attach" --arg x "$OTHER_ID" --arg scenario "$CASE" '{schemaVersion:2,manifests:([{digest:$c,platform:{os:$os,architecture:"amd64"}},{digest:$a,platform:{os:"unknown",architecture:"unknown"},annotations:{"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":$attach}}] + (if $scenario == "extra-platform" then [{digest:$x,platform:{os:"linux",architecture:"arm64"}}] else [] end))}')";;
+esac
+root_digest="sha256:$(printf '%s' "$root_json" | sha256sum | cut -d ' ' -f1)"
 case "$1" in
+  fixture-id) printf '%s\n' "$root_digest";;
   image)
     [[ "$2 $3" == 'inspect --format' ]]
     if [[ "$4" == '{{.Os}}/{{.Architecture}}' ]]; then
@@ -33,26 +51,21 @@ case "$1" in
     printf '%s\n' "$2" >> pushes
     if [[ "$CASE" == push-error ]]; then exit 1; fi
     if [[ "$CASE" == missing-push-digest ]]; then exit 0; fi
-    printf '%s: digest: %s size: 123\r\n' "${2##*:}" "$DIGEST" >&2;;
+    printf '%s: digest: %s size: 123\r\n' "${2##*:}" "$root_digest" >&2;;
   buildx)
     [[ "$2 $3" == 'imagetools inspect' ]]
     if [[ "$4" == --raw ]]; then
-      if [[ "$5" == *@"$DIGEST" && "$CASE" =~ ^(index|extra-platform|wrong-attestation|missing-platform)$ ]]; then
-        os=linux
-        attach="$CHILD"
-        if [[ "$CASE" == missing-platform ]]; then os=windows; fi
-        if [[ "$CASE" == wrong-attestation ]]; then attach="$OTHER_ID"; fi
-        jq -nc --arg c "$CHILD" --arg a "$ATTEST" --arg os "$os" --arg attach "$attach" --arg x "$OTHER_ID" --arg scenario "$CASE" '{schemaVersion:2,manifests:([{digest:$c,platform:{os:$os,architecture:"amd64"}},{digest:$a,platform:{os:"unknown",architecture:"unknown"},annotations:{"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":$attach}}] + (if $scenario == "extra-platform" then [{digest:$x,platform:{os:"linux",architecture:"arm64"}}] else [] end))}'
-      else
-        [[ "$5" == *@"$DIGEST" || "$5" == *@"$CHILD" ]]
-        id="$TEST_ID"
-        if [[ "$CASE" == config-mismatch ]]; then id="$OTHER_ID"; fi
-        printf '{"schemaVersion":2,"config":{"digest":"%s"}}\n' "$id"
-      fi
+      if [[ "$5" == *@"$root_digest" ]]; then
+        printf '%s' "$root_json"
+        if [[ "$CASE" == bad-root ]]; then printf '\n'; fi
+      elif [[ "$5" == *@"$child" ]]; then
+        printf '%s' "$child_json"
+        if [[ "$CASE" == bad-child ]]; then printf '\n'; fi
+      else exit 1; fi
     else
       [[ "$4 $5" == '--format {{json .Manifest}}' ]]
       if [[ "$CASE" == inspect-error ]]; then exit 1; fi
-      digest="$DIGEST"
+      digest="$root_digest"
       if [[ "$CASE" == digest-mismatch ]]; then digest="$OTHER_ID"; fi
       printf '{"digest":"%s"}\n' "$digest"
     fi;;
@@ -119,4 +132,29 @@ rm -f pushes
 run publish
 [[ "$(wc -l < "$published")" == 11 && "$(wc -l < pushes)" == 10 ]]
 [[ ! -e reports/security/image-delivery/published.partial.tsv ]]
-echo 'Kind lab delivery policy: PASS (3 positive, 17 negative cases)'
+# Reproduce the actual containerd identity: scanned ID is the root OCI index.
+CASE=index-id
+export TEST_ID="$(docker fixture-id)"
+printf 'image\timage_id\trevision\tscan_source\tverdict\n' > "$summary"
+for image in "${M7_APPLICATION_IMAGES[@]}"; do
+  printf '%s\t%s\t%s\tscan\tPASS\n' "$image" "$TEST_ID" "$GITHUB_SHA" >> "$summary"
+  jq -nc --arg id "$TEST_ID" --arg layer "$LAYER" '{SchemaVersion:2,ArtifactType:"container_image",Metadata:{ImageID:$id,ImageConfig:{os:"linux",architecture:"amd64"},Layers:[{Digest:$layer}]},Results:[{Target:"fixture",Class:"os-pkgs",Type:"alpine"}]}' > "$root/${image%%:*}.json"
+done
+run plan
+rm -f pushes
+run publish
+[[ "$(wc -l < "$published")" == 11 && "$(wc -l < pushes)" == 10 ]]
+grep -qx manifest-identity reports/security/image-delivery/registry/projet-indiv26-gateway/identity.txt
+cp "$report" report.index
+for CASE in bad-root bad-child layer-mismatch platform-mismatch; do
+  cp report.index "$report"
+  case "$CASE" in
+    layer-mismatch) jq --arg bad "$OTHER_ID" '.Metadata.Layers[0].Digest=$bad' report.index > "$report";;
+    platform-mismatch) jq '.Metadata.ImageConfig.architecture="arm64"' report.index > "$report";;
+  esac
+  run plan
+  reject run publish
+  [[ ! -e "$published" ]]
+  echo "[PASS] rejected $CASE"
+done
+echo 'Kind lab delivery policy: PASS (4 positive, 21 negative cases)'
