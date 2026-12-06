@@ -68,7 +68,7 @@ while IFS=$'\t' read -r image id revision run attempt hash target; do
     echo "[FAIL] Unsupported lab image platform: $platform ($target)" >&2
     exit 1
   }
-  digest="$(verify_registry_image "$target" "$id" "$platform" "$output/registry/${image%%:*}")" || {
+  digest="$(verify_registry_image "$target" "$id" "$platform" "$output/registry/${image%%:*}" "$root/${image%%:*}.json")" || {
     echo "[FAIL] Registry verification failed: $target; see archived registry evidence" >&2
     exit 1
   }
