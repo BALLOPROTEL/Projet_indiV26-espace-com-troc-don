@@ -44,12 +44,19 @@ case "$1" in
       echo linux/amd64; exit 0
     fi
     id="$TEST_ID"
-    if [[ "$CASE" == drift ]]; then id="$OTHER_ID"; fi
+    if [[ "$CASE" == drift || ( "$CASE" == retry-drift && -s pushes ) ]]; then id="$OTHER_ID"; fi
     printf '%s %s https://github.com/%s\n' "$id" "$GITHUB_SHA" "$GITHUB_REPOSITORY";;
   tag) [[ "$2" == "$TEST_ID" && "$3" == ghcr.io/owner/projet-indiv26-* ]];;
   push)
     printf '%s\n' "$2" >> pushes
-    if [[ "$CASE" == push-error ]]; then exit 1; fi
+    if [[ "$CASE" == push-error ]]; then echo 'unrelated push failure' >&2; exit 1; fi
+    count="$(grep -Fxc -- "$2" pushes)"
+    if [[ "$CASE" == denied-always || "$CASE" == retry-drift ||
+          ( "$CASE" == denied-twice && "$count" -le 2 ) ||
+          ( ( "$CASE" == denied-once || "$CASE" == denied-then-digest-mismatch ) && "$count" == 1 ) ]]; then
+      printf 'error from registry: denied\r\ndenied\r\n' >&2
+      exit 1
+    fi
     if [[ "$CASE" == missing-push-digest ]]; then exit 0; fi
     printf '%s: digest: %s size: 123\r\n' "${2##*:}" "$root_digest" >&2;;
   buildx)
@@ -66,13 +73,19 @@ case "$1" in
       [[ "$4 $5" == '--format {{json .Manifest}}' ]]
       if [[ "$CASE" == inspect-error ]]; then exit 1; fi
       digest="$root_digest"
-      if [[ "$CASE" == digest-mismatch ]]; then digest="$OTHER_ID"; fi
+      if [[ "$CASE" == digest-mismatch || "$CASE" == denied-then-digest-mismatch ]]; then digest="$OTHER_ID"; fi
       printf '{"digest":"%s"}\n' "$digest"
     fi;;
   *) exit 1;;
 esac
 MOCK
-chmod +x bin/docker
+cat > bin/sleep <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$#" == 1 && ( "$1" == 10 || "$1" == 30 ) ]]
+printf '%s\n' "$1" >> waits
+MOCK
+chmod +x bin/docker bin/sleep
 root=reports/security/active-images
 summary="$root/results.tsv"
 plan=reports/security/image-delivery/plan.tsv
@@ -132,6 +145,34 @@ rm -f pushes
 run publish
 [[ "$(wc -l < "$published")" == 11 && "$(wc -l < pushes)" == 10 ]]
 [[ ! -e reports/security/image-delivery/published.partial.tsv ]]
+# Denials are bounded per image, preserve evidence and never retry identity errors.
+for CASE in denied-once denied-twice; do
+  rm -f pushes waits
+  run publish
+  expected=2
+  if [[ "$CASE" == denied-twice ]]; then expected=3; fi
+  [[ "$(wc -l < "$published")" == 11 && "$(wc -l < pushes)" == $((10*expected)) ]]
+  [[ "$(wc -l < waits)" == $((10*(expected-1))) && "$(grep -cx 10 waits)" == 10 ]]
+  if [[ "$expected" == 3 ]]; then [[ "$(grep -cx 30 waits)" == 10 ]]; fi
+  for image in "${M7_APPLICATION_IMAGES[@]}"; do
+    evidence="reports/security/image-delivery/registry/${image%%:*}"
+    grep -q '^error from registry: denied' "$evidence/push-attempt-1.log"
+    cmp -s "$evidence/push-attempt-$expected.log" "$evidence/push.log"
+    if [[ "$expected" == 2 ]]; then [[ ! -e "$evidence/push-attempt-3.log" ]]; fi
+  done
+  echo "[PASS] recovered $CASE"
+done
+for CASE in denied-always retry-drift denied-then-digest-mismatch; do
+  rm -f pushes waits
+  reject run publish
+  [[ ! -e "$published" ]]
+  case "$CASE" in
+    denied-always) [[ "$(wc -l < pushes)" == 3 && "$(cat waits)" == $'10\n30' ]];;
+    retry-drift) [[ "$(wc -l < pushes)" == 1 && "$(cat waits)" == 10 ]];;
+    denied-then-digest-mismatch) [[ "$(wc -l < pushes)" == 2 && "$(cat waits)" == 10 ]];;
+  esac
+  echo "[PASS] rejected $CASE"
+done
 # Reproduce the actual containerd identity: scanned ID is the root OCI index.
 CASE=index-id
 export TEST_ID="$(docker fixture-id)"
@@ -157,4 +198,4 @@ for CASE in bad-root bad-child layer-mismatch platform-mismatch; do
   [[ ! -e "$published" ]]
   echo "[PASS] rejected $CASE"
 done
-echo 'Kind lab delivery policy: PASS (4 positive, 21 negative cases)'
+echo 'Kind lab delivery policy: PASS (6 positive, 24 negative cases)'
