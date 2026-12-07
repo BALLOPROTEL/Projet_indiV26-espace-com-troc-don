@@ -1,6 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { ListingOperationType, ListingStatus } from '../generated/prisma';
 import { ListingImagesService } from '../src/listings/listing-images.service';
 import { ListingsService } from '../src/listings/listings.service';
@@ -14,7 +16,9 @@ const run = process.env.GITHUB_RUN_ID ?? '';
 const attempt = process.env.GITHUB_RUN_ATTEMPT ?? '';
 const expectedDb = 'simp03_storage_' + run + '_' + attempt;
 const expectedUrl = 'postgresql://app:app_ci_password@127.0.0.1:5432/' + expectedDb + '?schema=catalog';
-if (
+if (process.env.CATALOG_STORAGE_FIXTURE_MODE === 'local') {
+  execFileSync(process.execPath, [resolve(__dirname, '../../../scripts/catalog-storage-local-target.mjs')], { stdio: 'inherit' });
+} else if (
   process.env.GITHUB_ACTIONS !== 'true' ||
   process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
   !/^[0-9a-f]{40}$/.test(process.env.GITHUB_SHA ?? '') ||
@@ -111,7 +115,7 @@ describe('Catalog PostgreSQL and MinIO storage integration', () => {
       expect(visible.contentUrl).toBe('/api/listings/' + listingId + '/images/' + row.id + '/content');
       expect(visible).not.toHaveProperty('objectKey');
       // Unsigned access to each known object is forbidden, not merely bucket listing.
-      const unsigned = await fetch('http://127.0.0.1:9000/listing-images/' + row.objectKey, { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+      const unsigned = await fetch(process.env.S3_ENDPOINT + '/listing-images/' + row.objectKey, { redirect: 'error', signal: AbortSignal.timeout(10_000) });
       try {
         expect(unsigned.status).toBe(403);
       } finally {
