@@ -148,14 +148,19 @@ print(f"[OK] {total} action references across {len(workflows)} workflow files us
 PY
 
 echo "[CHECK] API / Web hardening controls"
-grep -q "X-Content-Type-Options"   apps/api/src/security-headers.middleware.ts
-grep -q "X-Frame-Options"   apps/api/src/security-headers.middleware.ts
-grep -q "X-Powered-By"   apps/api/src/security-headers.middleware.ts
+grep -q "X-Content-Type-Options"   apps/gateway/src/security.ts
+grep -q "X-Frame-Options"   apps/gateway/src/security.ts
+grep -Fq "removeHeader('X-Powered-By')" apps/gateway/src/security.ts
+grep -Fq "applySecurityHeaders(response)" apps/gateway/src/observability.ts
+grep -Fq "applySecurityHeaders(response)" apps/gateway/src/proxy.ts
 grep -q "Content-Security-Policy"   apps/web/next.config.ts
 grep -q "Permissions-Policy"   apps/web/next.config.ts
-grep -q "SWAGGER_ENABLED" apps/api/src/main.ts
+grep -q "SWAGGER_ENABLED" apps/catalog-service/src/main.ts
+grep -Fq "if (swaggerEnabled === 'true')" apps/catalog-service/src/main.ts
 grep -q 'SWAGGER_ENABLED: "false"'   infra/k8s/minikube/catalog-configmap.yaml
-grep -q "Valid metrics bearer token is required"   apps/api/src/observability/metrics-access.service.ts
+grep -q "Valid metrics bearer token is required"   apps/gateway/src/metrics.controller.ts
+grep -Fq "this.assertAuthorized(authorization)" apps/gateway/src/metrics.controller.ts
+grep -Fq "timingSafeEqual(left, right)" apps/gateway/src/metrics.controller.ts
 
 echo "[CHECK] Kubernetes hardening / network exposure"
 RENDERED="$(mktemp)"
