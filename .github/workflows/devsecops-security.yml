@@ -22,7 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=public
       CATALOG_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=catalog
       MARKETPLACE_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=marketplace
       NOTIFICATION_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=notification
@@ -44,8 +43,6 @@ jobs:
       - name: Generate real backend coverage
         run: |
           set -euo pipefail
-          pnpm db:generate
-          pnpm --filter api test:coverage
           pnpm --filter catalog-service test:coverage
           pnpm --filter marketplace-service test:coverage
           pnpm --filter commerce-service test:coverage

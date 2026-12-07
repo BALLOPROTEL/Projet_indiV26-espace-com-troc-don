@@ -6,6 +6,8 @@ La V2 fait évoluer le POC DON/TROC initial vers une plateforme **Boutique + Com
 
 > **État au 2 décembre 2026 :** V2 intégrée à `main` ([PR #166](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/166)), version `v2.0.0` publiée. Les parcours DON/TROC et Commerce sont implémentés. Stripe reste en mode test, hors recette finale. Le projet est un laboratoire CESI, non déclaré prêt pour la production.
 
+> **Retrait du monolithe historique (SIMP-03) :** les services actifs et leurs migrations sont les seules cibles de build et de déploiement. Les anciens guides LOT 1–6 documentent le POC et ne sont plus des procédures de démarrage actuelles. Leur version exécutable reste dans [l'historique Git](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/tree/8521767042f46b29dabc4917919d4dfe0a282c5a). Les migrations historiques sont archivées sous `docs/archive/legacy-prisma/` ; ne jamais les rejouer sur une installation existante. Les images et releases historiques ne sont pas supprimées du registre.
+
 ## Fonctionnalités principales
 
 ### Communauté DON / TROC

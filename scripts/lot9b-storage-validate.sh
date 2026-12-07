@@ -120,13 +120,13 @@ if [[ $# == 0 ]]; then
   exec bash scripts/catalog-storage-local.sh
 fi
 
-# Temporary historical CI path, until the active recipe is certified.
-[[ "$1" == --ci-legacy && $# == 1 && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || {
-  echo "[FAIL] Legacy storage path is restricted to hosted CI." >&2
+# Hosted CI bootstrap for the separate Catalog integration fixture.
+[[ "$1" == --ci-bootstrap && $# == 1 && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || {
+  echo "[FAIL] Storage bootstrap is restricted to hosted CI." >&2
   exit 1
 }
 
-for cmd in docker curl pnpm; do
+for cmd in docker curl; do
   command -v "${cmd}" >/dev/null 2>&1 || {
     echo "[FAIL] Missing command for live storage validation: ${cmd}"
     exit 1
@@ -136,8 +136,8 @@ done
 echo "[INFO] Building pinned MinIO bootstrap image..."
 docker compose build --pull minio-init
 
-echo "[INFO] Starting PostgreSQL, MinIO and bucket bootstrap..."
-docker compose up -d postgres minio minio-init
+echo "[INFO] Starting MinIO and bucket bootstrap..."
+docker compose up -d minio minio-init
 
 BOOTSTRAP_OK=false
 for attempt in $(seq 1 60); do
@@ -182,11 +182,4 @@ fi
 
 echo "[OK] MinIO healthy and listing-images bucket rejects anonymous access."
 
-# Transitional Legacy test remains in the full path until scenario parity and local usage are certified.
-[[ -f apps/api/test/object-storage.integration-spec.ts ]]
-echo "[INFO] Applying Prisma migrations before storage integration..."
-pnpm db:deploy
-
-S3_ENDPOINT=http://127.0.0.1:9000 S3_REGION=us-east-1 S3_BUCKET=listing-images S3_ACCESS_KEY=marketplace-api S3_SECRET_KEY=marketplace_storage_local_change_me_2026 S3_FORCE_PATH_STYLE=true pnpm --filter api exec jest   --config jest.integration.config.cjs   --runInBand   test/object-storage.integration-spec.ts
-
-echo "LOT 9B-B object storage validation: PASS"
+echo "Hosted CI MinIO bootstrap: PASS"

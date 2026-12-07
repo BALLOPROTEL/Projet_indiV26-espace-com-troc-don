@@ -22,7 +22,6 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      DATABASE_URL: postgresql://app:app_ci_password@localhost:5432/projet_indiv26?schema=public
       CATALOG_DATABASE_URL: postgresql://app:app_ci_password@localhost:5432/projet_indiv26?schema=catalog
       MARKETPLACE_DATABASE_URL: postgresql://app:app_ci_password@localhost:5432/projet_indiv26?schema=marketplace
       NOTIFICATION_DATABASE_URL: postgresql://app:app_ci_password@localhost:5432/projet_indiv26?schema=notification
@@ -108,8 +107,6 @@ jobs:
           test -f apps/gateway/test/observability.test.mjs
           test -f scripts/services-dev.sh
           test -f scripts/m4-gateway-smoke.sh
-          test -f apps/api/prisma/migrations/20260928_093000_requeue_invalid_enriched_approvals/migration.sql
-          test -f apps/api/prisma/migrations/20260928_104500_reconcile_legacy_enriched_approvals/migration.sql
           test -f package.json
           test -f pnpm-workspace.yaml
           test -f pnpm-lock.yaml
@@ -144,23 +141,6 @@ jobs:
           test -f infra/k8s/minikube/migration-jobs.yaml
           test -f infra/k8s/minikube/platform-ingress.yaml
           test -f .dockerignore
-          test -f apps/api/Dockerfile
-          test -f apps/api/package.json
-          test -f apps/api/prisma/schema.prisma
-          test -f apps/api/prisma/migrations/20260926_210000_add_marketplace_workflow/migration.sql
-          test -f apps/api/src/marketplace/marketplace.module.ts
-          test -f apps/api/src/marketplace/marketplace-rules.service.ts
-          test -f apps/api/src/marketplace/marketplace-rules.service.spec.ts
-          test -f apps/api/src/storage/object-storage.service.ts
-          test -f apps/api/src/storage/storage.module.ts
-          test -f apps/api/src/listings/image-file.validator.ts
-          test -f apps/api/src/listings/listing-images.service.ts
-          test -f apps/api/src/listings/listing-images.controller.ts
-          test -f apps/api/test/object-storage.integration-spec.ts
-          test -f apps/api/eslint.config.mjs
-          test -f apps/api/jest.config.cjs
-          test -f apps/api/jest.integration.config.cjs
-          test -f apps/api/jest.e2e.config.cjs
           test -f apps/web/package.json
           test -f apps/web/next.config.ts
           test -f apps/web/tsconfig.json
@@ -170,11 +150,6 @@ jobs:
           test -f apps/web/lib/publication.ts
           test -f apps/web/lib/publication.test.ts
           test -f infra/keycloak/projet-indiv26-realm.json
-          test -f scripts/keycloak-smoke.sh
-          test -f scripts/lot3-smoke.sh
-          test -f scripts/lot5-image-smoke.sh
-          test -f scripts/lot6-minikube-up.sh
-          test -f scripts/lot6-k8s-validate.sh
           test -f scripts/lot7-observability-validate.sh
           test -f scripts/lot7-minikube-up.sh
           test -f scripts/lot8-load-run.sh
@@ -195,7 +170,28 @@ jobs:
           test -d apps/web
           test -d infra/k8s
           test -d tests/load
+          test -f eslint.backend.config.mjs
+          test -f apps/catalog-service/test/object-storage.integration-spec.ts
+          test -f apps/catalog-service/src/health/health.controller.spec.ts
+          test -f apps/marketplace-service/src/health/health.controller.spec.ts
+          test -f tests/db/legacy-copy-fixture.sql
+          test -f tests/db/legacy-corrections/20260928_093000.sql
+          test -f tests/db/legacy-corrections/20260928_104500.sql
+          test -f scripts/catalog-storage-local.sh
+          test -f scripts/ci-test-catalog-storage.sh
+          [[ ! -d apps/"api" ]]
+          # Historical docs, frozen DB fixtures and exact Gitleaks history rules are not runtime references.
+          pattern='apps[/]api([/:]|$)|--filter[ =]+api([[:space:]]|$)|pnpm (api:|db:(generate|migrate|deploy))|coverage[/]api|reports/sonar/api[.]lcov|projet-indiv26[-]api|scripts/(keycloak-smoke|lot3-smoke|lot5-image-smoke|lot6-minikube-up|lot6-k8s-validate)[.]sh'
+          if git grep -nE "$pattern" -- apps infra scripts tests .devcontainer .github/workflows package.json pnpm-lock.yaml sonar-project.properties ':!tests/db/**' ':!.github/workflows/secret-scanning.yml'; then
+            echo "Obsolete monolith reference remains in active files" >&2
+            exit 1
+          else
+            [[ $? == 1 ]]
+          fi
           echo "Repository baseline: OK"
+
+      - name: Test Codespaces preparation without monolith
+        run: node --test .devcontainer/prepare-codespaces.test.mjs
 
       - name: Validate Docker Compose topology
         shell: bash
@@ -258,17 +254,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate Prisma Client
-        run: pnpm db:generate
-
       - name: Validate marketplace business rules
         run: pnpm marketplace:validate
 
       - name: Validate listing publication rules
         run: pnpm publication:validate
-
-      - name: Apply legacy API database migrations
-        run: pnpm db:deploy
 
       - name: Validate Catalog Prisma schema
         run: pnpm catalog:prisma:validate
@@ -287,8 +277,8 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/ci-test-legacy-copy.sh
 
-      - name: Test legacy object storage integration
-        run: bash scripts/lot9b-storage-validate.sh --ci-legacy
+      - name: Bootstrap isolated CI object storage
+        run: bash scripts/lot9b-storage-validate.sh --ci-bootstrap
 
       - name: Verify Catalog PostgreSQL and MinIO integration
         shell: bash
@@ -302,33 +292,6 @@ jobs:
 
       - name: Lint active backend services
         run: pnpm services:lint
-
-      - name: Lint API
-        run: pnpm api:lint
-
-      - name: Typecheck API
-        run: pnpm api:typecheck
-
-      - name: API unit tests and coverage gate
-        run: pnpm api:test:coverage
-
-      - name: Upload API coverage report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: api-coverage-${{ github.sha }}
-          path: coverage/api
-          if-no-files-found: warn
-          retention-days: 30
-
-      - name: PostgreSQL integration tests
-        run: pnpm api:test:integration
-
-      - name: HTTP acceptance E2E tests
-        run: pnpm api:test:e2e
-
-      - name: Build API
-        run: pnpm api:build
 
       - name: Typecheck microservices
         run: pnpm services:typecheck
@@ -709,44 +672,10 @@ jobs:
           console.log('Production dependency audit: PASS');
           NODE
 
-      - name: Prepare image metadata
-        shell: bash
-        run: |
-          set -euo pipefail
-          owner_lower="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          short_sha="${GITHUB_SHA::12}"
-          image_name="ghcr.io/${owner_lower}/projet-indiv26-api"
-          image_ref="${image_name}:sha-${short_sha}"
-          echo "IMAGE_NAME=${image_name}" >> "${GITHUB_ENV}"
-          echo "IMAGE_REF=${image_ref}" >> "${GITHUB_ENV}"
-          echo "SHORT_SHA=${short_sha}" >> "${GITHUB_ENV}"
-
-      - name: Build API container image
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker build --pull \
-            --file apps/api/Dockerfile \
-            --tag "${IMAGE_REF}" \
-            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --label "org.opencontainers.image.version=sha-${SHORT_SHA}" \
-            .
-
-      - name: Smoke test API container image
-        shell: bash
-        run: bash scripts/lot5-image-smoke.sh "${IMAGE_REF}"
-
-      - name: Trivy HIGH/CRITICAL gate
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      - name: Install pinned Trivy for active image gate
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
         with:
-          image-ref: ${{ env.IMAGE_REF }}
-          format: json
-          output: reports/security/trivy-image.json
-          severity: HIGH,CRITICAL
-          vuln-type: os,library
-          ignore-unfixed: false
-          exit-code: '1'
+          version: v0.70.0
 
       - name: Scan built application and migration images (Kind and Compose, strict)
         shell: bash
@@ -770,16 +699,6 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish versioned API image to GHCR (main only)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker push "${IMAGE_REF}"
-          docker tag "${IMAGE_REF}" "${IMAGE_NAME}:latest"
-          docker push "${IMAGE_NAME}:latest"
-          echo "Published ${IMAGE_REF}"
-          echo "Published ${IMAGE_NAME}:latest"
       - name: Publish verified Kind lab images (main only)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash

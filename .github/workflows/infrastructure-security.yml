@@ -46,7 +46,18 @@ jobs:
                 ;;
             esac
           done < <(git ls-files -z)
-          test "$count" -ge 11
+          # Require every known active Dockerfile, and scan any additional tracked ones.
+          for required in \
+            apps/catalog-service/Dockerfile apps/commerce-service/Dockerfile \
+            apps/gateway/Dockerfile apps/marketplace-service/Dockerfile \
+            apps/notification-service/Dockerfile apps/web/Dockerfile \
+            infra/keycloak/Dockerfile.k8s infra/minio/Dockerfile.mc-bootstrap \
+            infra/minio/Dockerfile.server tests/load/Dockerfile.jmeter; do
+            if ! cut -f2 reports/iac/dockerfiles.tsv | grep -Fx "$required" >/dev/null; then
+              echo "::error::Missing required Dockerfile: $required"
+              exit 1
+            fi
+          done
           git ls-files 'infra/k8s/*.yaml' 'infra/k8s/*.yml' > reports/iac/kubernetes-files.txt
           test -s reports/iac/kubernetes-files.txt
           kubectl kustomize infra/k8s/minikube > "$RUNNER_TEMP/sec05/rendered/minikube.yaml"
