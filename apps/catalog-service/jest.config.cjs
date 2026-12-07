@@ -12,6 +12,7 @@ module.exports = {
     ],
   },
   collectCoverageFrom: [
+    'src/health/health.controller.ts',
     'src/listings/listings.service.ts',
     'src/listings/listing-images.service.ts',
     'src/listings/image-file.validator.ts',
