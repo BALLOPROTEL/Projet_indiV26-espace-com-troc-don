@@ -173,7 +173,7 @@ fi
 echo "[OK] MinIO healthy and listing-images bucket rejects anonymous access."
 
 # Transitional Legacy test remains in the full path until scenario parity and local usage are certified.
-test -f apps/api/test/object-storage.integration-spec.ts
+[[ -f apps/api/test/object-storage.integration-spec.ts ]]
 echo "[INFO] Applying Prisma migrations before storage integration..."
 pnpm db:deploy
 
