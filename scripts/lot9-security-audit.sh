@@ -323,6 +323,7 @@ command -v pnpm >/dev/null 2>&1 || {
 echo
 echo "=== LOT 9 - quality and dependency gates ==="
 pnpm api:quality
+pnpm services:lint
 pnpm web:quality
 pnpm api:audit:prod
 pnpm obs:validate:manifests

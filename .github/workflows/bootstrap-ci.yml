@@ -287,13 +287,21 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/ci-test-legacy-copy.sh
 
-      - name: Test object storage integration
-        run: pnpm storage:validate
+      - name: Test legacy object storage integration
+        run: bash scripts/lot9b-storage-validate.sh --ci-legacy
 
       - name: Verify Catalog PostgreSQL and MinIO integration
         shell: bash
         timeout-minutes: 5
         run: bash scripts/ci-test-catalog-storage.sh
+
+      - name: Verify isolated local Catalog storage recipe
+        shell: bash
+        timeout-minutes: 8
+        run: pnpm storage:validate
+
+      - name: Lint active backend services
+        run: pnpm services:lint
 
       - name: Lint API
         run: pnpm api:lint

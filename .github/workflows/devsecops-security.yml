@@ -63,6 +63,17 @@ jobs:
             --test-reporter-destination=stdout \
             --test-reporter-destination=reports/sonar/tools.lcov \
             scripts/sonar-normalize-lcov.test.mjs
+      - name: Test local storage isolation and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/catalog-storage-local-target.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/catalog-storage-local-target.lcov \
+            scripts/catalog-storage-local-target.test.mjs
+          cat reports/sonar/catalog-storage-local-target.lcov >> reports/sonar/tools.lcov
       - name: Test J00 shop catalogue orchestration and measure coverage
         run: |
           set -euo pipefail

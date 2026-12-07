@@ -20,7 +20,7 @@ cd "${ROOT_DIR}"
 
 echo "=== LOT 9B-B - object storage validation ==="
 
-for file in   infra/minio/Dockerfile.server   infra/minio/Dockerfile.mc-bootstrap   infra/minio/listing-images-policy.json   infra/k8s/minikube/minio-pvc.yaml   infra/k8s/minikube/minio-deployment.yaml   infra/k8s/minikube/minio-service.yaml   infra/k8s/minikube/minio-bootstrap-configmap.yaml   infra/k8s/minikube/minio-bootstrap-job.yaml   apps/catalog-service/src/storage/object-storage.service.ts   apps/catalog-service/src/storage/storage.module.ts   apps/catalog-service/src/listings/image-file.validator.ts   apps/catalog-service/src/listings/listing-images.service.ts   apps/catalog-service/src/listings/listing-images.controller.ts   apps/catalog-service/test/object-storage.integration-spec.ts   scripts/ci-test-catalog-storage.sh; do
+for file in   infra/minio/Dockerfile.server   infra/minio/Dockerfile.mc-bootstrap   infra/minio/listing-images-policy.json   infra/k8s/minikube/minio-pvc.yaml   infra/k8s/minikube/minio-deployment.yaml   infra/k8s/minikube/minio-service.yaml   infra/k8s/minikube/minio-bootstrap-configmap.yaml   infra/k8s/minikube/minio-bootstrap-job.yaml   apps/catalog-service/src/storage/object-storage.service.ts   apps/catalog-service/src/storage/storage.module.ts   apps/catalog-service/src/listings/image-file.validator.ts   apps/catalog-service/src/listings/listing-images.service.ts   apps/catalog-service/src/listings/listing-images.controller.ts   apps/catalog-service/test/object-storage.integration-spec.ts   scripts/ci-test-catalog-storage.sh scripts/catalog-storage-local.sh scripts/catalog-storage-local-target.mjs; do
   test -f "${file}" || {
     echo "[FAIL] Missing LOT 9B-B artifact: ${file}"
     exit 1
@@ -115,6 +115,16 @@ echo "[OK] LOT 9B-B static validation: PASS"
 if [ "${STATIC_ONLY}" = true ]; then
   exit 0
 fi
+
+if [[ $# == 0 ]]; then
+  exec bash scripts/catalog-storage-local.sh
+fi
+
+# Temporary historical CI path, until the active recipe is certified.
+[[ "$1" == --ci-legacy && $# == 1 && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || {
+  echo "[FAIL] Legacy storage path is restricted to hosted CI." >&2
+  exit 1
+}
 
 for cmd in docker curl pnpm; do
   command -v "${cmd}" >/dev/null 2>&1 || {

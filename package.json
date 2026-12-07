@@ -37,11 +37,11 @@
     "security:audit:static": "bash scripts/lot9-security-audit.sh --static",
     "security:audit": "bash scripts/lot9-security-audit.sh",
     "security:live": "bash scripts/lot9-security-live.sh",
-    "marketplace:validate": "pnpm db:generate && pnpm --filter api exec prisma validate && pnpm --filter api exec jest --runInBand src/marketplace/marketplace-rules.service.spec.ts",
+    "marketplace:validate": "pnpm catalog:prisma:validate && pnpm marketplace-service:prisma:validate && pnpm --filter catalog-service prisma:generate && pnpm --filter marketplace-service prisma:generate && pnpm --filter catalog-service exec jest --runInBand src/marketplace/marketplace-rules.service.spec.ts && pnpm --filter marketplace-service exec jest --runInBand src/marketplace/marketplace-rules.service.spec.ts",
     "storage:up": "docker compose up -d minio minio-init",
     "storage:validate:manifests": "bash scripts/lot9b-storage-validate.sh --static",
     "storage:validate": "bash scripts/lot9b-storage-validate.sh",
-    "publication:validate": "pnpm db:generate && pnpm --filter api exec jest --runInBand src/marketplace/marketplace-rules.service.spec.ts src/listings/listings.service.spec.ts && pnpm web:test",
+    "publication:validate": "pnpm --filter catalog-service prisma:generate && pnpm --filter catalog-service exec jest --runInBand src/marketplace/marketplace-rules.service.spec.ts src/listings/listings.service.spec.ts && pnpm web:test",
     "gateway:dev": "pnpm --filter gateway start:dev",
     "catalog:dev": "pnpm --filter catalog-service start:dev",
     "catalog:prisma:validate": "pnpm --filter catalog-service prisma:validate",
@@ -103,7 +103,8 @@
     "commerce:migrate:deploy": "pnpm --filter commerce-service prisma:migrate:deploy",
     "commerce:test": "pnpm --filter commerce-service test",
     "commerce:quality": "pnpm commerce:prisma:validate && pnpm --filter commerce-service typecheck && pnpm commerce:test && pnpm --filter commerce-service build",
-    "web:seo:runtime": "node apps/web/scripts/seo-runtime-smoke.mjs"
+    "web:seo:runtime": "node apps/web/scripts/seo-runtime-smoke.mjs",
+    "services:lint": "eslint --config eslint.backend.config.mjs \"apps/{catalog-service,marketplace-service,notification-service,commerce-service,gateway}/{src,test}/**/*.ts\""
   },
   "pnpm": {
     "overrides": {
@@ -120,5 +121,12 @@
       "vite": "8.3.3",
       "zod@4.6.5": "4.6.6"
     }
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.36.0",
+    "eslint": "^9.36.0",
+    "globals": "^16.4.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.44.1"
   }
 }
