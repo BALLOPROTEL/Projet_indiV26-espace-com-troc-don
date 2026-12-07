@@ -20,7 +20,7 @@ cd "${ROOT_DIR}"
 
 echo "=== LOT 9B-B - object storage validation ==="
 
-for file in   infra/minio/Dockerfile.server   infra/minio/Dockerfile.mc-bootstrap   infra/minio/listing-images-policy.json   infra/k8s/minikube/minio-pvc.yaml   infra/k8s/minikube/minio-deployment.yaml   infra/k8s/minikube/minio-service.yaml   infra/k8s/minikube/minio-bootstrap-configmap.yaml   infra/k8s/minikube/minio-bootstrap-job.yaml   apps/api/src/storage/object-storage.service.ts   apps/api/src/storage/storage.module.ts   apps/api/src/listings/image-file.validator.ts   apps/api/src/listings/listing-images.service.ts   apps/api/src/listings/listing-images.controller.ts   apps/api/test/object-storage.integration-spec.ts; do
+for file in   infra/minio/Dockerfile.server   infra/minio/Dockerfile.mc-bootstrap   infra/minio/listing-images-policy.json   infra/k8s/minikube/minio-pvc.yaml   infra/k8s/minikube/minio-deployment.yaml   infra/k8s/minikube/minio-service.yaml   infra/k8s/minikube/minio-bootstrap-configmap.yaml   infra/k8s/minikube/minio-bootstrap-job.yaml   apps/catalog-service/src/storage/object-storage.service.ts   apps/catalog-service/src/storage/storage.module.ts   apps/catalog-service/src/listings/image-file.validator.ts   apps/catalog-service/src/listings/listing-images.service.ts   apps/catalog-service/src/listings/listing-images.controller.ts   apps/catalog-service/test/object-storage.integration-spec.ts   scripts/ci-test-catalog-storage.sh; do
   test -f "${file}" || {
     echo "[FAIL] Missing LOT 9B-B artifact: ${file}"
     exit 1
@@ -172,6 +172,8 @@ fi
 
 echo "[OK] MinIO healthy and listing-images bucket rejects anonymous access."
 
+# Transitional Legacy test remains in the full path until scenario parity and local usage are certified.
+test -f apps/api/test/object-storage.integration-spec.ts
 echo "[INFO] Applying Prisma migrations before storage integration..."
 pnpm db:deploy
 
