@@ -306,8 +306,14 @@ echo "[CHECK] CI keeps dependency and image vulnerability gates"
 grep -q "pnpm audit --prod --json"   .github/workflows/bootstrap-ci.yml
 grep -q "vulnerabilities.high"   .github/workflows/bootstrap-ci.yml
 grep -q "vulnerabilities.critical"   .github/workflows/bootstrap-ci.yml
-grep -q "Trivy HIGH/CRITICAL gate"   .github/workflows/bootstrap-ci.yml
-grep -q "severity: HIGH,CRITICAL"   .github/workflows/bootstrap-ci.yml
+grep -Fq 'aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514' .github/workflows/bootstrap-ci.yml
+grep -Fq 'CI_SCAN_COMPOSE:' .github/workflows/bootstrap-ci.yml
+grep -Fq 'bash scripts/ci-scan-active-images.sh' .github/workflows/bootstrap-ci.yml
+grep -Fq -- '--severity HIGH,CRITICAL' scripts/ci-scan-active-images.sh
+grep -Fq -- '--vuln-type os,library --ignore-unfixed=false --exit-code 1' scripts/ci-scan-active-images.sh
+grep -Fq 'validate_report "$id" "$report"' scripts/ci-scan-active-images.sh
+grep -Fq 'M7_APPLICATION_IMAGES' scripts/ci-scan-active-images.sh
+grep -Fq 'M6_APPLICATION_SERVICES' scripts/ci-scan-active-images.sh
 
 echo "[OK] LOT 9 static security controls: PASS"
 
@@ -322,10 +328,18 @@ command -v pnpm >/dev/null 2>&1 || {
 
 echo
 echo "=== LOT 9 - quality and dependency gates ==="
-pnpm api:quality
 pnpm services:lint
+pnpm services:typecheck
+pnpm --filter catalog-service test:coverage
+pnpm marketplace-service:test
+pnpm notification:test
+pnpm commerce:test
+pnpm gateway:test
+pnpm services:build
+pnpm m8:contracts:validate
+pnpm storage:validate
 pnpm web:quality
-pnpm api:audit:prod
+pnpm security:audit:dependencies
 pnpm obs:validate:manifests
 pnpm storage:validate:manifests
 pnpm load:validate
