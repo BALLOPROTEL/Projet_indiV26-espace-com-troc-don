@@ -2,11 +2,19 @@
 
 Cette page relie le cadrage technique au backlog GitHub.
 
-## État courant — 21 novembre 2026
+## État courant — 7 décembre 2026
+
+La V2 est fusionnée (#166) et v2.0.0 publiée. SIMP-00 à SIMP-03 sont validés dans #199 ; le Legacy est retiré de main. #217 est fusionnée et certifiée sur `0c8ab2d`. SIMP-04 finalise le bilan comparatif (deux campagnes main après retrait, troisième à collecter) ; SIMP-05 consolide les documents et la certification. #216 reste ouverte sans fusion recommandée, faute de bénéfice significatif démontré et compte tenu des exigences OCI.
+
+La feuille de route J00–J10 est prioritaire après ce chantier borné ; ne pas confondre les anciennes phases LOT/M avec ce plan. [J00 — recette exhaustive V2 (#211)](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/211) reste le prochain jalon de validation fonctionnelle avant J01. Les cases de #211 et les résultats effectivement exécutés font foi ; aucune nouvelle fonctionnalité ou certification globale n'est déduite des preuves synthétiques. J04 architecture, J05 dette technique et J06 CI/CD sont les rattachements de #199, non une déclaration de clôture de ces jalons. Les autres jalons J01–J10 suivent le plan CESI approuvé.
+
+Risques et limites à conserver : #181/#182, #112, Stripe test #163 et données historiques persistantes (audit sur copie jetable). #71 et #56 sont clôturées : leurs preuves physiques/accessibilité et kit jury sont acquises sur les versions historiques. J00.8 vérifie les besoins de non-régression sur la V2 actuelle, sans rouvrir ni invalider ces résultats. Le statut Kanban réel n'est pas modifié par ce fichier.
+
+## Instantané historique — 21 novembre 2026
 
 La trajectoire historique LOT 0–10 reste conservée ci-dessous, mais le développement actif a évolué vers la **V2 plateforme 2-en-1**.
 
-### Candidate actuelle
+### Candidate de novembre (historique)
 
 - **PR #166 — consolidation V2 vers `main`** ;
 - branche : `chore/165-v2-consolidation` ;

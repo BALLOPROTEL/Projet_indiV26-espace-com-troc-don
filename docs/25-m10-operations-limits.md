@@ -1,5 +1,7 @@
 # M10 — Exploitation, résilience, retour arrière et préparation technique
 
+> **Archive — octobre 2026.** Ce document conserve la preuve M10 du Strangler avant la V2 et le retrait du Legacy. Il ne décrit pas l'état actuel ni les commandes de démarrage à appliquer. Consulter [l'architecture actuelle](01-architecture.md), [le démarrage actuel](04-local-environment.md) et [les Quality Gates](02-quality-gates.md). Ne pas recréer les ressources Legacy ni rejouer les migrations archivées.
+
 **Complément du [dossier d'architecture M10](24-m10-architecture-finale.md), issue [#57](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/57).** Procédures de référence **lecture seule** par défaut ; ne pas appliquer de nettoyage destructif sur le Codespace ou sur Minikube.
 
 ## 1. Environnements et contrat du diagramme

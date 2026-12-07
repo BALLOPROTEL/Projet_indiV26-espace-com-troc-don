@@ -19,7 +19,7 @@ Total observé ~18 min 40 s. Compose + Kind ~72 % du total. Les échantillons hi
 
 Conserver les huit fichiers actifs et leur historique. Les noms d'affichage décrivent leur responsabilité ; les noms des jobs requis et leurs identifiants restent inchangés à ce stade.
 
-- CI - Build, Tests & Runtime Validation : validations, tests API/Web, contrats, migrations, smoke Compose et Kind, audit et image API.
+- CI - Build, Tests & Runtime Validation : validations, tests API/Web, contrats, migrations, smoke Compose et Kind, audit et images historiques (organisation initiale ; état courant en fin de document).
 - CI - Microservice Integration & Browser E2E : intégration, résilience et parcours Chrome dans deux stacks séparées.
 - CI - Code Quality & SAST : couverture réelle, SonarQube et CodeQL.
 - CI - Secrets & Git History : Gitleaks.
@@ -28,7 +28,7 @@ Conserver les huit fichiers actifs et leur historique. Les noms d'affichage déc
 - CI - Dynamic Application Security (DAST) : ZAP dans une stack isolée.
 - Delivery - Controlled GitHub Release : publication manuelle de tags et releases, pas un déploiement.
 
-Le workflow Container Security exhaustif de SEC-03 (#181/#182) n'est pas encore intégré ; son périmètre de 21 images et ses gates ne doivent pas être réduits.
+À la date de cet inventaire historique, SEC-03 (#181/#182) n'était pas intégré. Après #238, les 20 cibles actives Kind/Compose sont contrôlées ; la réconciliation des risques résiduels d'infrastructure reste ouverte, sans dérogation.
 
 ## Premier incrément
 
@@ -110,3 +110,28 @@ SIMP-03 — PR finale de retrait : baseline main `8521767` 5/5 PASS, Build 47809
 ## SIMP-04 — Livraison contrôlée par preuve du SHA exact (#217)
 
 Reprise de la PR #217 sur main `e6e23a4`, après retrait certifié du monolithe (#238). Une nouvelle release V2 doit être lancée depuis main et conserve le SHA du déclenchement. Les cinq workflows push et les deux campagnes E2E/DAST manuelles doivent avoir réussi sur ce même SHA main ; le dernier run de chaque contrôle doit être terminé avec succès, un succès ancien ne masque pas un échec récent. Le fichier ci-evidence.json attaché à la release contient le SHA et les identifiants des runs, sans secret. Le chemin historique jury-final-2026-11-19 garde son SHA figé ; il n'est pas une nouvelle certification au regard de ce gate. Aucun workflow supplémentaire, changement des checks requis, release, tag ni déploiement déclenché. Les cinq tests existants du helper et leur couverture restent exécutés dans Sonar. #181/#182 et la validation sur copie des données utilisateur demeurent ouverts. Ce changement est une garantie de livraison, pas une optimisation de durée.
+
+## Bilan comparatif SIMP-04 — 7 décembre 2026
+
+Mesure reproductible par API GitHub Actions : pour la durée critique, run_started_at → updated_at du workflow Build ; pour le cumul, somme des completed_at − started_at des 10 jobs des cinq workflows push. Tentatives 1, même type d'événement main, publication GHCR comprise. Cumul = temps d'exécution, pas la facturation. Les environnements runners et caches varient.
+
+| SHA main | Build run | Durée critique | Cumul jobs | Situation |
+| --- | --- | ---: | ---: | --- |
+| adc90d8 | [47789846841](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47789846841) | 19m05 | 23m35 | Avant |
+| ecde012 | [47798731997](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47798731997) | 18m13 | 23m23 | Avant |
+| 8521767 | [47809012459](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47809012459) | 19m04 | 24m15 | Avant |
+| e6e23a4 | [47819582136](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47819582136) | 18m11 | 23m25 | Sans Legacy |
+| 0c8ab2d | [47836599417](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47836599417) | 14m19 | 18m50 | Sans Legacy, gate release |
+
+Moyennes provisoires : avant 18m48 critique / 23m44 cumul ; après 16m15 / 21m08 (deux campagnes seulement). Le troisième point comparable reste à collecter ; aucun gain causal ou durable annoncé, objectif indicatif full 10 min non atteint. Le Build passe de 77 à 65 étapes réussies (run main avant retrait et dernière baseline), sans suppression non justifiée des garanties actives. Huit workflows versionnés, cinq push main, dix jobs push ; E2E/DAST conditionnels ou manuels, release manuelle. Noms et protections inchangés ; accès aux règles de protection indisponible (HTTP 403). Ne pas les modifier sans inventaire autorisé.
+
+Arbitrage #216 : trois campagnes sans Legacy montrent seulement ~3–8 s de reconstruction cumulée des 11 cibles potentiellement réutilisables grâce au cache Docker. Web/Keycloak ne sont pas équivalents, import batch nécessaire ; l'ancien retag ne porte pas les labels OCI obligatoires. Clôture sans fusion recommandée, PR conservée en attente de décision du mainteneur. Les tests et scans distincts restent utiles, ne pas les retirer au seul motif de commandes similaires.
+
+## Certification de la simplification et limites (SIMP-05)
+
+- #238 fusionnée : aucun fichier apps/api, anciennes migrations archivées byte-for-byte, lockfile pnpm 10.24.0 validé sans différence supplémentaire, aucune suppression de schéma/volume/données utilisateur.
+- #217 fusionnée : [main 0c8ab2d](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/commit/0c8ab2da799b1e6802cfe0bc4b0563b2ce5376f8), 5/5 push PASS, 65 étapes Build, 20 scans stricts et 10 identités de manifestes GHCR vérifiées. Aucun nouveau tag ni release créée pour tester le gate.
+- Preuves #238 : [Build 47815650352](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47815650352), [E2E 47815650516](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47815650516), [DAST 47815650343](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47815650343) sur merge-test 849fa38c, 5 tables/32 lignes synthétiques, six corrections, 4 annonces/20 médias, DON/TROC/RBAC. Ne pas les présenter comme validation du SHA main ultérieur.
+- Preuves et décisions : #199, #238 et #217 ; les métadonnées des artefacts ont été vérifiées, pas tous leurs contenus binaires. Conserver les preuves historiques et suivre leur expiration.
+- Démarrage neuf et migrations synthétiques certifiés en CI ; restauration et audit de données persistantes réelles sur copie jetable restent à réaliser. SEC-03 #181/#182, légalité #112 et Stripe test #163 restent ouverts. La recette physique #71 et le kit jury #56 sont clôturés historiquement ; la non-régression J00.8 sur la V2 actuelle reste distincte.
+- Retour à [J00 #211](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/211) après validation du bilan ; reprendre J01 puis J02–J10 sans nouvelle optimisation marginale. SIMP-04/05 ne sont pas déclarés clos par cette seule documentation.

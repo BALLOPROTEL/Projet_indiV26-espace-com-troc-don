@@ -4,7 +4,7 @@
 
 Objectif initial : **≥ 80 % de couverture de lignes sur le backend métier**.
 
-Preuve : rapport de couverture produit par la CI et conservé comme artifact GitHub Actions pendant 30 jours. Depuis le LOT 4, Jest bloque la CI si le backend métier descend sous 80 % de lignes ou de statements.
+Preuve actuelle : Jest impose 80 % minimum de lignes ET de statements pour chacun des trois fichiers Catalog `listings.service.ts`, `listing-images.service.ts`, `image-file.validator.ts`. Ce gate est exécuté dans Build et Sonar. Les autres services produisent leurs LCOV pour Sonar ; ne pas assimiler le seuil M1 ciblé à une couverture globale de 80 %. Les rapports CI sont conservés 30 jours ; la couverture historique reste dans Git et les preuves disponibles.
 
 ## M2 — Qualité statique
 
@@ -19,7 +19,7 @@ Preuve : ESLint et TypeScript sont exécutés comme étapes bloquantes de la CI 
 
 Objectif : **0 vulnérabilité Critical/High non acceptée** sur les dépendances et l'image livrée.
 
-Preuve : depuis le LOT 5, la CI exécute un audit des dépendances de production et un scan Trivy de l'image. Le gate HIGH/CRITICAL est bloquant et les rapports JSON sont conservés comme artifact GitHub Actions pendant 30 jours.
+Preuves actuelles : audit prod dans Build, SCA pnpm prod/dev et Trivy lockfile/SBOM, 20 cibles d'images applicatives/migrations (10 Kind, 10 Compose), Trivy HIGH/CRITICAL strict, sans ignorer les vulnérabilités non corrigées. IaC, Gitleaks, CodeQL, Sonar et DAST gardent leurs propres gates. Les 10 images Kind publiées sont vérifiées par identité et digest. Les rapports restent conservés 30 jours. SEC-03 #181/#182 traite les risques résiduels des autres images ; aucun PASS de production global n'est revendiqué.
 
 ## M4 — Performance
 
@@ -52,3 +52,17 @@ Une affirmation de soutenance doit être accompagnée d'au moins un des élémen
 - configuration versionnée ;
 - démonstration ;
 - décision d'architecture documentée.
+
+## Carte des preuves actuelles
+
+| Contrôle | Commande ou workflow de référence |
+| --- | --- |
+| Métier et M1 | `pnpm marketplace:validate`, `pnpm publication:validate`, `pnpm --filter catalog-service test:coverage` |
+| Qualité backend / Web | `pnpm services:lint`, `pnpm services:typecheck`, `pnpm web:quality`, Sonar/CodeQL |
+| Stockage / migration historique | `pnpm storage:validate` (fixture locale isolée), Build hosted PG/MinIO et copie SQL synthétique |
+| Runtime et contrats | Build, `pnpm m8:contracts:validate`, Compose/Kind isolés CI |
+| Résilience / UI | Integration & Browser E2E, Chrome réel ; recette J00 distincte |
+| Sécurité dynamique | DAST ZAP isolé |
+| Livraison V2 | Workflow manuel, 7 contrôles réussis sur SHA main exact, preuve ci-evidence.json |
+
+Baseline main [0c8ab2d](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/commit/0c8ab2da799b1e6802cfe0bc4b0563b2ce5376f8) : [Build 47836599417](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47836599417), 65 étapes, 20 scans et 10 manifestes vérifiés. [PR #238](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/238) : 7/7 CI et preuve E2E/DAST sur son merge-test. Aucun nouveau verdict sur un autre SHA ne doit être déduit de ces résultats. Les preuves synthétiques ne démontrent pas la migration d'une installation utilisateur réelle.
