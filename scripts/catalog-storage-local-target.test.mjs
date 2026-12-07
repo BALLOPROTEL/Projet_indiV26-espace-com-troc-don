@@ -31,8 +31,8 @@ const model = () => ({
 });
 
 test('accepts only the isolated fixture target and model', () => {
-  validateModel(project, model());
-  validateTarget(env, pg(), minio());
+  assert.doesNotThrow(() => validateModel(project, model()));
+  assert.doesNotThrow(() => validateTarget(env, pg(), minio()));
 });
 test('rejects a user database URL and normal Compose project', () => {
   assert.throws(() => validateTarget({ ...env, CATALOG_DATABASE_URL: 'postgresql://other/database' }, pg(), minio()));
