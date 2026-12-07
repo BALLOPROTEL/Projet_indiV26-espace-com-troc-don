@@ -12,6 +12,7 @@ module.exports = {
     ],
   },
   collectCoverageFrom: [
+    'src/health/health.controller.ts',
     'src/listings/listings.service.ts',
     'src/listings/listing-images.service.ts',
     'src/listings/image-file.validator.ts',
@@ -20,4 +21,18 @@ module.exports = {
   ],
   coverageDirectory: '../../coverage/catalog-service',
   coverageReporters: ['text', 'text-summary', 'json-summary', 'lcov'],
+  coverageThreshold: {
+    './src/listings/listings.service.ts': {
+      lines: 80,
+      statements: 80,
+    },
+    './src/listings/listing-images.service.ts': {
+      lines: 80,
+      statements: 80,
+    },
+    './src/listings/image-file.validator.ts': {
+      lines: 80,
+      statements: 80,
+    },
+  },
 };

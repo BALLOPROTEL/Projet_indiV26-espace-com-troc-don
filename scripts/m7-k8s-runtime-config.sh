@@ -123,17 +123,11 @@ POSTGRES_PASSWORD_URL="$(url_encode "${POSTGRES_PASSWORD}")"
 RABBITMQ_USER_URL="$(url_encode "${RABBITMQ_USER}")"
 RABBITMQ_PASSWORD_URL="$(url_encode "${RABBITMQ_PASSWORD}")"
 
-DATABASE_URL="postgresql://${POSTGRES_USER_URL}:${POSTGRES_PASSWORD_URL}@postgres:5432/${POSTGRES_DB_URL}?schema=public"
 CATALOG_DATABASE_URL="postgresql://${POSTGRES_USER_URL}:${POSTGRES_PASSWORD_URL}@postgres:5432/${POSTGRES_DB_URL}?schema=catalog"
 MARKETPLACE_DATABASE_URL="postgresql://${POSTGRES_USER_URL}:${POSTGRES_PASSWORD_URL}@postgres:5432/${POSTGRES_DB_URL}?schema=marketplace"
 NOTIFICATION_DATABASE_URL="postgresql://${POSTGRES_USER_URL}:${POSTGRES_PASSWORD_URL}@postgres:5432/${POSTGRES_DB_URL}?schema=notification"
 COMMERCE_DATABASE_URL="postgresql://${POSTGRES_USER_URL}:${POSTGRES_PASSWORD_URL}@postgres:5432/${POSTGRES_DB_URL}?schema=commerce"
 RABBITMQ_URL="amqp://${RABBITMQ_USER_URL}:${RABBITMQ_PASSWORD_URL}@rabbitmq:5672"
-
-kubectl -n "${NAMESPACE}" create secret generic legacy-api-secrets \
-  --from-literal=DATABASE_URL="${DATABASE_URL}" \
-  --from-literal=METRICS_TOKEN="${METRICS_TOKEN}" \
-  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
 kubectl -n "${NAMESPACE}" create secret generic catalog-secrets \
   --from-literal=CATALOG_DATABASE_URL="${CATALOG_DATABASE_URL}" \

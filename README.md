@@ -6,6 +6,8 @@ La V2 fait évoluer le POC DON/TROC initial vers une plateforme **Boutique + Com
 
 > **État au 2 décembre 2026 :** V2 intégrée à `main` ([PR #166](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/166)), version `v2.0.0` publiée. Les parcours DON/TROC et Commerce sont implémentés. Stripe reste en mode test, hors recette finale. Le projet est un laboratoire CESI, non déclaré prêt pour la production.
 
+> **Retrait du monolithe historique (SIMP-03) :** les services actifs et leurs migrations sont les seules cibles de build et de déploiement. Les anciens guides LOT 1–6 documentent le POC et ne sont plus des procédures de démarrage actuelles. Leur version exécutable reste dans [l'historique Git](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/tree/8521767042f46b29dabc4917919d4dfe0a282c5a). Les migrations historiques sont archivées sous `docs/archive/legacy-prisma/` ; ne jamais les rejouer sur une installation existante. Les images et releases historiques ne sont pas supprimées du registre.
+
 ## Fonctionnalités principales
 
 ### Communauté DON / TROC
@@ -75,10 +77,9 @@ API Gateway (:3000)
    │            ├─ réservation stock via Catalog
    │            └─ Stripe Checkout / webhook
    │
-   └────────► Legacy API (:3099), fallback Strangler résiduel
 
 Keycloak : identité / JWT / RBAC
-PostgreSQL : schémas public, catalog, marketplace, notification, commerce
+PostgreSQL : schémas catalog, marketplace, notification, commerce (public historique conservé si présent)
 Prometheus / Grafana : observabilité laboratoire
 ```
 
@@ -209,7 +210,7 @@ Le projet est démontrable mais n’est pas une cible production complète.
 Restent notamment :
 
 - PostgreSQL partagé et principaux SQL insuffisamment isolés ;
-- Legacy API encore présente ;
+- Legacy retiré des nouvelles installations Compose/Kind/Minikube ; le code, les migrations et les contrôles historiques restent temporairement présents jusqu'à SIMP-03. Les anciennes installations nécessitent un contrôle des données avant retrait des ressources existantes ;
 - outbox non généralisée à tous les événements ;
 - absence de NetworkPolicy et mTLS ;
 - rate limiting distribué incomplet ;

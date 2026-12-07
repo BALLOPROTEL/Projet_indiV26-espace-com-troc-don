@@ -39,7 +39,6 @@ function createGateway(target) {
     marketplace: target,
     notification: target,
     commerce: target,
-    legacy: target,
   });
 
   return createServer((request, response) => {
@@ -56,7 +55,8 @@ function createObservedGateway(target, metrics) {
   const proxy = createProxyMiddleware({
     catalog: target,
     marketplace: target,
-    legacy: target,
+    notification: target,
+    commerce: target,
   });
 
   return createServer((request, response) => {

@@ -3,8 +3,7 @@ export type GatewayTarget =
   | 'catalog'
   | 'marketplace'
   | 'notification'
-  | 'commerce'
-  | 'legacy';
+  | 'commerce';
 
 export type GatewayRoute = {
   target: GatewayTarget;
@@ -136,16 +135,6 @@ export function resolveGatewayRoute(
     return {
       target: 'notification',
       upstreamPath: `/notifications/me${url.search}`,
-    };
-  }
-
-  if (
-    path === '/api/auth' ||
-    path.startsWith('/api/auth/')
-  ) {
-    return {
-      target: 'legacy',
-      upstreamPath: `${path}${url.search}`,
     };
   }
 

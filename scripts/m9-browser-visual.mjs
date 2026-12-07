@@ -12,6 +12,10 @@ import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
+import { runJ00PublicNavigation } from './j00-public-navigation.mjs';
+import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
+import { runAnonymousAccountGate, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
+import { verifyCompletedTrade } from './simp-trade-relations.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -1327,6 +1331,8 @@ async function runEnrichedBrowserJourneys() {
         'Photo ' + index + ' overwritten or altered after all three browser uploads: ' + listing.id);
     }
   }
+  await verifyCompletedTrade({ read: browserApi, owner: ownerToken, requester: requesterToken, targetId: traded.id, offeredId: offered.id });
+  console.log('[SIMP-03] Completed enriched trade: persisted proposal, transaction, owners and Catalog relations: PASS');
   console.log('[LOT9B-F Chrome] 15 image bytes + wish labels verified AFTER all Chrome publications: PASS');
   console.log('[LOT9B-F Chrome] Real Chrome: 3 listings, 15 photos, private moderation, DON/TROC two confirmations, COMPLETED: PASS');
 }
@@ -1539,6 +1545,9 @@ async function runJuryFinalBrowserJourneys() {
     assert.equal(record.status, 'APPROVED');
     assert.equal(record.availabilityStatus, availability);
   }
+
+  await verifyCompletedTrade({ read: browserApi, owner: ownerToken, requester: requesterToken, targetId: bag.id, offeredId: books.id });
+  console.log('[SIMP-03] Completed jury trade: persisted proposal, transaction, owners and Catalog relations: PASS');
 
   const recent = await waitForJuryRejectedNotification(rejectedProposal.id);
   const rejectedEvents = recent.filter(item =>
@@ -2226,10 +2235,21 @@ try {
   if (juryFinalRun) {
     await runJuryFinalBrowserJourneys();
   } else {
+    await runJ00PublicNavigation({ command, journeyOpen, evaluate, waitUntil, journeyScreenshot, apiResponses });
+    await runAnonymousAccountGate({ journeyOpen, evaluate, waitUntil, journeyScreenshot });
     await capture('/annonces/' + encodeURIComponent(id), 1440, 1000,
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
     await capture('/annonces/' + encodeURIComponent(id), 390, 844,
       'don-detail-mobile', 'Cette trouvaille vous intéresse ?', '.marketplace-action');
+    const shopSeed = await prepareShopSeed({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+      issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
+      browserToken, png: enrichedPng(90),
+    });
+    await runJ00ShopCatalog({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+      seed: shopSeed, command, journeyOpen, evaluate, waitUntil, journeyScreenshot,
+    });
     await capture('/espace', 1440, 900,
       'espace-login-desktop', 'Votre étagère vous attend.', '.gate-card');
     await loginAsDemoOwner();
@@ -2239,6 +2259,12 @@ try {
     await capture('/espace', 1440, 980,
       'espace-requester-outbox-desktop', 'Mes demandes envoyées', '.marketplace-dashboard');
     console.log('[M9 Browser] Chrome desktop/mobile + both authenticated user roles: PASS');
+    await runAccountSession({ journeyOpen, evaluate, waitUntil, journeyScreenshot, command });
+    await runProfileUpdate({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base,
+      issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
+      journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
+    });
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
     if (process.env.FRONT_V2_RUN_HOME === 'true') await runFrontV2HomeJourney();

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const services = ['api', 'catalog-service', 'marketplace-service', 'notification-service', 'commerce-service', 'gateway'];
+const services = ['catalog-service', 'marketplace-service', 'notification-service', 'commerce-service', 'gateway'];
 
 export function normalizeReports(root) {
   const output = resolve(root, 'reports/sonar');

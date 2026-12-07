@@ -22,7 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=public
       CATALOG_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=catalog
       MARKETPLACE_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=marketplace
       NOTIFICATION_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=notification
@@ -44,8 +43,6 @@ jobs:
       - name: Generate real backend coverage
         run: |
           set -euo pipefail
-          pnpm db:generate
-          pnpm --filter api test:coverage
           pnpm --filter catalog-service test:coverage
           pnpm --filter marketplace-service test:coverage
           pnpm --filter commerce-service test:coverage
@@ -63,6 +60,28 @@ jobs:
             --test-reporter-destination=stdout \
             --test-reporter-destination=reports/sonar/tools.lcov \
             scripts/sonar-normalize-lcov.test.mjs
+      - name: Test local storage isolation and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/catalog-storage-local-target.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/catalog-storage-local-target.lcov \
+            scripts/catalog-storage-local-target.test.mjs
+          cat reports/sonar/catalog-storage-local-target.lcov >> reports/sonar/tools.lcov
+      - name: Test J00 shop catalogue orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j00-shop-catalog.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j00-shop-catalog.lcov \
+            scripts/j00-shop-catalog.test.mjs
+          cat reports/sonar/j00-shop-catalog.lcov >> reports/sonar/tools.lcov
       - name: Measure coverage of jury image checks
         run: |
           node --test --experimental-test-coverage \
@@ -93,6 +112,61 @@ jobs:
             --test-reporter-destination=reports/sonar/browser-session.lcov \
             scripts/m9-session-state.test.mjs
           cat reports/sonar/browser-session.lcov >> reports/sonar/tools.lcov
+      - name: Test J00 browser orchestration and measure tooling coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j00-public-navigation.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j00-public-navigation.lcov \
+            scripts/j00-public-navigation.test.mjs
+          cat reports/sonar/j00-public-navigation.lcov >> reports/sonar/tools.lcov
+      - name: Test J00 account session orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j00-account-session.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j00-account-session.lcov \
+            scripts/j00-account-session.test.mjs
+          cat reports/sonar/j00-account-session.lcov >> reports/sonar/tools.lcov
+      - name: Test business RBAC orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/simp-business-rbac.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/simp-business-rbac.lcov \
+            scripts/simp-business-rbac.test.mjs
+          cat reports/sonar/simp-business-rbac.lcov >> reports/sonar/tools.lcov
+      - name: Test listing rejection orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/simp-listing-rejections.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/simp-listing-rejections.lcov \
+            scripts/simp-listing-rejections.test.mjs
+          cat reports/sonar/simp-listing-rejections.lcov >> reports/sonar/tools.lcov
+      - name: Test trade persistence verification and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/simp-trade-relations.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/simp-trade-relations.lcov \
+            scripts/simp-trade-relations.test.mjs
+          cat reports/sonar/simp-trade-relations.lcov >> reports/sonar/tools.lcov
       - name: Test release evidence gate and measure coverage
         run: |
           set -euo pipefail

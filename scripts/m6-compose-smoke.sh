@@ -8,7 +8,6 @@ export RABBITMQ_MANAGEMENT_HOST_PORT=15682
 export KEYCLOAK_HOST_PORT=18081
 export MINIO_API_HOST_PORT=19000
 export MINIO_CONSOLE_HOST_PORT=19001
-export LEGACY_API_HOST_PORT=13099
 export CATALOG_HOST_PORT=13101
 export MARKETPLACE_HOST_PORT=13102
 export NOTIFICATION_HOST_PORT=13103
@@ -63,6 +62,21 @@ echo "=== M6 isolated Compose smoke ==="
 docker compose -f compose.yaml up -d --build
 
 bash scripts/m6-compose-check.sh
+
+# New isolated installations must not require the old monolith or its schema.
+services="$(docker compose -f compose.yaml config --services)"
+if grep -Eq '^legacy-(api|migrate)$' <<< "${services}"; then
+  echo "[FAIL] Legacy remains in Compose model" >&2
+  exit 1
+fi
+legacy_table="$(docker compose -f compose.yaml exec -T postgres psql -U app -d projet_indiv26 -Atqc "SELECT to_regclass('public.\"Listing\"') IS NULL;")"
+test "${legacy_table}" = "t"
+curl -fsS "http://127.0.0.1:${GATEWAY_HOST_PORT}/api/health/ready" >/dev/null
+for route in auth auth/protected auth/user auth/moderator auth/admin; do
+  status="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${GATEWAY_HOST_PORT}/api/${route}")"
+  test "${status}" = "404"
+done
+echo "SIMP-02 fresh Compose without Legacy schema/services; Gateway ready and retired routes 404: PASS"
 
 echo "[INFO] Validating the Web OIDC redirect registered by the smoke realm..."
 verifier="m6-compose-smoke-pkce-verifier-2026"
@@ -162,4 +176,9 @@ if [[ "${M8_RUN_INTEGRATION:-false}" == "true" ]]; then
       node scripts/m9-browser-visual.mjs
     fi
   fi
+fi
+
+# Capture only in the hosted Build job, before the existing isolated cleanup.
+if [[ "${M6_CI_CAPTURE_IMAGES:-false}" == true ]]; then
+  bash scripts/ci-capture-compose-images.sh
 fi
