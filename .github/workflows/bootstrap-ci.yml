@@ -190,6 +190,9 @@ jobs:
           fi
           echo "Repository baseline: OK"
 
+      - name: Test Codespaces preparation without monolith
+        run: node --test .devcontainer/prepare-codespaces.test.mjs
+
       - name: Validate Docker Compose topology
         shell: bash
         run: |
