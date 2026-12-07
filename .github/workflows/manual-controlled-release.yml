@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: controlled-release
@@ -51,7 +52,11 @@ jobs:
           INPUT_TITLE: ${{ inputs.title }}
         run: |
           set -euo pipefail
-          git fetch --force origin main --tags
+          [[ "$GITHUB_REF" == 'refs/heads/main' ]] || {
+            echo '::error::Release must be dispatched from main.'
+            exit 1
+          }
+          git fetch origin main --tags
 
           if [[ "$RELEASE_KIND" == "jury-final-2026-11-19" ]]; then
             target="209761290d04827f68941b990a887d61186dc234"
@@ -59,7 +64,9 @@ jobs:
             title="Jury Final — 2026-11-19"
             git cat-file -e "${target}^{commit}"
           else
-            target="$(git rev-parse origin/main)"
+            target="$(git rev-parse HEAD)"
+            [[ "$target" == "$GITHUB_SHA" ]] || exit 1
+            git merge-base --is-ancestor "$target" origin/main
             tag="${INPUT_TAG}"
             title="${INPUT_TITLE}"
 
@@ -84,6 +91,19 @@ jobs:
           echo "target=$target" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "title=$title" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js for release evidence
+        if: inputs.release_kind == 'v2'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+
+      - name: Require successful CI evidence for exact release SHA
+        if: inputs.release_kind == 'v2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ steps.release.outputs.target }}
+        run: node scripts/ci-release-evidence.mjs
 
       - name: Refuse an already-published release
         env:
@@ -116,7 +136,13 @@ jobs:
             notes="$(cat "$notes_file")"
           fi
 
-          gh release create "$TAG" \
+          assets=()
+          if [[ "${{ inputs.release_kind }}" == "v2" ]]; then
+            test -s reports/release/ci-evidence.json
+            assets+=(reports/release/ci-evidence.json)
+          fi
+
+          gh release create "$TAG" "${assets[@]}" \
             --target "$TARGET" \
             --title "$TITLE" \
             --notes "$notes"

@@ -167,6 +167,17 @@ jobs:
             --test-reporter-destination=reports/sonar/simp-trade-relations.lcov \
             scripts/simp-trade-relations.test.mjs
           cat reports/sonar/simp-trade-relations.lcov >> reports/sonar/tools.lcov
+      - name: Test release evidence gate and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/ci-release-evidence.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/ci-release-evidence.lcov \
+            scripts/ci-release-evidence.test.mjs
+          cat reports/sonar/ci-release-evidence.lcov >> reports/sonar/tools.lcov
       - name: Test Compose policy and measure Python coverage
         shell: bash
         run: |
