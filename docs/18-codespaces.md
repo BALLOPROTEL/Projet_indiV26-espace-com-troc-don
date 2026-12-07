@@ -1,7 +1,7 @@
 # Développement cloud avec GitHub Codespaces
 
 Depuis M6, **Docker Compose est le runtime de référence dans Codespaces**. Le Web, le Gateway,
-l'API legacy de fallback, Catalog, Marketplace et Notification tournent chacun dans leur propre
+Catalog, Marketplace, Notification et Commerce tournent chacun dans leur propre
 conteneur, avec PostgreSQL, RabbitMQ, Keycloak et MinIO.
 
 ## Démarrage
@@ -23,9 +23,9 @@ Cette commande :
 2. adapte une copie locale du realm Keycloak ;
 3. build les images applicatives M6 ;
 4. démarre PostgreSQL, RabbitMQ, Keycloak et MinIO ;
-5. exécute les migrations `public`, `catalog` et `marketplace` dans des jobs dédiés ;
+5. exécute les migrations `catalog`, `marketplace`, `notification` et `commerce` dans des jobs dédiés ;
 6. initialise le bucket MinIO ;
-7. démarre Legacy API, Catalog, Marketplace, Notification, Gateway et Web ;
+7. démarre Catalog, Marketplace, Notification, Commerce, Gateway et Web ;
 8. vérifie les health/readiness et le DNS Docker inter-services.
 
 Le démarrage est donc reproductible à partir d'un checkout propre : il n'est plus nécessaire de
@@ -40,20 +40,20 @@ pnpm codespaces:check
 La certification vérifie notamment :
 
 - Keycloak et MinIO ;
-- PostgreSQL et les trois ownerships `public`, `catalog`, `marketplace` ;
+- PostgreSQL et les quatre schémas propriétaires `catalog`, `marketplace`, `notification`, `commerce` ;
 - RabbitMQ ;
-- Legacy API `:3099` ;
 - Catalog `:3101` ;
 - Marketplace `:3102` ;
 - Notification `:3103` ;
+- Commerce `:3104` ;
 - Gateway `:3000` ;
 - Web `:3001` ;
 - les jobs de migration/bootstrap avec code de sortie `0` ;
-- Gateway → Legacy/Catalog/Marketplace par DNS Docker ;
-- Marketplace → Catalog par DNS Docker ;
+- Gateway → Catalog/Marketplace/Notification/Commerce par DNS Docker ;
+- Marketplace et Commerce → Catalog par DNS Docker ;
 - Web → Gateway via le rewrite Next.js compilé dans l'image ;
 - le contrat public `/api/listings` via Gateway ;
-- l'acceptation du redirect URI OIDC Web et un JWT Keycloak réel jusqu'au Marketplace Service dans le smoke CI.
+- les parcours OIDC/JWT réels sont vérifiés séparément dans les smokes CI.
 
 ## Logs
 
@@ -61,7 +61,7 @@ La certification vérifie notamment :
 pnpm codespaces:dev
 ```
 
-Cette commande suit les logs des six conteneurs applicatifs. `Ctrl+C` arrête uniquement
+Cette commande suit les logs Gateway, Catalog, Marketplace, Notification et Web ; pour Commerce, utiliser les logs Compose avec la configuration Codespaces adaptée. `Ctrl+C` arrête uniquement
 l'affichage des logs ; les conteneurs continuent de tourner.
 
 ## Ports exposés dans Codespaces
@@ -72,7 +72,7 @@ l'affichage des logs ; les conteneurs continuent de tourner.
 - RabbitMQ Management : 15672
 - MinIO Console : 9001
 
-Les services Legacy/Catalog/Marketplace/Notification ont aussi des ports locaux pour diagnostic,
+Les services Catalog/Marketplace/Notification/Commerce ont aussi des ports locaux pour diagnostic,
 mais ils ne constituent pas l'entrée publique de l'application.
 
 Le navigateur utilise l'URL publique Codespaces de Keycloak. Les backends valident les mêmes JWT
@@ -96,7 +96,7 @@ Le Web est alors disponible sur `http://localhost:3001` et le Gateway sur
 ## Kubernetes / Minikube
 
 Les binaires restent disponibles mais le cluster n'est jamais démarré automatiquement.
-M7 adaptera Kubernetes à cette architecture multi-services.
+Le laboratoire Kubernetes M7 est disponible ; consulter [le guide de démarrage actuel](04-local-environment.md). Ne pas lancer un nettoyage ou un redémarrage destructif sur un cluster existant.
 
 ## Fin de session
 
@@ -108,4 +108,4 @@ pnpm codespaces:down
 
 Avant de supprimer le Codespace, poussez évidemment vos changements Git. Les volumes du Codespace
 restent des données de développement jetables ; GitHub reste la source de vérité pour le code et
-les migrations.
+les migrations. Les données persistantes doivent être sauvegardées séparément avant suppression d'un Codespace. Le Legacy a été retiré via #238 ; aucune migration historique ne doit être rejouée sur une installation existante.

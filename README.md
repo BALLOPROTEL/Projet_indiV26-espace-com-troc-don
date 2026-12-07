@@ -4,7 +4,7 @@ Projet individuel CESI — bloc **« Superviser et assurer le développement des
 
 La V2 fait évoluer le POC DON/TROC initial vers une plateforme **Boutique + Communauté** en architecture microservices, avec identité Keycloak, stockage MinIO, événements RabbitMQ, commerce réel et paiement Stripe Checkout en mode test.
 
-> **État au 2 décembre 2026 :** V2 intégrée à `main` ([PR #166](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/166)), version `v2.0.0` publiée. Les parcours DON/TROC et Commerce sont implémentés. Stripe reste en mode test, hors recette finale. Le projet est un laboratoire CESI, non déclaré prêt pour la production.
+> **État au 7 décembre 2026 :** V2 intégrée à `main` ([PR #166](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/166)), version `v2.0.0` publiée. Les parcours DON/TROC et Commerce sont implémentés. Stripe reste en mode test, hors recette finale. Le projet est un laboratoire CESI, non déclaré prêt pour la production.
 
 > **Retrait du monolithe historique (SIMP-03) :** les services actifs et leurs migrations sont les seules cibles de build et de déploiement. Les anciens guides LOT 1–6 documentent le POC et ne sont plus des procédures de démarrage actuelles. Leur version exécutable reste dans [l'historique Git](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/tree/8521767042f46b29dabc4917919d4dfe0a282c5a). Les migrations historiques sont archivées sous `docs/archive/legacy-prisma/` ; ne jamais les rejouer sur une installation existante. Les images et releases historiques ne sont pas supprimées du registre.
 
@@ -125,7 +125,7 @@ Dans Codespaces, **ne pas utiliser `docker compose up` directement** : le Compos
 git status --short
 df -h .
 
-pnpm install
+pnpm install --frozen-lockfile
 pnpm codespaces:up
 pnpm codespaces:check
 ```
@@ -169,30 +169,24 @@ Le retour navigateur Stripe n’est **jamais** utilisé comme preuve de paiement
 
 ## CI / certification
 
-Workflows principaux :
+Huit workflows versionnés, dont cinq sur push main, deux sur PR ciblées ou déclenchement manuel, un de livraison manuelle :
 
-- Build & Test — compilation, tests et contrôles Web/SEO ;
-- Integration & E2E — deux jobs indépendants : intégration microservices et recette navigateur ;
-- Code Quality & Security ; Secret Scanning ; Dependency Security ; Infrastructure Security ; Dynamic Security ;
-- Release (manuel).
+| Workflow | Garanties principales |
+| --- | --- |
+| Build, Tests & Runtime Validation | Lint, typage, tests, M1, migrations, stockage, contrats, Web/SEO, Compose/Kind, audit prod, images |
+| Code Quality & SAST | Couverture des services et outils, SonarQube, CodeQL |
+| Dependency Security & SBOM | Audit prod/dev, Trivy lockfile et CycloneDX |
+| Secrets & Git History | Gitleaks snapshot et historique |
+| Infrastructure Security (IaC) | 10 Dockerfiles actifs, tous les fichiers supplémentaires, Kubernetes et trois variantes Compose |
+| Microservice Integration & Browser E2E | Intégration/résilience et recette Chrome sur stacks distinctes |
+| Dynamic Application Security (DAST) | ZAP isolé et politique de rapport |
+| Delivery - Controlled GitHub Release | Preuve des sept CI sur SHA exact avant nouvelle release V2 |
 
-Build & Test couvre également les contrats microservices, les tests Marketplace/Notification et la validation hors ligne du kit jury. Les scripts de récupération contrôlée des médias restent disponibles localement ; le workflow ponctuel est retiré.
+Trivy impose HIGH/CRITICAL sur les 10 images applicatives/migrations Kind et les 10 variantes Compose ; publication et vérification de 10 manifestes Kind sur main uniquement. L'infrastructure résiduelle SEC-03 (#181/#182) reste suivie ; ce contrôle n'est pas une certification de toutes les images tierces. Le workflow Release ne déploie pas en production.
 
-Le scan exhaustif Container Security (21 images, SEC-03) reste sur la PR #182 en suivi des risques résiduels. Le gate Trivy API reste actif dans Build & Test. Les noms des six checks obligatoires sont conservés.
+Baseline certifiée : [main 0c8ab2d](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/commit/0c8ab2da799b1e6802cfe0bc4b0563b2ce5376f8), [Build](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47836599417), 5/5 CI push, 65 étapes, 20 scans et 10 manifestes vérifiés ; [PR #238](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/238) certifie également les parcours E2E/DAST sur son merge-test exact. Pour une nouvelle release V2, E2E/DAST doivent être rejoués manuellement sur le SHA main livré. La recette exhaustive J00 reste à réaliser.
 
-Les gates couvrent notamment :
-
-- lint / typecheck / tests unitaires ;
-- Prisma migrations ;
-- intégration PostgreSQL ;
-- Gateway / Catalog / Marketplace / Notification / Commerce ;
-- RabbitMQ ;
-- Docker Compose ;
-- Kubernetes kind/Minikube de laboratoire ;
-- navigateur Chrome réel ;
-- audit de dépendances ;
-- Trivy HIGH/CRITICAL ;
-- tests DON/TROC, RBAC et conversations privées.
+Voir [Quality Gates](docs/02-quality-gates.md) et [bilan CI/CD](docs/44-ci-cd-optimization.md).
 
 ## Suivi du projet
 
@@ -210,7 +204,7 @@ Le projet est démontrable mais n’est pas une cible production complète.
 Restent notamment :
 
 - PostgreSQL partagé et principaux SQL insuffisamment isolés ;
-- Legacy retiré des nouvelles installations Compose/Kind/Minikube ; le code, les migrations et les contrôles historiques restent temporairement présents jusqu'à SIMP-03. Les anciennes installations nécessitent un contrôle des données avant retrait des ressources existantes ;
+- Legacy retiré du runtime et du code (#238) ; les migrations et preuves historiques sont archivées. Toute installation persistante existante nécessite un audit et une validation sur copie jetable avant retrait de ressources ; aucune suppression de données n'a été effectuée ;
 - outbox non généralisée à tous les événements ;
 - absence de NetworkPolicy et mTLS ;
 - rate limiting distribué incomplet ;
@@ -222,8 +216,10 @@ Restent notamment :
 
 ## Documentation de référence
 
-- [Architecture finale M10](docs/24-m10-architecture-finale.md)
-- [Runbook et limites](docs/25-m10-operations-limits.md)
+- [Architecture actuelle](docs/01-architecture.md)
+- [Démarrage et exploitation actuels](docs/04-local-environment.md)
+- [Architecture M10 — preuve historique](docs/24-m10-architecture-finale.md)
+- [Runbook M10 — contexte historique](docs/25-m10-operations-limits.md)
 - [Codespaces](docs/18-codespaces.md)
 - [Contrôles de dépendances et SBOM](docs/41-devsecops-sca-sbom.md)
 - [Sécurité de l’infrastructure](docs/42-devsecops-iac-security.md)

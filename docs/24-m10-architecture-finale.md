@@ -1,5 +1,7 @@
 # M10 — Architecture microservices finale (état réel, octobre 2026)
 
+> **Archive — octobre 2026.** Ce document conserve la preuve M10 du Strangler avant la V2 et le retrait du Legacy. Il ne décrit pas l'état actuel ni les commandes de démarrage à appliquer. Consulter [l'architecture actuelle](01-architecture.md), [le démarrage actuel](04-local-environment.md) et [les Quality Gates](02-quality-gates.md). Ne pas recréer les ressources Legacy ni rejouer les migrations archivées.
+
 > **Référence de soutenance technique — issue [#57](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/57), epic [#44](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/44).** Diagrammes **Mermaid éditables et affichés par GitHub** ; décrivent le code de `main` après fusion de [#60](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/60) et [#61](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/61), et non une architecture cible imaginaire. Les limites sont volontaires et documentées.
 
 **Périmètre :** application Next.js, API Gateway NestJS, Catalog Service, Marketplace Service, Notification Service, Keycloak, RabbitMQ, PostgreSQL, MinIO, Legacy API du modèle Strangler, Docker Compose, Minikube/kind, Prometheus/Grafana. Les figures ci-dessous représentent des **flux logiques** ; elles ne prétendent pas à un réseau sécurisé par NetworkPolicies ou à une HA de production.
