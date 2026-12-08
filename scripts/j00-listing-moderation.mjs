@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { accountMenuReady } from './m9-session-state.mjs';
 
 // Dependencies are explicit so the same orchestration and persistence
 // assertions are exercised in unit tests and the real Chrome CI journey.
@@ -99,6 +100,8 @@ export function createJ00ModerationJourneys({
     assert.equal(projectName, 'projet-indiv26-m6-ci');
     const details = 'Signalement synthétique J00 '+randomUUID();
     await journeyOpen('/annonces/'+encodeURIComponent(listing.id), '.listing-detail__report', 'J00.3 report listing', listing.title);
+    // Public detail can be server-rendered before Keycloak hydration.
+    await waitUntil('J00.3 authenticated report page', accountMenuReady(new URL(base).origin), 120);
     const reportPath = '/api/listings/'+listing.id+'/reports';
     const start = apiResponses.length;
     await j00ClickButton('.listing-detail__report button', 'Signaler cette annonce');
@@ -142,7 +145,43 @@ export function createJ00ModerationJourneys({
     await journeySwitchUser('demo-user');
     console.log('[J00.3 Chrome] Report submitted, duplicate rejected, disposition '+disposition+' persisted: PASS');
   }
-  return { runJ00ListingCorrection, runJ00ReportReview };
+  // Reuse the already persisted report; its disposition must remain unchanged.
+  async function runJ00ProtectedWithdrawal(listing, reporter, availability, priorDisposition) {
+    const expectedTransaction = { RESERVED: 'IN_PROGRESS', COMPLETED: 'COMPLETED' }[availability];
+    assert.ok(expectedTransaction, 'Unsupported protected availability');
+    const before = await j00ListingRecord(listing);
+    assert.equal(before.status, 'APPROVED');
+    assert.equal(before.availabilityStatus, availability);
+    const readTransaction = async () => {
+      const transactions = await browserApi(reporter, '/api/transactions/me');
+      const transaction = transactions.find(item => item.targetListingId === listing.id);
+      assert.ok(transaction, 'Protected transaction must exist');
+      assert.equal(transaction.status, expectedTransaction);
+      return transaction;
+    };
+    const transaction = await readTransaction();
+    await journeySwitchUser('demo-admin');
+    const admin = await browserToken('demo-admin');
+    const report = (await browserApi(admin, '/api/moderation/reports?status='+priorDisposition))
+      .find(item => item.listingId === listing.id && item.reporterId === reporter.sub);
+    assert.ok(report, 'Protected listing report must exist');
+    // Reviewed reports are not exposed in the open-only UI. Use the same
+    // authenticated PATCH contract directly, exclusively in isolated CI.
+    const response = await fetchImpl(browserGateway+'/api/moderation/reports/'+encodeURIComponent(report.id), {
+      method: 'PATCH', redirect: 'manual', signal: AbortSignal.timeout(12000),
+      headers: { authorization: 'Bearer '+admin.value, 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'ACTIONED' }),
+    });
+    assert.equal(response.status, 409, 'Protected withdrawal must receive HTTP 409');
+    const persisted = (await browserApi(admin, '/api/moderation/reports?status='+priorDisposition))
+      .find(item => item.id === report.id);
+    assert.deepEqual(persisted, report, 'Rejected withdrawal must not mutate report');
+    assert.deepEqual(await j00ListingRecord(listing), before, 'Rejected withdrawal must not mutate listing');
+    assert.deepEqual(await readTransaction(), transaction, 'Rejected withdrawal must not mutate transaction');
+    await journeySwitchUser('demo-user');
+    console.log('[J00.3 API] Protected withdrawal '+availability+' HTTP 409, report/listing/transaction unchanged: PASS');
+  }
+  return { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal };
 }
 
 // Dedicated disposable listing: never withdraw a fixture used by DON/TROC.

@@ -1263,7 +1263,7 @@ async function runEnrichedBrowserJourneys() {
   const traded = await enrichedCreateListing('demo-moderator', 'TRADE', 'traded');
 
   // The two accounts' PENDING listings must appear in the moderator inbox.
-  const { runJ00ListingCorrection, runJ00ReportReview } = createJ00ModerationJourneys({
+  const { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal } = createJ00ModerationJourneys({
     projectName: process.env.COMPOSE_PROJECT_NAME, base, browserGateway,
     browserApi, evaluate, waitUntil, journeyOpen, journeyScreenshot,
     journeySwitchUser, enrichedModerate, browserToken, apiResponses,
@@ -1300,6 +1300,9 @@ async function runEnrichedBrowserJourneys() {
       listing.id, 'IN_PROGRESS');
   }
   await journeyScreenshot('9bf-owner-accepted-don-troc');
+  await runJ00ProtectedWithdrawal(donated, requesterToken, 'RESERVED', 'REVIEWED');
+  await journeySwitchUser('demo-moderator');
+  await journeyOpen('/espace', '.marketplace-dashboard', '9BF resume accepted transactions');
   for (const listing of [donated, traded]) {
     await journeyWaitAction(listing.id, 'Confirmer la remise');
     await journeyClick('Confirmer la remise', listing.id);
@@ -1317,6 +1320,7 @@ async function runEnrichedBrowserJourneys() {
       JSON.stringify('/annonces/' + listing.id) + ')&&c.innerText.includes("Terminé")))()', 120);
   }
   await journeyScreenshot('9bf-full-enriched-don-troc-completed');
+  await runJ00ProtectedWithdrawal(traded, requesterToken, 'COMPLETED', 'DISMISSED');
 
   const finalTransactions = await browserApi(requesterToken, '/api/transactions/me');
   for (const listing of [donated, traded]) {
