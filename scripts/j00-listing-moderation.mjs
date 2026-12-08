@@ -16,8 +16,8 @@ export function createJ00ModerationJourneys({
       !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash,
       'Moderation requires local origins');
   }
-  // J00.3 uses the same enriched fixtures and Chrome actions as the existing
-  // journey. No direct mutation through API, and no new publication fixtures.
+  // J00.3 reuses synthetic enriched fixtures and real Chrome actions.
+  // Direct API requests are restricted to isolated negative contract checks.
   async function j00ListingRecord(listing) {
     const records = await browserApi(listing.token, '/api/listings/me');
     const record = records.find(item => item.id === listing.id);
@@ -30,6 +30,42 @@ export function createJ00ModerationJourneys({
       redirect: 'manual', signal: AbortSignal.timeout(12000),
     });
     assert.equal(response.status, 404, 'Unapproved listing must be absent from public detail');
+  }
+
+  async function j00AssertPublic(listing) {
+    const response = await fetchImpl(browserGateway + '/api/listings/' + encodeURIComponent(listing.id), {
+      redirect: 'manual', signal: AbortSignal.timeout(12000),
+    });
+    assert.equal(response.status, 200, 'Reviewed or dismissed listing must remain publicly accessible');
+    const published = await response.json();
+    assert.equal(published.id, listing.id);
+    assert.equal(published.status, 'APPROVED');
+  }
+
+  async function runJ00SelfReportBlock(listing) {
+    const before = await j00ListingRecord(listing);
+    assert.equal(before.ownerId, listing.token.sub);
+    assert.equal(before.status, 'APPROVED');
+    assert.equal(before.availabilityStatus, 'AVAILABLE');
+    await journeyOpen('/annonces/'+encodeURIComponent(listing.id), '.listing-detail__proposal-target', 'J00.3 owner public detail', listing.title);
+    await waitUntil('J00.3 owner identity confirmed', accountMenuReady(new URL(base).origin)+'&&document.querySelector(".listing-detail__proposal-target")?.textContent.includes("C’est votre annonce.")', 120);
+    assert.equal(await evaluate('!document.querySelector(".listing-detail__report")'), true, 'Owner must not see the report section');
+    const response = await fetchImpl(browserGateway+'/api/listings/'+encodeURIComponent(listing.id)+'/reports', {
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(12000),
+      headers: { authorization: 'Bearer '+listing.token.value, 'content-type': 'application/json' },
+      body: JSON.stringify({ reason: 'OTHER', details: 'Synthetic self-report must be refused' }),
+    });
+    assert.equal(response.status, 403, 'Self-report must receive HTTP 403');
+    const error = await response.json();
+    assert.equal(error.message, 'You cannot report your own listing');
+    assert.deepEqual(await j00ListingRecord(listing), before, 'Self-report must not mutate listing');
+    await journeyScreenshot('j00-self-report-blocked');
+    await journeySwitchUser('demo-admin');
+    const admin = await browserToken('demo-admin');
+    const reports = await browserApi(admin, '/api/moderation/reports?status=OPEN');
+    assert.ok(!reports.some(r=>r.listingId===listing.id&&r.reporterId===listing.token.sub), 'No self-report may persist in open queue');
+    await journeySwitchUser('demo-user');
+    console.log('[J00.3 Chrome/API] Owner report control absent, self-report HTTP 403, no persisted open report: PASS');
   }
 
   async function j00SetField(selector, value) {
@@ -145,6 +181,8 @@ export function createJ00ModerationJourneys({
       assert.equal(removed.status, 'REJECTED');
       assert.equal(removed.moderationReason, 'Retirée après signalement: OTHER');
       await j00AssertPrivate(listing);
+    } else {
+      await j00AssertPublic(listing);
     }
     await journeyScreenshot('j00-report-'+disposition.toLowerCase());
     await journeySwitchUser('demo-user');
@@ -201,7 +239,7 @@ export function createJ00ModerationJourneys({
     await journeySwitchUser('demo-user');
     console.log('[J00.3 '+(openReport?'Chrome':'API')+'] Protected withdrawal '+availability+' HTTP 409, report/listing/transaction unchanged: PASS');
   }
-  return { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal, submitJ00Report };
+  return { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal, submitJ00Report, runJ00SelfReportBlock };
 }
 
 // Dedicated disposable listing: never withdraw a fixture used by DON/TROC.
