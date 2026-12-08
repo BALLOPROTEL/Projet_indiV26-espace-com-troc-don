@@ -1263,7 +1263,7 @@ async function runEnrichedBrowserJourneys() {
   const traded = await enrichedCreateListing('demo-moderator', 'TRADE', 'traded');
 
   // The two accounts' PENDING listings must appear in the moderator inbox.
-  const { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal } = createJ00ModerationJourneys({
+  const { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal, submitJ00Report } = createJ00ModerationJourneys({
     projectName: process.env.COMPOSE_PROJECT_NAME, base, browserGateway,
     browserApi, evaluate, waitUntil, journeyOpen, journeyScreenshot,
     journeySwitchUser, enrichedModerate, browserToken, apiResponses,
@@ -1280,6 +1280,11 @@ async function runEnrichedBrowserJourneys() {
   await runJ00ReportReview(donated, requesterToken);
   await runJ00ReportReview(traded, requesterToken, 'DISMISSED');
   await runJ00ReportReview(await prepareJ00WithdrawalFixture({ journeySwitchUser, enrichedCreateListing, enrichedModerate, ownerToken }), requesterToken, 'ACTIONED');
+  await journeySwitchUser('demo-requester');
+  const reportAuthor = await browserToken('demo-requester');
+  const reservedReport = { author: reportAuthor, details: await submitJ00Report(donated) };
+  const completedReport = { author: reportAuthor, details: await submitJ00Report(traded) };
+  await journeySwitchUser('demo-user');
   await journeyOffer(donated.id, null, '9bf-don',
     undefined, undefined, donated.title);
   await journeyOffer(traded.id, offered.id, '9bf-troc', offered.title,
@@ -1301,6 +1306,7 @@ async function runEnrichedBrowserJourneys() {
   }
   await journeyScreenshot('9bf-owner-accepted-don-troc');
   await runJ00ProtectedWithdrawal(donated, requesterToken, 'RESERVED', 'REVIEWED');
+  await runJ00ProtectedWithdrawal(donated, requesterToken, 'RESERVED', 'OPEN', reservedReport);
   await journeySwitchUser('demo-moderator');
   await journeyOpen('/espace', '.marketplace-dashboard', '9BF resume accepted transactions');
   for (const listing of [donated, traded]) {
@@ -1321,6 +1327,7 @@ async function runEnrichedBrowserJourneys() {
   }
   await journeyScreenshot('9bf-full-enriched-don-troc-completed');
   await runJ00ProtectedWithdrawal(traded, requesterToken, 'COMPLETED', 'DISMISSED');
+  await runJ00ProtectedWithdrawal(traded, requesterToken, 'COMPLETED', 'OPEN', completedReport);
 
   const finalTransactions = await browserApi(requesterToken, '/api/transactions/me');
   for (const listing of [donated, traded]) {

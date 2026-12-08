@@ -94,9 +94,7 @@ export function createJ00ModerationJourneys({
     console.log('[J00.3 Chrome] Empty reason rejected, listing refused, owner corrected, same images, private until approved: PASS');
   }
 
-  async function runJ00ReportReview(listing, reporter, disposition = 'REVIEWED') {
-    const action = { REVIEWED: 'Marquer examiné', DISMISSED: 'Classer sans suite', ACTIONED: 'Retirer l’annonce' }[disposition];
-    assert.ok(action, 'Unsupported report disposition');
+  async function submitJ00Report(listing) {
     assert.equal(projectName, 'projet-indiv26-m6-ci');
     const details = 'Signalement synthétique J00 '+randomUUID();
     await journeyOpen('/annonces/'+encodeURIComponent(listing.id), '.listing-detail__report', 'J00.3 report listing', listing.title);
@@ -117,6 +115,13 @@ export function createJ00ModerationJourneys({
     await j00ClickButton('.listing-detail__report-form button', 'Envoyer le signalement');
     await waitUntil('J00.3 duplicate report blocked', '!!document.querySelector(".listing-detail__report .notice--error")', 120);
     assert.ok(apiResponses.slice(duplicateStart).some(r=>r.path===reportPath&&r.status===409), 'Duplicate report must receive HTTP 409');
+    return details;
+  }
+
+  async function runJ00ReportReview(listing, reporter, disposition = 'REVIEWED') {
+    const action = { REVIEWED: 'Marquer examiné', DISMISSED: 'Classer sans suite', ACTIONED: 'Retirer l’annonce' }[disposition];
+    assert.ok(action, 'Unsupported report disposition');
+    const details = await submitJ00Report(listing);
     await journeySwitchUser('demo-admin');
     const admin = await browserToken('demo-admin');
     const records = await browserApi(admin, '/api/moderation/reports?status=OPEN');
@@ -146,7 +151,7 @@ export function createJ00ModerationJourneys({
     console.log('[J00.3 Chrome] Report submitted, duplicate rejected, disposition '+disposition+' persisted: PASS');
   }
   // Reuse the already persisted report; its disposition must remain unchanged.
-  async function runJ00ProtectedWithdrawal(listing, reporter, availability, priorDisposition) {
+  async function runJ00ProtectedWithdrawal(listing, reporter, availability, priorDisposition, openReport = null) {
     const expectedTransaction = { RESERVED: 'IN_PROGRESS', COMPLETED: 'COMPLETED' }[availability];
     assert.ok(expectedTransaction, 'Unsupported protected availability');
     const before = await j00ListingRecord(listing);
@@ -162,26 +167,41 @@ export function createJ00ModerationJourneys({
     const transaction = await readTransaction();
     await journeySwitchUser('demo-admin');
     const admin = await browserToken('demo-admin');
+    const reportAuthor = openReport?.author ?? reporter;
     const report = (await browserApi(admin, '/api/moderation/reports?status='+priorDisposition))
-      .find(item => item.listingId === listing.id && item.reporterId === reporter.sub);
+      .find(item => item.listingId === listing.id && item.reporterId === reportAuthor.sub);
     assert.ok(report, 'Protected listing report must exist');
-    // Reviewed reports are not exposed in the open-only UI. Use the same
-    // authenticated PATCH contract directly, exclusively in isolated CI.
-    const response = await fetchImpl(browserGateway+'/api/moderation/reports/'+encodeURIComponent(report.id), {
-      method: 'PATCH', redirect: 'manual', signal: AbortSignal.timeout(12000),
-      headers: { authorization: 'Bearer '+admin.value, 'content-type': 'application/json' },
-      body: JSON.stringify({ status: 'ACTIONED' }),
-    });
-    assert.equal(response.status, 409, 'Protected withdrawal must receive HTTP 409');
+    const path = '/api/moderation/reports/'+encodeURIComponent(report.id);
+    if (openReport) {
+      assert.equal(priorDisposition, 'OPEN');
+      assert.equal(report.status, 'OPEN');
+      assert.equal(report.details, openReport.details);
+      await journeyOpen('/moderation', '.management-v2__reports', 'J00.3 protected open report');
+      const card = '[...document.querySelectorAll(".management-v2__report-card")].find(c=>c.querySelector("p")?.textContent==='+JSON.stringify(openReport.details)+'&&c.querySelector("h3")?.textContent==='+JSON.stringify(listing.title)+')';
+      await waitUntil('J00.3 protected exact report displayed', '!!('+card+')', 120);
+      const start = apiResponses.length;
+      assert.equal(await evaluate('(() => {const r='+card+';const b=[...r.querySelectorAll("button")].find(x=>x.textContent.trim()==="Retirer l’annonce");if(!b||b.disabled)return false;b.click();return true;})()'), true, 'Missing protected withdrawal button');
+      await waitUntil('J00.3 protected withdrawal visible error', '[...document.querySelectorAll(".notice--error[role=alert]")].some(e=>e.textContent.includes("A reserved or completed listing cannot be removed through report moderation"))&&!!('+card+')', 120);
+      assert.ok(apiResponses.slice(start).some(r=>r.path===path&&r.status===409), 'Protected UI withdrawal must receive HTTP 409');
+    } else {
+      // Reviewed reports are not exposed in the open-only UI.
+      const response = await fetchImpl(browserGateway+path, {
+        method: 'PATCH', redirect: 'manual', signal: AbortSignal.timeout(12000),
+        headers: { authorization: 'Bearer '+admin.value, 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'ACTIONED' }),
+      });
+      assert.equal(response.status, 409, 'Protected withdrawal must receive HTTP 409');
+    }
     const persisted = (await browserApi(admin, '/api/moderation/reports?status='+priorDisposition))
       .find(item => item.id === report.id);
     assert.deepEqual(persisted, report, 'Rejected withdrawal must not mutate report');
     assert.deepEqual(await j00ListingRecord(listing), before, 'Rejected withdrawal must not mutate listing');
     assert.deepEqual(await readTransaction(), transaction, 'Rejected withdrawal must not mutate transaction');
+    if (openReport) await journeyScreenshot('j00-protected-'+availability.toLowerCase());
     await journeySwitchUser('demo-user');
-    console.log('[J00.3 API] Protected withdrawal '+availability+' HTTP 409, report/listing/transaction unchanged: PASS');
+    console.log('[J00.3 '+(openReport?'Chrome':'API')+'] Protected withdrawal '+availability+' HTTP 409, report/listing/transaction unchanged: PASS');
   }
-  return { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal };
+  return { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal, submitJ00Report };
 }
 
 // Dedicated disposable listing: never withdraw a fixture used by DON/TROC.

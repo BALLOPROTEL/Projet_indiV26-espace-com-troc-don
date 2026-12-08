@@ -238,3 +238,50 @@ test('report click waits for authenticated header on the new detail page',async(
   assert.ok(calls[ready][2].includes('data-account-action=logout'));
   assert.ok(calls[ready][2].includes('http://localhost:13001'));
 });
+
+function openProtectedHarness(availability,options={}){
+  const {deps,calls}=protectedHarness(availability,options);
+  const author={sub:'independent-reporter'};
+  const openReport={author,details:'Independent report'};
+  const report={id:'open-report',listingId:listing.id,reporterId:author.sub,status:'OPEN',details:openReport.details};
+  let attempted=false;
+  const read=deps.browserApi;
+  deps.browserApi=async(token,path)=>{
+    if(path==='/api/moderation/reports?status=OPEN'){
+      return [{...report,...(attempted&&options.changedOpenReport?{status:'ACTIONED'}:{})}];
+    }
+    return read(token,path);
+  };
+  deps.fetchImpl=async()=>{throw Error('Open report must be acted on through Chrome');};
+  deps.waitUntil=async(label,predicate)=>{
+    calls.push(['wait',label,predicate]);
+    if(label==='J00.3 protected withdrawal visible error'){
+      if(options.noVisibleError)throw Error('Missing visible error');
+      attempted=true;
+      deps.apiResponses.push({path:'/api/moderation/reports/open-report',status:options.httpStatus??409});
+    }
+  };
+  return {deps,calls,openReport};
+}
+
+test('open report withdrawal uses exact browser card and observes 409 in both protected states',async()=>{
+  for(const availability of ['RESERVED','COMPLETED']){
+    const {deps,calls,openReport}=openProtectedHarness(availability);
+    await createJ00ModerationJourneys(deps).runJ00ProtectedWithdrawal(listing,reporter,availability,'OPEN',openReport);
+    assert.ok(calls.some(c=>c[0]==='evaluate'&&c[1].includes('Independent report')&&c[1].includes('Synthetic listing')&&c[1].includes('Retirer l’annonce')));
+    assert.ok(calls.some(c=>c[0]==='wait'&&c[1]==='J00.3 protected withdrawal visible error'));
+    assert.ok(calls.some(c=>c[0]==='shot'&&c[1]==='j00-protected-'+availability.toLowerCase()));
+  }
+});
+
+test('open report conflict cannot pass without observed 409, visible error or unchanged report',async()=>{
+  for(const [options,pattern] of [
+    [{httpStatus:200},/UI withdrawal must receive HTTP 409/],
+    [{noVisibleError:true},/Missing visible error/],
+    [{changedOpenReport:true},/must not mutate report/],
+  ]){
+    const {deps,calls,openReport}=openProtectedHarness('RESERVED',options);
+    await assert.rejects(createJ00ModerationJourneys(deps).runJ00ProtectedWithdrawal(listing,reporter,'RESERVED','OPEN',openReport),pattern);
+    assert.equal(calls.some(c=>c[0]==='shot'),false);
+  }
+});
