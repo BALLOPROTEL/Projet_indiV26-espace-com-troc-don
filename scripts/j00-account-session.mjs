@@ -53,24 +53,33 @@ export async function runAccountSession({ journeyOpen, evaluate, waitUntil, jour
   await journeyOpen('/espace', '.marketplace-dashboard', 'J00.2 restore member dashboard');
 }
 
-export async function runProfileUpdate({
-  projectName, base, issuer, journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
-}) {
-  assert.equal(projectName, 'projet-indiv26-m6-ci', 'Profile update requires isolated CI');
-  for (const origin of [base, issuer]) {
+function isolatedAccountOrigins(projectName, base, issuer) {
+  assert.equal(projectName, 'projet-indiv26-m6-ci', 'Account update requires isolated CI');
+  const localOrigins = [base, issuer].map(origin => {
     const url = new URL(origin);
     assert.ok(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) &&
       !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash,
-    'Profile update requires local origins');
-  }
-  const keycloakOrigin = new URL(issuer).origin;
-  const appOrigin = new URL(base).origin;
+      'Account update requires local origins');
+    return url.origin;
+  });
+  return { appOrigin: localOrigins[0], keycloakOrigin: localOrigins[1] };
+}
+
+async function clickAccountAction(evaluate, label, failure) {
+  const expression = '(() => {const button=[...document.querySelectorAll(".pm-settings-actions button")].find(b=>b.textContent.trim()==='+
+    JSON.stringify(label)+');if(!button||button.disabled)return false;button.click();return true;})()';
+  assert.equal(await evaluate(expression), true, failure);
+}
+
+export async function runProfileUpdate({
+  projectName, base, issuer, journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
+}) {
+  const { keycloakOrigin, appOrigin } = isolatedAccountOrigins(projectName, base, issuer);
   await journeyOpen('/parametres', '.pm-settings-form', 'J00.2 profile before editing');
   verifyUserProfile(await evaluate(readProfile));
 
   async function updateFirstName(previous, next) {
-    assert.equal(await evaluate('(() => {const button=[...document.querySelectorAll(".pm-settings-actions button")].find(b=>b.textContent.trim()==="Modifier mon profil");if(!button||button.disabled)return false;button.click();return true;})()'), true,
-      'Missing profile update action');
+    await clickAccountAction(evaluate, 'Modifier mon profil', 'Missing profile update action');
     await waitUntil('J00.2 Keycloak update profile form',
       'location.origin===' + JSON.stringify(keycloakOrigin) +
       '&&location.pathname.startsWith("/realms/projet-indiv26/")' +
@@ -107,15 +116,7 @@ export async function runPasswordUpdate({
   projectName, base, issuer, journeyOpen, evaluate, waitUntil, journeyScreenshot,
   command, logoutAndRelogin, fetchImpl = fetch,
 }) {
-  assert.equal(projectName, 'projet-indiv26-m6-ci', 'Password update requires isolated CI');
-  for (const origin of [base, issuer]) {
-    const url = new URL(origin);
-    assert.ok(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) &&
-      !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash,
-    'Password update requires local origins');
-  }
-  const keycloakOrigin = new URL(issuer).origin;
-  const appOrigin = new URL(base).origin;
+  const { keycloakOrigin, appOrigin } = isolatedAccountOrigins(projectName, base, issuer);
   const original = 'demo-user-local';
   const temporary = 'J00a!'+randomUUID();
   const tokenUrl = new URL('/realms/projet-indiv26/protocol/openid-connect/token', issuer);
@@ -127,9 +128,12 @@ export async function runPasswordUpdate({
       body:new URLSearchParams({grant_type:'password',client_id:'cli',username:'demo-user',password}),
     });
     assert.equal(response.status, expectedStatus, 'Demo credential grant status mismatch');
-    if (expectedStatus === 401) {
+    if (expectedStatus === 400) {
+      // Keycloak's OAuth token endpoint rejects an invalid password with
+      // HTTP 400 invalid_grant, not a protected-resource HTTP 401.
       const error = await response.json();
-      assert.equal(error.error, 'invalid_grant', 'Expected rejection of obsolete demo password');
+      assert.ok(error.error === 'invalid_grant' && !error.access_token && !error.refresh_token,
+        'Expected invalid_grant without tokens for obsolete demo password');
       return;
     }
     const result = await response.json();
@@ -153,8 +157,7 @@ export async function runPasswordUpdate({
     '&&!!document.querySelector("form input[name=password]")';
 
   async function submitPassword(previous, next) {
-    assert.equal(await evaluate('(() => {const button=[...document.querySelectorAll(".pm-settings-actions button")].find(b=>b.textContent.trim()==="Changer mon mot de passe");if(!button||button.disabled)return false;button.click();return true;})()'),
-      true, 'Missing password update action');
+    await clickAccountAction(evaluate, 'Changer mon mot de passe', 'Missing password update action');
     await waitUntil('J00.2 local Keycloak password action', '('+passwordForm+')||('+loginForm+')', 120);
     if (await evaluate(loginForm)) {
       // Keycloak may require fresh authentication for this AIA.
@@ -180,10 +183,10 @@ export async function runPasswordUpdate({
 
   await submitPassword(original, temporary);
   await checkCredential(temporary, 200, subject);
-  await checkCredential(original, 401);
+  await checkCredential(original, 400);
   await submitPassword(temporary, original);
   await checkCredential(original, 200, subject);
-  await checkCredential(temporary, 401);
+  await checkCredential(temporary, 400);
   await reloadVerifiedProfile({ evaluate, command, waitUntil }, 'Demo User');
   await journeyScreenshot('j00-account-password-restored');
   // Existing real logout/login journey ensures the restored browser identity works.
