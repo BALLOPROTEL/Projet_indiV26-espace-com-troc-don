@@ -21,9 +21,9 @@ function harness(options={}) {
       if(path==='/api/listings/me')return options.missingListing?[]:[structuredClone(record)];
       const report={id:'report-1',listingId:listing.id,reporterId:reporter.sub,
         reason:'OTHER',details,reviewerId:'admin',status:reportStatus,
-        listing:{status:'APPROVED'}};
+        listing:{status:reportStatus==='ACTIONED'&&!options.notRemoved?'REJECTED':'APPROVED'}};
       if(path==='/api/moderation/reports?status=OPEN')return options.duplicateRecords?[report,report]:[report];
-      if(path==='/api/moderation/reports?status=REVIEWED')return options.missingReview?[]:[report];
+      if(path==='/api/moderation/reports?status='+reportStatus)return options.missingReview?[]:[report];
       throw Error('Unexpected API read');
     },
     fetchImpl:async(url,request)=>{
@@ -62,7 +62,13 @@ function harness(options={}) {
       }
       if(label==='J00.3 report receipt')apiResponses.push({path:'/api/listings/listing-1/reports',status:201});
       if(label==='J00.3 duplicate report blocked')apiResponses.push({path:'/api/listings/listing-1/reports',status:options.duplicateStatus??409});
-      if(label==='J00.3 reviewed report leaves open queue')reportStatus='REVIEWED';
+      if(label==='J00.3 reviewed report leaves open queue'){
+        reportStatus=options.disposition??'REVIEWED';
+        if(reportStatus==='ACTIONED'){
+          record.status='REJECTED';
+          record.moderationReason='Retirée après signalement: OTHER';
+        }
+      }
     },
   };
   return {deps,calls,record:()=>record};
@@ -121,4 +127,28 @@ test('report review cannot pass with missing click, incorrect conflict, duplicat
     await assert.rejects(createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter),pattern);
     assert.equal(calls.some(c=>c[0]==='shot'&&c[1]==='j00-report-reviewed'),false);
   }
+});
+
+test('dismissal preserves publication and actioned withdrawal verifies owner record and public privacy',async()=>{
+  for(const disposition of ['DISMISSED','ACTIONED']){
+    const {deps,calls}=harness({disposition});
+    await createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter,disposition);
+    assert.ok(calls.some(c=>c[0]==='api'&&c[2]==='/api/moderation/reports?status='+disposition));
+    assert.equal(calls.filter(c=>c[0]==='public').length,disposition==='ACTIONED'?1:0);
+    assert.ok(calls.some(c=>c[0]==='shot'&&c[1]==='j00-report-'+disposition.toLowerCase()));
+  }
+});
+
+test('withdrawal fails when listing remains approved or public',async()=>{
+  for(const [options,pattern] of [[{notRemoved:true},/REJECTED/],[{publicStatus:200},/absent from public detail/]]){
+    const {deps,calls}=harness({disposition:'ACTIONED',...options});
+    await assert.rejects(createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter,'ACTIONED'),pattern);
+    assert.equal(calls.some(c=>c[0]==='shot'&&c[1]==='j00-report-actioned'),false);
+  }
+});
+
+test('unknown report disposition fails before browser interaction',async()=>{
+  const {deps,calls}=harness();
+  await assert.rejects(createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter,'UNKNOWN'),/Unsupported report disposition/);
+  assert.equal(calls.length,0);
 });
