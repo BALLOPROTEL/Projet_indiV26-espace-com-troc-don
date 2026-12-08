@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createJ00ModerationJourneys } from './j00-listing-moderation.mjs';
+import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-listing-moderation.mjs';
 
 const listing = {id:'listing-1',title:'Synthetic listing',token:{sub:'owner'}};
 const moderator = {sub:'moderator'};
@@ -151,4 +151,24 @@ test('unknown report disposition fails before browser interaction',async()=>{
   const {deps,calls}=harness();
   await assert.rejects(createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter,'UNKNOWN'),/Unsupported report disposition/);
   assert.equal(calls.length,0);
+});
+
+test('withdrawal fixture is independently created and approved before switching to reporter',async()=>{
+  const calls=[], withdrawn={id:'dedicated-withdrawal'}, ownerToken={sub:'moderator'};
+  const actual=await prepareJ00WithdrawalFixture({ownerToken,
+    journeySwitchUser:async user=>calls.push(['switch',user]),
+    enrichedCreateListing:async (...args)=>{calls.push(['create',...args]);return withdrawn;},
+    enrichedModerate:async (...args)=>calls.push(['approve',...args]),
+  });
+  assert.equal(actual,withdrawn);
+  assert.deepEqual(calls,[['switch','demo-moderator'],['create','demo-moderator','DONATION','j00-withdrawn'],['approve',withdrawn,ownerToken],['switch','demo-user']]);
+});
+
+test('report form opening must complete before entry or duplicate submission',async()=>{
+  const {deps,calls}=harness();
+  await createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter);
+  const opens=calls.flatMap((c,i)=>c[0]==='wait'&&c[1]==='J00.3 report form opened'?[i]:[]);
+  assert.equal(opens.length,2);
+  assert.ok(calls[opens[0]+1][1].includes('Signalement synthétique J00 '));
+  assert.ok(calls[opens[1]+1][1].includes('Envoyer le signalement'));
 });
