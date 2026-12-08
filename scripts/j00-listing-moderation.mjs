@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { accountMenuReady } from './m9-session-state.mjs';
 
 // Dependencies are explicit so the same orchestration and persistence
 // assertions are exercised in unit tests and the real Chrome CI journey.
@@ -99,6 +100,8 @@ export function createJ00ModerationJourneys({
     assert.equal(projectName, 'projet-indiv26-m6-ci');
     const details = 'Signalement synthétique J00 '+randomUUID();
     await journeyOpen('/annonces/'+encodeURIComponent(listing.id), '.listing-detail__report', 'J00.3 report listing', listing.title);
+    // Public detail can be server-rendered before Keycloak hydration.
+    await waitUntil('J00.3 authenticated report page', accountMenuReady(new URL(base).origin), 120);
     const reportPath = '/api/listings/'+listing.id+'/reports';
     const start = apiResponses.length;
     await j00ClickButton('.listing-detail__report button', 'Signaler cette annonce');
