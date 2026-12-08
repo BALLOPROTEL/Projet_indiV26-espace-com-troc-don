@@ -1263,7 +1263,7 @@ async function runEnrichedBrowserJourneys() {
   const traded = await enrichedCreateListing('demo-moderator', 'TRADE', 'traded');
 
   // The two accounts' PENDING listings must appear in the moderator inbox.
-  const { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal, submitJ00Report } = createJ00ModerationJourneys({
+  const { runJ00ListingCorrection, runJ00ReportReview, runJ00ProtectedWithdrawal, submitJ00Report, runJ00SelfReportBlock } = createJ00ModerationJourneys({
     projectName: process.env.COMPOSE_PROJECT_NAME, base, browserGateway,
     browserApi, evaluate, waitUntil, journeyOpen, journeyScreenshot,
     journeySwitchUser, enrichedModerate, browserToken, apiResponses,
@@ -1277,6 +1277,7 @@ async function runEnrichedBrowserJourneys() {
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false });
 
   await journeySwitchUser('demo-user');
+  await runJ00SelfReportBlock(offered);
   await runJ00ReportReview(donated, requesterToken);
   await runJ00ReportReview(traded, requesterToken, 'DISMISSED');
   await runJ00ReportReview(await prepareJ00WithdrawalFixture({ journeySwitchUser, enrichedCreateListing, enrichedModerate, ownerToken }), requesterToken, 'ACTIONED');
