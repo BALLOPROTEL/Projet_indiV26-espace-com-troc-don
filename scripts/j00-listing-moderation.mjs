@@ -102,6 +102,7 @@ export function createJ00ModerationJourneys({
     const reportPath = '/api/listings/'+listing.id+'/reports';
     const start = apiResponses.length;
     await j00ClickButton('.listing-detail__report button', 'Signaler cette annonce');
+    await waitUntil('J00.3 report form opened', '!!document.querySelector(".listing-detail__report-form textarea")', 80);
     await j00SetField('.listing-detail__report-form textarea', details);
     await j00ClickButton('.listing-detail__report-form button', 'Envoyer le signalement');
     await waitUntil('J00.3 report receipt', 'document.querySelector(".listing-detail__report .notice--success")?.textContent.includes("Signalement enregistré")', 120);
@@ -109,6 +110,7 @@ export function createJ00ModerationJourneys({
     await journeyScreenshot('j00-report-receipt');
     const duplicateStart = apiResponses.length;
     await j00ClickButton('.listing-detail__report button', 'Signaler cette annonce');
+    await waitUntil('J00.3 report form opened', '!!document.querySelector(".listing-detail__report-form textarea")', 80);
     await j00ClickButton('.listing-detail__report-form button', 'Envoyer le signalement');
     await waitUntil('J00.3 duplicate report blocked', '!!document.querySelector(".listing-detail__report .notice--error")', 120);
     assert.ok(apiResponses.slice(duplicateStart).some(r=>r.path===reportPath&&r.status===409), 'Duplicate report must receive HTTP 409');
