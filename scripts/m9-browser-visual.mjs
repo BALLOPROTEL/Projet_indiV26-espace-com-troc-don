@@ -1274,6 +1274,7 @@ async function runEnrichedBrowserJourneys() {
 
   if (process.env.FRONT_V2_RUN_GALLERY === 'true')
     await runF2GalleryJourneys(traded);
+  await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false });
 
   await journeySwitchUser('demo-user');
   await runJ00ReportReview(donated, requesterToken);
