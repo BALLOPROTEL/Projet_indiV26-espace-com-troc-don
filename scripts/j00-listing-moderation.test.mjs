@@ -226,3 +226,15 @@ test('protected withdrawal rejects unsupported state before network interaction'
   await assert.rejects(createJ00ModerationJourneys(deps).runJ00ProtectedWithdrawal(listing,reporter,'AVAILABLE','REVIEWED'),/Unsupported protected availability/);
   assert.equal(calls.length,0);
 });
+
+test('report click waits for authenticated header on the new detail page',async()=>{
+  const {deps,calls}=harness();
+  await createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter);
+  const open=calls.findIndex(c=>c[0]==='open'&&c[1]==='/annonces/listing-1');
+  const ready=calls.findIndex(c=>c[0]==='wait'&&c[1]==='J00.3 authenticated report page');
+  const click=calls.findIndex(c=>c[0]==='evaluate'&&c[1].includes('Signaler cette annonce'));
+  assert.ok(open>=0&&ready>open&&click>ready);
+  assert.ok(calls[ready][2].includes('.pm-account-menu'));
+  assert.ok(calls[ready][2].includes('data-account-action=logout'));
+  assert.ok(calls[ready][2].includes('http://localhost:13001'));
+});
