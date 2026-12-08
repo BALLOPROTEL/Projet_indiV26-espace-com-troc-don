@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyCompletedTrade } from './simp-trade-relations.mjs';
+import { verifyCompletedTrade, verifyConcurrentAcceptance } from './simp-trade-relations.mjs';
 
 const owner = { sub: 'owner' };
 const requester = { sub: 'requester' };
@@ -56,4 +56,35 @@ test('requires distinct actors and listing identities', async () => {
   await assert.rejects(verifyCompletedTrade({ ...input, offeredId: targetId }), /Distinct trade listing/);
   await assert.rejects(verifyCompletedTrade({ ...input, requester: owner }), /Distinct actors/);
   assert.equal(calls.length, 0);
+});
+
+function acceptanceFixture(options={}) {
+  const pending={...proposal,status:'PENDING'};
+  const active={...transaction,status:'IN_PROGRESS',ownerConfirmedAt:null,requesterConfirmedAt:null,completedAt:null};
+  let calls=0, release;
+  const barrier=new Promise(resolve=>{release=resolve;});
+  const accept=async id=>{
+    assert.equal(id,pending.id);
+    const index=calls++;
+    if(calls===2)release();
+    await barrier;
+    return index===0?{status:201,body:active}:{status:options.secondStatus??409,body:{}};
+  };
+  const read=async(actor,path)=>{
+    if(path.startsWith('/api/proposals/'))return [{...proposal,status:options.proposalStatus??'ACCEPTED'}];
+    return options.duplicate?[active,active]:[{...active,...(options.wrongOwner?{ownerId:'other'}:{})}];
+  };
+  return {input:{accept,read,owner,requester,proposal:pending},active,calls:()=>calls};
+}
+
+test('overlapping acceptances must produce exactly one success and one conflict',async()=>{
+  const {input,active,calls}=acceptanceFixture();
+  assert.deepEqual(await verifyConcurrentAcceptance(input),active);
+  assert.equal(calls(),2);
+});
+
+test('rejects invalid concurrent outcomes and mismatched persisted state',async()=>{
+  for(const options of [{secondStatus:201},{secondStatus:500},{duplicate:true},{wrongOwner:true},{proposalStatus:'PENDING'}]){
+    await assert.rejects(verifyConcurrentAcceptance(acceptanceFixture(options).input));
+  }
 });
