@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
-import { runJ00PublicNavigation } from './j00-public-navigation.mjs';
+import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch } from './j00-public-navigation.mjs';
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
 import { verifyCompletedTrade } from './simp-trade-relations.mjs';
@@ -1787,6 +1787,8 @@ async function runFrontV2HomeJourney() {
   await waitUntil('Prototype 07 all listings restored',
     'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card").length===' + publicListings.length, 120);
 
+  await runJ00ExchangeSearch({ publicListings, evaluate, waitUntil, journeyScreenshot });
+
   // F7/#81: a real approved fixture without images must display the existing accessible placeholder.
   const noPhoto = publicListings.find(item =>
     item.status === 'APPROVED' && item.images.length === 0);
@@ -2235,7 +2237,19 @@ try {
   if (juryFinalRun) {
     await runJuryFinalBrowserJourneys();
   } else {
-    await runJ00PublicNavigation({ command, journeyOpen, evaluate, waitUntil, journeyScreenshot, apiResponses });
+    await runJ00PublicNavigation({
+      command, journeyOpen, evaluate, waitUntil, journeyScreenshot, apiResponses,
+      verifyContact: async (message, receipt) => {
+        const admin = await browserToken('demo-admin');
+        assert.ok(admin.roles.includes('ADMIN'));
+        verifyPersistedContact(await browserApi(admin, '/api/admin/contact'), message, receipt);
+        console.log('[J00.1] Contact receipt matches persisted ADMIN API record: PASS');
+      },
+      verifyHttpNotFound: async route => {
+        await verifyPublicHttpNotFound({ projectName: process.env.COMPOSE_PROJECT_NAME, base, route });
+        console.log('[J00.1] Real HTTP 404 with custom UI: PASS');
+      },
+    });
     await runAnonymousAccountGate({ journeyOpen, evaluate, waitUntil, journeyScreenshot });
     await capture('/annonces/' + encodeURIComponent(id), 1440, 1000,
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
