@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch } from './j00-public-navigation.mjs';
+import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters } from './j00-public-navigation.mjs';
 
 // Test the orchestration contract, not the real browser or the application.
 // The separate Integration & E2E run remains the authoritative browser proof.
@@ -114,4 +114,27 @@ test('exchange orchestration requires real trade IDs, search result, empty and r
   assert.deepEqual(captures,['j00-exchange-search']);
   await assert.rejects(runJ00ExchangeSearch({...deps,publicListings:publicListings.slice(1)}),/both trade/);
   await assert.rejects(runJ00ExchangeSearch({...deps,evaluate:async()=>false}),/Missing operation filter/);
+});
+
+test('advanced exchange filters independently narrow real fixture IDs and intersect them', async () => {
+  const publicListings=[
+    {id:'a',category:'Books',city:'Paris',condition:'GOOD'},
+    {id:'b',category:'Books',city:'Paris',condition:'FAIR'},
+    {id:'c',category:'Books',city:'Lyon',condition:'GOOD'},
+    {id:'d',category:'Games',city:'Paris',condition:'GOOD'},
+  ];
+  const all=['a','b','c','d'];
+  const expected=[['a','b','c'],all,['a','b','d'],all,['a','c','d'],all,
+    ['a','b','c'],['a','b'],['a'],['a','b'],['a','b','c'],all];
+  const states=expected.map(ids=>ids.map(id=>'/annonces/'+id));
+  const waits=[], captures=[];
+  const deps={publicListings,fixtureIds:all,evaluate:async code=>code.startsWith('[...')?states.shift():true,
+    waitUntil:async (label,predicate)=>{waits.push([label,predicate]);},
+    journeyScreenshot:async name=>captures.push(name)};
+  await runJ00AdvancedExchangeFilters(deps);
+  assert.equal(states.length,0);
+  assert.equal(waits.length,12);
+  assert.deepEqual(captures,['j00-exchange-advanced-filters']);
+  await assert.rejects(runJ00AdvancedExchangeFilters({...deps,fixtureIds:['a','b','c','missing']}),/must be public/);
+  await assert.rejects(runJ00AdvancedExchangeFilters({...deps,evaluate:async()=>false}),/Missing advanced filter/);
 });

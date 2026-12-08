@@ -161,3 +161,54 @@ export async function runJ00ExchangeSearch({ publicListings, evaluate, waitUntil
   await waitLinks('J00.1 reset type restores catalogue', publicListings.map(item => '/annonces/'+item.id));
   console.log('[J00.1 Chrome] TROC filter, combined search, empty state and reset: PASS');
 }
+
+// Exercise each advanced filter with a meaningful proper subset, then
+// intersect all three. Expected IDs come from the already loaded real API.
+export async function runJ00AdvancedExchangeFilters({ publicListings, fixtureIds, evaluate, waitUntil, journeyScreenshot }) {
+  const fixtures = fixtureIds.map(id => publicListings.find(item => item.id === id));
+  assert.equal(fixtures.length, 4);
+  assert.ok(fixtures.every(Boolean), 'All four existing J00 filter fixtures must be public');
+  assert.equal(new Set(fixtureIds).size, 4);
+  const target = fixtures[0];
+  const fields = ['category', 'city', 'condition'];
+  const links = '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))';
+  const expected = items => items.map(item => '/annonces/' + item.id);
+  const waitLinks = async (label, items) => {
+    const ids = expected(items);
+    await waitUntil(label, 'JSON.stringify('+links+')==='+JSON.stringify(JSON.stringify(ids)), 120);
+    assert.deepEqual(await evaluate(links), ids);
+  };
+  const subset = (items, field) => items.filter(item => item[field] === target[field]);
+  const select = async (index, value) => {
+    assert.equal(await evaluate('(() => {const el=document.querySelectorAll(".pm-exchange-advanced-filters select")['+index+'];'+
+      'const value='+JSON.stringify(value)+';if(!el||![...el.options].some(o=>o.value===value))return false;'+
+      'Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value").set.call(el,value);'+
+      'el.dispatchEvent(new Event("change",{bubbles:true}));return true;})()'), true, 'Missing advanced filter option');
+  };
+  for (const [index, field] of fields.entries()) {
+    assert.ok(typeof target[field] === 'string' && target[field].length > 0, 'Fixture metadata required: '+field);
+    const matches = subset(publicListings, field);
+    assert.ok(matches.length > 0 && matches.length < publicListings.length, 'Filter must narrow results: '+field);
+    assert.ok(fixtures.some(item => item[field] !== target[field]), 'Fixture contrast required: '+field);
+    await select(index, target[field]);
+    await waitLinks('J00.1 advanced '+field, matches);
+    await select(index, '');
+    await waitLinks('J00.1 reset '+field, publicListings);
+  }
+  let intersection = publicListings;
+  for (const [index, field] of fields.entries()) {
+    const next = subset(intersection, field);
+    assert.ok(next.length < intersection.length, 'Each combined filter must narrow the preceding result: '+field);
+    await select(index, target[field]);
+    await waitLinks('J00.1 combined '+field, next);
+    intersection = next;
+  }
+  assert.deepEqual(intersection.map(item=>item.id), [target.id]);
+  await journeyScreenshot('j00-exchange-advanced-filters');
+  for (const index of [2,1,0]) {
+    await select(index, '');
+    const active = fields.slice(0,index);
+    await waitLinks('J00.1 combined reset '+index, publicListings.filter(item=>active.every(field=>item[field]===target[field])));
+  }
+  console.log('[J00.1 Chrome] Category, city, condition, combined filters and reset: PASS');
+}
