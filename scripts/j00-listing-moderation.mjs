@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+
+// Dependencies are explicit so the same orchestration and persistence
+// assertions are exercised in unit tests and the real Chrome CI journey.
+export function createJ00ModerationJourneys({
+  projectName, browserGateway, base, browserApi, evaluate, waitUntil,
+  journeyOpen, journeyScreenshot, journeySwitchUser, enrichedModerate,
+  browserToken, apiResponses, fetchImpl = fetch,
+}) {
+  assert.equal(projectName, 'projet-indiv26-m6-ci', 'Moderation requires isolated CI');
+  for (const origin of [base, browserGateway]) {
+    const url = new URL(origin);
+    assert.ok(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) &&
+      !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash,
+      'Moderation requires local origins');
+  }
+  // J00.3 uses the same enriched fixtures and Chrome actions as the existing
+  // journey. No direct mutation through API, and no new publication fixtures.
+  async function j00ListingRecord(listing) {
+    const records = await browserApi(listing.token, '/api/listings/me');
+    const record = records.find(item => item.id === listing.id);
+    assert.ok(record, 'Owner must retain the exact listing');
+    return record;
+  }
+
+  async function j00AssertPrivate(listing) {
+    const response = await fetchImpl(browserGateway + '/api/listings/' + encodeURIComponent(listing.id), {
+      redirect: 'manual', signal: AbortSignal.timeout(12000),
+    });
+    assert.equal(response.status, 404, 'Unapproved listing must be absent from public detail');
+  }
+
+  async function j00SetField(selector, value) {
+    assert.equal(await evaluate('(() => {const e=document.querySelector('+JSON.stringify(selector)+');' +
+      'if(!e||e.disabled||e.readOnly)return false;const proto=e.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;' +
+      'Object.getOwnPropertyDescriptor(proto,"value").set.call(e,'+JSON.stringify(value)+');' +
+      'e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()'), true, 'Missing editable field');
+    await waitUntil('J00.3 controlled field retained', 'document.querySelector('+JSON.stringify(selector)+')?.value==='+JSON.stringify(value), 60);
+  }
+
+  async function j00ClickButton(selector, label) {
+    assert.equal(await evaluate('(() => {const b=[...document.querySelectorAll('+JSON.stringify(selector)+')].find(x=>x.textContent.trim()==='+JSON.stringify(label)+');' +
+      'if(!b||b.disabled)return false;b.click();return true;})()'), true, 'Missing action: '+label);
+  }
+
+  async function runJ00ListingCorrection(listing, moderator) {
+    assert.equal(projectName, 'projet-indiv26-m6-ci');
+    const before = await j00ListingRecord(listing);
+    assert.equal(before.status, 'PENDING');
+    assert.equal(before.images.length, 5);
+    await j00AssertPrivate(listing);
+    await journeyOpen('/moderation', '.moderation-list', 'J00.3 pending listing refusal');
+    const row = '[...document.querySelectorAll(".moderation-list .moderation-item")].find(c=>c.querySelector("summary")?.textContent.includes('+JSON.stringify(listing.title)+'))';
+    await waitUntil('J00.3 exact pending row', '!!('+row+')', 120);
+    assert.equal(await evaluate('(() => {const r='+row+';if(!r)return false;if(!r.open)r.querySelector("summary").click();return r.open;})()'), true);
+    const reject = '(() => {const r='+row+';const b=[...r.querySelectorAll("button")].find(x=>x.textContent.trim()==="Refuser avec motif");if(!b||b.disabled)return false;b.click();return true;})()';
+    assert.equal(await evaluate(reject), true);
+    await waitUntil('J00.3 empty rejection reason blocked', 'document.querySelector(".notice--error[role=alert]")?.textContent.includes("au moins 3 caractères")', 80);
+    assert.equal((await j00ListingRecord(listing)).status, 'PENDING');
+    const reason = 'Recette J00 : préciser la description de la fiche.';
+    assert.equal(await evaluate('(() => {const r='+row+';const e=r?.querySelector(".moderation-actions textarea");if(!e)return false;' +
+      'Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(e,'+JSON.stringify(reason)+');' +
+      'e.dispatchEvent(new Event("input",{bubbles:true}));return true;})()'), true);
+    await waitUntil('J00.3 exact rejection reason', '('+row+')?.querySelector("textarea")?.value==='+JSON.stringify(reason), 60);
+    assert.equal(await evaluate(reject), true);
+    await waitUntil('J00.3 refused listing leaves moderation queue', '!('+row+')', 120);
+    const refused = await j00ListingRecord(listing);
+    assert.equal(refused.status, 'REJECTED');
+    assert.equal(refused.moderationReason, reason);
+    await j00AssertPrivate(listing);
+
+    await journeySwitchUser('demo-user');
+    await journeyOpen('/mes-annonces', '.shelf-panel', 'J00.3 owner sees refused listing');
+    const personal = '[...document.querySelectorAll(".personal-row")].find(c=>c.querySelector("h3")?.textContent.trim()==='+JSON.stringify(listing.title)+')';
+    await waitUntil('J00.3 refused row with reason', '('+personal+')?.querySelector(".personal-row__status--rejected")&&('+personal+')?.querySelector(".personal-row__reason")?.textContent.includes('+JSON.stringify(reason)+')', 120);
+    await journeyScreenshot('j00-listing-rejected');
+    assert.equal(await evaluate('(() => {const r='+personal+';const b=[...r.querySelectorAll("button")].find(x=>x.textContent.trim()==="Corriger");if(!b)return false;b.click();return true;})()'), true);
+    await waitUntil('J00.3 correction dialog', '!!document.querySelector(".edit-dialog form.listing-form")', 80);
+    const revised = before.description + ' Correction synthétique J00.';
+    await j00SetField('.edit-dialog form.listing-form textarea', revised);
+    await j00ClickButton('.edit-dialog form.listing-form button[type=submit]', 'Enregistrer la correction');
+    await waitUntil('J00.3 corrected listing returns to pending', '!document.querySelector(".edit-dialog")&&!!('+personal+')?.querySelector(".personal-row__status--pending")', 120);
+    const corrected = await j00ListingRecord(listing);
+    assert.equal(corrected.status, 'PENDING');
+    assert.equal(corrected.description, revised);
+    assert.equal(corrected.moderationReason, null);
+    assert.deepEqual(corrected.images.map(x=>x.id), before.images.map(x=>x.id), 'Correction without new photos must preserve existing images');
+    await j00AssertPrivate(listing);
+    await journeyScreenshot('j00-listing-corrected-pending');
+    await journeySwitchUser('demo-moderator');
+    await enrichedModerate(listing, moderator);
+    console.log('[J00.3 Chrome] Empty reason rejected, listing refused, owner corrected, same images, private until approved: PASS');
+  }
+
+  async function runJ00ReportReview(listing, reporter) {
+    assert.equal(projectName, 'projet-indiv26-m6-ci');
+    const details = 'Signalement synthétique J00 '+randomUUID();
+    await journeyOpen('/annonces/'+encodeURIComponent(listing.id), '.listing-detail__report', 'J00.3 report listing', listing.title);
+    const reportPath = '/api/listings/'+listing.id+'/reports';
+    const start = apiResponses.length;
+    await j00ClickButton('.listing-detail__report button', 'Signaler cette annonce');
+    await j00SetField('.listing-detail__report-form textarea', details);
+    await j00ClickButton('.listing-detail__report-form button', 'Envoyer le signalement');
+    await waitUntil('J00.3 report receipt', 'document.querySelector(".listing-detail__report .notice--success")?.textContent.includes("Signalement enregistré")', 120);
+    assert.ok(apiResponses.slice(start).some(r=>r.path===reportPath&&r.status===201), 'Report must receive real HTTP 201');
+    await journeyScreenshot('j00-report-receipt');
+    const duplicateStart = apiResponses.length;
+    await j00ClickButton('.listing-detail__report button', 'Signaler cette annonce');
+    await j00ClickButton('.listing-detail__report-form button', 'Envoyer le signalement');
+    await waitUntil('J00.3 duplicate report blocked', '!!document.querySelector(".listing-detail__report .notice--error")', 120);
+    assert.ok(apiResponses.slice(duplicateStart).some(r=>r.path===reportPath&&r.status===409), 'Duplicate report must receive HTTP 409');
+    await journeySwitchUser('demo-admin');
+    const admin = await browserToken('demo-admin');
+    const records = await browserApi(admin, '/api/moderation/reports?status=OPEN');
+    const matches = records.filter(r=>r.listingId===listing.id&&r.reporterId===reporter.sub);
+    assert.equal(matches.length, 1, 'Only one persisted report for reporter and listing');
+    const report = matches[0];
+    assert.equal(report.details, details);
+    assert.equal(report.reason, 'OTHER');
+    await journeyOpen('/moderation', '.management-v2__reports', 'J00.3 moderator reviews report');
+    const card = '[...document.querySelectorAll(".management-v2__report-card")].find(c=>c.querySelector("p")?.textContent==='+JSON.stringify(details)+')';
+    await waitUntil('J00.3 exact persisted report displayed', '!!('+card+')', 120);
+    assert.equal(await evaluate('(() => {const r='+card+';const b=[...r.querySelectorAll("button")].find(x=>x.textContent.trim()==="Marquer examiné");if(!b||b.disabled)return false;b.click();return true;})()'), true);
+    await waitUntil('J00.3 reviewed report leaves open queue', '!('+card+')', 120);
+    const reviewed = (await browserApi(admin, '/api/moderation/reports?status=REVIEWED')).find(r=>r.id===report.id);
+    assert.ok(reviewed, 'Reviewed report must persist');
+    assert.equal(reviewed.reviewerId, admin.sub);
+    assert.equal(reviewed.status, 'REVIEWED');
+    assert.equal(reviewed.listing.status, 'APPROVED');
+    await journeyScreenshot('j00-report-reviewed');
+    await journeySwitchUser('demo-user');
+    console.log('[J00.3 Chrome] Report submitted, duplicate rejected, review persisted: PASS');
+  }
+  return { runJ00ListingCorrection, runJ00ReportReview };
+}

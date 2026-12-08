@@ -13,6 +13,7 @@ on:
       - 'scripts/m9-session-state*.mjs'
       - 'scripts/j00-public-navigation*.mjs'
       - 'scripts/j00-account-session*.mjs'
+      - 'scripts/j00-listing-moderation*.mjs'
       - 'scripts/lot9bf-media-certification.mjs'
       - 'scripts/simp-listing-rejections*.mjs'
       - 'scripts/simp-trade-relations*.mjs'
