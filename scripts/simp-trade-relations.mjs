@@ -47,3 +47,36 @@ export async function verifyCompletedTrade({ read, owner, requester, targetId, o
     assert.equal(listing.tradeWishes.length, 5);
   }
 }
+
+/** Exercise two overlapping acceptance requests, never retry a mutation. */
+export async function verifyConcurrentAcceptance({ accept, read, owner, requester, proposal }) {
+  assert.ok(owner.sub && requester.sub && owner.sub !== requester.sub, 'Distinct actors required');
+  assert.equal(proposal.requesterId, requester.sub);
+  assert.equal(proposal.status, 'PENDING');
+  const results = await Promise.all([accept(proposal.id), accept(proposal.id)]);
+  assert.deepEqual(results.map(result => result.status).sort((a,b)=>a-b), [201,409],
+    'Exactly one acceptance and one conflict required');
+  const transaction = results.find(result=>result.status===201).body;
+  assert.ok(transaction.id);
+  assert.equal(transaction.proposalId, proposal.id);
+  assert.equal(transaction.targetListingId, proposal.targetListingId);
+  assert.equal(transaction.offeredListingId, proposal.offeredListingId);
+  assert.equal(transaction.status, 'IN_PROGRESS');
+  assert.equal(transaction.ownerId, owner.sub);
+  assert.equal(transaction.requesterId, requester.sub);
+  const [incoming, outgoing, ownerTransactions, requesterTransactions] = await Promise.all([
+    read(owner, '/api/proposals/received'), read(requester, '/api/proposals/me'),
+    read(owner, '/api/transactions/me'), read(requester, '/api/transactions/me'),
+  ]);
+  for (const records of [incoming,outgoing]) {
+    const matches = records.filter(record=>record.id===proposal.id);
+    assert.equal(matches.length,1);
+    assert.equal(matches[0].status,'ACCEPTED');
+  }
+  for (const records of [ownerTransactions,requesterTransactions]) {
+    const matches = records.filter(record=>record.targetListingId===proposal.targetListingId);
+    assert.equal(matches.length,1,'Exactly one persisted transaction for target');
+    assert.deepEqual(matches[0],transaction);
+  }
+  return transaction;
+}
