@@ -30,7 +30,7 @@ function harness(options={}) {
       calls.push(['public',url]);
       assert.equal(url,'http://127.0.0.1:13000/api/listings/listing-1');
       assert.equal(request.redirect,'manual');
-      return {status:options.publicStatus??404};
+      return {status:options.publicStatus??(['REVIEWED','DISMISSED'].includes(reportStatus)?200:404),json:async()=>({id:options.wrongPublicId?'wrong':listing.id,status:'APPROVED'})};
     },
     journeyOpen:async(...args)=>calls.push(['open',...args]),
     journeyScreenshot:async name=>calls.push(['shot',name]),
@@ -134,7 +134,7 @@ test('dismissal preserves publication and actioned withdrawal verifies owner rec
     const {deps,calls}=harness({disposition});
     await createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter,disposition);
     assert.ok(calls.some(c=>c[0]==='api'&&c[2]==='/api/moderation/reports?status='+disposition));
-    assert.equal(calls.filter(c=>c[0]==='public').length,disposition==='ACTIONED'?1:0);
+    assert.equal(calls.filter(c=>c[0]==='public').length,1);
     assert.ok(calls.some(c=>c[0]==='shot'&&c[1]==='j00-report-'+disposition.toLowerCase()));
   }
 });
@@ -283,5 +283,68 @@ test('open report conflict cannot pass without observed 409, visible error or un
     const {deps,calls,openReport}=openProtectedHarness('RESERVED',options);
     await assert.rejects(createJ00ModerationJourneys(deps).runJ00ProtectedWithdrawal(listing,reporter,'RESERVED','OPEN',openReport),pattern);
     assert.equal(calls.some(c=>c[0]==='shot'),false);
+  }
+});
+
+test('review and dismissal fail if exact listing is no longer public',async()=>{
+  for(const disposition of ['REVIEWED','DISMISSED']){
+    for(const [options,pattern] of [[{publicStatus:404},/remain publicly accessible/],[{wrongPublicId:true},/wrong/]]){
+      const {deps,calls}=harness({disposition,...options});
+      await assert.rejects(createJ00ModerationJourneys(deps).runJ00ReportReview(listing,reporter,disposition),pattern);
+      assert.equal(calls.some(c=>c[0]==='shot'&&c[1]==='j00-report-'+disposition.toLowerCase()),false);
+    }
+  }
+});
+
+function selfReportHarness(options={}){
+  const {deps,calls}=harness();
+  const owned={...listing,token:{sub:'owner',value:'synthetic-owner-token'}};
+  const record={id:listing.id,ownerId:'owner',status:'APPROVED',availabilityStatus:'AVAILABLE'};
+  let attempted=false;
+  deps.browserApi=async(token,path)=>{
+    if(path==='/api/listings/me'){
+      assert.equal(token,owned.token);
+      return [{...record,...(attempted&&options.changedListing?{status:'REJECTED'}:{})}];
+    }
+    assert.equal(token.sub,'admin');
+    assert.equal(path,'/api/moderation/reports?status=OPEN');
+    return options.persistedReport?[{listingId:listing.id,reporterId:'owner'}]:[];
+  };
+  deps.evaluate=async expression=>{
+    calls.push(['evaluate',expression]);
+    assert.equal(expression,'!document.querySelector(".listing-detail__report")');
+    return !options.visibleControl;
+  };
+  deps.fetchImpl=async(url,request)=>{
+    assert.equal(url,'http://127.0.0.1:13000/api/listings/listing-1/reports');
+    assert.equal(request.method,'POST');
+    assert.equal(request.redirect,'manual');
+    assert.equal(request.headers.authorization,'Bearer synthetic-owner-token');
+    assert.equal(JSON.parse(request.body).reason,'OTHER');
+    attempted=true;
+    calls.push(['self-report']);
+    return {status:options.httpStatus??403,json:async()=>({message:options.wrongReason?'Wrong error':'You cannot report your own listing'})};
+  };
+  return {deps,calls,owned};
+}
+
+test('self-report must be hidden in owner UI and rejected by API without persisting',async()=>{
+  const {deps,calls,owned}=selfReportHarness();
+  await createJ00ModerationJourneys(deps).runJ00SelfReportBlock(owned);
+  assert.ok(calls.some(c=>c[0]==='wait'&&c[1]==='J00.3 owner identity confirmed'&&c[2].includes('C’est votre annonce.')));
+  assert.equal(calls.filter(c=>c[0]==='self-report').length,1);
+  assert.deepEqual(calls.filter(c=>c[0]==='switch').map(c=>c[1]),['demo-admin','demo-user']);
+});
+
+test('self-report evidence fails closed on visible control, wrong conflict or mutation',async()=>{
+  for(const [options,pattern] of [
+    [{visibleControl:true},/must not see the report section/],
+    [{httpStatus:201},/HTTP 403/],
+    [{wrongReason:true},/Wrong error/],
+    [{changedListing:true},/must not mutate listing/],
+    [{persistedReport:true},/No self-report may persist/],
+  ]){
+    const {deps,owned}=selfReportHarness(options);
+    await assert.rejects(createJ00ModerationJourneys(deps).runJ00SelfReportBlock(owned),pattern);
   }
 });
