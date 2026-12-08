@@ -1277,6 +1277,13 @@ async function runEnrichedBrowserJourneys() {
 
   await journeySwitchUser('demo-user');
   await runJ00ReportReview(donated, requesterToken);
+  await runJ00ReportReview(traded, requesterToken, 'DISMISSED');
+  // Dedicated disposable listing: never withdraw a fixture used by DON/TROC.
+  await journeySwitchUser('demo-moderator');
+  const withdrawn = await enrichedCreateListing('demo-moderator', 'DONATION', 'j00-withdrawn');
+  await enrichedModerate(withdrawn, ownerToken);
+  await journeySwitchUser('demo-user');
+  await runJ00ReportReview(withdrawn, requesterToken, 'ACTIONED');
   await journeyOffer(donated.id, null, '9bf-don',
     undefined, undefined, donated.title);
   await journeyOffer(traded.id, offered.id, '9bf-troc', offered.title,
