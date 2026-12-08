@@ -16,6 +16,7 @@ import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFoun
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
 import { verifyCompletedTrade } from './simp-trade-relations.mjs';
+import { createJ00ModerationJourneys } from './j00-listing-moderation.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -1262,13 +1263,20 @@ async function runEnrichedBrowserJourneys() {
   const traded = await enrichedCreateListing('demo-moderator', 'TRADE', 'traded');
 
   // The two accounts' PENDING listings must appear in the moderator inbox.
-  for (const listing of [offered, donated, traded])
+  const { runJ00ListingCorrection, runJ00ReportReview } = createJ00ModerationJourneys({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, browserGateway,
+    browserApi, evaluate, waitUntil, journeyOpen, journeyScreenshot,
+    journeySwitchUser, enrichedModerate, browserToken, apiResponses,
+  });
+  await runJ00ListingCorrection(offered, ownerToken);
+  for (const listing of [donated, traded])
     await enrichedModerate(listing, ownerToken);
 
   if (process.env.FRONT_V2_RUN_GALLERY === 'true')
     await runF2GalleryJourneys(traded);
 
   await journeySwitchUser('demo-user');
+  await runJ00ReportReview(donated, requesterToken);
   await journeyOffer(donated.id, null, '9bf-don',
     undefined, undefined, donated.title);
   await journeyOffer(traded.id, offered.id, '9bf-troc', offered.title,
