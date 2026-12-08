@@ -301,8 +301,14 @@ async function run() {
     owner, requester, proposal,
     read: (actor, route) => call(gateway, route, { headers: jwtHeader(actor) }),
     accept: async id => {
-      const response = await fetch(gateway + '/api/proposals/' + encodeURIComponent(id) + '/accept', {
-        method: 'POST', headers: jwtHeader(owner), redirect: 'manual',
+      // Only a Prisma CUID can be interpolated into this fixed local route.
+      assert.match(id, /^c[a-z0-9]{24}$/, 'Expected synthetic proposal CUID');
+      const endpoint = new URL(gateway);
+      endpoint.pathname = '/api/proposals/' + id + '/accept';
+      assert.equal(endpoint.hostname, '127.0.0.1');
+      assert.equal(endpoint.protocol, 'http:');
+      const response = await fetch(endpoint, {
+        method: 'POST', headers: jwtHeader(owner), redirect: 'error',
         signal: AbortSignal.timeout(12000),
       });
       return { status: response.status, body: await response.json() };
