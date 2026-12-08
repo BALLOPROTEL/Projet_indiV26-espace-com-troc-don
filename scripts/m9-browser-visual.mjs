@@ -16,7 +16,7 @@ import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFoun
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
 import { verifyCompletedTrade } from './simp-trade-relations.mjs';
-import { createJ00ModerationJourneys } from './j00-listing-moderation.mjs';
+import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-listing-moderation.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -1278,12 +1278,7 @@ async function runEnrichedBrowserJourneys() {
   await journeySwitchUser('demo-user');
   await runJ00ReportReview(donated, requesterToken);
   await runJ00ReportReview(traded, requesterToken, 'DISMISSED');
-  // Dedicated disposable listing: never withdraw a fixture used by DON/TROC.
-  await journeySwitchUser('demo-moderator');
-  const withdrawn = await enrichedCreateListing('demo-moderator', 'DONATION', 'j00-withdrawn');
-  await enrichedModerate(withdrawn, ownerToken);
-  await journeySwitchUser('demo-user');
-  await runJ00ReportReview(withdrawn, requesterToken, 'ACTIONED');
+  await runJ00ReportReview(await prepareJ00WithdrawalFixture({ journeySwitchUser, enrichedCreateListing, enrichedModerate, ownerToken }), requesterToken, 'ACTIONED');
   await journeyOffer(donated.id, null, '9bf-don',
     undefined, undefined, donated.title);
   await journeyOffer(traded.id, offered.id, '9bf-troc', offered.title,
