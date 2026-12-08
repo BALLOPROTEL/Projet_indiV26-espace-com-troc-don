@@ -18,9 +18,15 @@ export WEB_PUBLIC_URL=http://localhost:13001
 
 smoke_dir=".m6-smoke"
 export KEYCLOAK_REALM_FILE="./${smoke_dir}/keycloak-realm.json"
+requester_realm=""
+compose_args=(-f compose.yaml)
 
 cleanup() {
   docker compose -f compose.yaml down -v --remove-orphans >/dev/null 2>&1 || true
+  if [[ -n "${requester_realm}" ]]; then
+    rm -f -- "${requester_realm}"
+    rmdir -- "$(dirname -- "${requester_realm}")"
+  fi
   rm -rf "${smoke_dir}"
 }
 
@@ -28,6 +34,16 @@ trap cleanup EXIT
 
 rm -rf "${smoke_dir}"
 mkdir -p "${smoke_dir}"
+
+# Only the enriched browser suite requires the independent third member.
+# Reuse the jury account factory, not the jury stack or its data.
+unset JURY_REQUESTER_PASSWORD
+if [[ "${M8_RUN_INTEGRATION:-false}" == "true" && "${M9_RUN_WORKFLOWS:-false}" == "true" && "${M9_RUN_BROWSER:-false}" == "true" && "${LOT9BF_RUN_BROWSER:-false}" == "true" ]]; then
+  export JURY_REQUESTER_PASSWORD="$(openssl rand -hex 18)"
+  if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
+    printf '::add-mask::%s\n' "${JURY_REQUESTER_PASSWORD}"
+  fi
+fi
 
 SMOKE_WEB_URL="${WEB_PUBLIC_URL}" node - <<'NODE'
 const fs = require('node:fs');
@@ -58,8 +74,26 @@ fs.writeFileSync(
 );
 NODE
 
+if [[ -n "${JURY_REQUESTER_PASSWORD:-}" ]]; then
+  requester_realm="$(node --input-type=module - <<'NODE'
+import { readFileSync, chmodSync } from 'node:fs';
+import { prepareJuryRealm, writeDisposableRealm } from './scripts/jury-realm-prepare.mjs';
+const base = JSON.parse(readFileSync('.m6-smoke/keycloak-realm.json', 'utf8'));
+const realm = prepareJuryRealm(base, process.env.JURY_REQUESTER_PASSWORD);
+const output = writeDisposableRealm(realm);
+chmodSync(output, 0o640);
+process.stdout.write(output);
+NODE
+)"
+  export KEYCLOAK_REALM_FILE="${requester_realm}"
+  realm_gid="$(stat -c '%g' "${requester_realm}")"
+  printf 'services:\n  keycloak:\n    group_add:\n      - "%s"\n' "${realm_gid}" > "${smoke_dir}/keycloak-requester.override.yaml"
+  compose_args+=(-f "${smoke_dir}/keycloak-requester.override.yaml")
+  echo "Disposable integration requester prepared with USER role."
+fi
+
 echo "=== M6 isolated Compose smoke ==="
-docker compose -f compose.yaml up -d --build
+docker compose "${compose_args[@]}" up -d --build
 
 bash scripts/m6-compose-check.sh
 
