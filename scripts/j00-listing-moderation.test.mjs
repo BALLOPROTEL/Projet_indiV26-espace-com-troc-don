@@ -172,3 +172,57 @@ test('report form opening must complete before entry or duplicate submission',as
   assert.ok(calls[opens[0]+1][1].includes('Signalement synthétique J00 '));
   assert.ok(calls[opens[1]+1][1].includes('Envoyer le signalement'));
 });
+
+test('protected withdrawal preserves listing, report and transaction in both states',async()=>{
+  for(const availability of ['RESERVED','COMPLETED']){
+    const {deps,calls}=protectedHarness(availability);
+    await createJ00ModerationJourneys(deps).runJ00ProtectedWithdrawal(listing,reporter,availability,'REVIEWED');
+    assert.deepEqual(calls.filter(c=>c[0]==='switch').map(c=>c[1]),['demo-admin','demo-user']);
+    assert.equal(calls.filter(c=>c[0]==='patch').length,1);
+  }
+});
+
+function protectedHarness(availability,options={}){
+  const {deps,calls}=harness();
+  const entry={id:listing.id,status:'APPROVED',availabilityStatus:availability};
+  const report={id:'protected-report',listingId:listing.id,reporterId:reporter.sub,status:'REVIEWED'};
+  const transaction={id:'tx',targetListingId:listing.id,status:availability==='RESERVED'?'IN_PROGRESS':'COMPLETED',ownerConfirmedAt:null};
+  let attempted=false;
+  deps.browserToken=async()=>({sub:'admin',value:'synthetic-admin-token'});
+  deps.browserApi=async(token,path)=>{
+    if(path==='/api/listings/me')return [attempted&&options.changedListing?{...entry,status:'REJECTED'}:entry];
+    if(path==='/api/transactions/me')return options.missingTransaction?[]:[attempted&&options.changedTransaction?{...transaction,ownerConfirmedAt:'changed'}:transaction];
+    if(path==='/api/moderation/reports?status=REVIEWED')return options.missingReport?[]:[attempted&&options.changedReport?{...report,status:'ACTIONED'}:report];
+    throw Error('Unexpected read');
+  };
+  deps.fetchImpl=async(url,request)=>{
+    assert.equal(url,'http://127.0.0.1:13000/api/moderation/reports/protected-report');
+    assert.equal(request.method,'PATCH');
+    assert.equal(request.redirect,'manual');
+    assert.equal(request.headers.authorization,'Bearer synthetic-admin-token');
+    assert.deepEqual(JSON.parse(request.body),{status:'ACTIONED'});
+    calls.push(['patch']);attempted=true;
+    return {status:options.httpStatus??409};
+  };
+  return {deps,calls};
+}
+
+test('protected withdrawal cannot pass on wrong HTTP status or altered persisted records',async()=>{
+  for(const [options,pattern] of [
+    [{httpStatus:200},/HTTP 409/],
+    [{changedListing:true},/must not mutate listing/],
+    [{changedReport:true},/must not mutate report/],
+    [{changedTransaction:true},/must not mutate transaction/],
+    [{missingTransaction:true},/transaction must exist/],
+    [{missingReport:true},/report must exist/],
+  ]){
+    const {deps}=protectedHarness('RESERVED',options);
+    await assert.rejects(createJ00ModerationJourneys(deps).runJ00ProtectedWithdrawal(listing,reporter,'RESERVED','REVIEWED'),pattern);
+  }
+});
+
+test('protected withdrawal rejects unsupported state before network interaction',async()=>{
+  const {deps,calls}=protectedHarness('AVAILABLE');
+  await assert.rejects(createJ00ModerationJourneys(deps).runJ00ProtectedWithdrawal(listing,reporter,'AVAILABLE','REVIEWED'),/Unsupported protected availability/);
+  assert.equal(calls.length,0);
+});
