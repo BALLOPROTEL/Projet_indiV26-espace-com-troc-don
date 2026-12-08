@@ -14,7 +14,7 @@ import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
 import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters } from './j00-public-navigation.mjs';
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
-import { runAnonymousAccountGate, runAccountSession, runProfileUpdate } from './j00-account-session.mjs';
+import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
 import { verifyCompletedTrade } from './simp-trade-relations.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -2282,6 +2282,12 @@ try {
       projectName: process.env.COMPOSE_PROJECT_NAME, base,
       issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
       journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
+    });
+    await runPasswordUpdate({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base,
+      issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
+      journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
+      logoutAndRelogin: () => journeySwitchUser('demo-user'),
     });
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
