@@ -16,7 +16,7 @@ import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFoun
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
 import { verifyCompletedTrade } from './simp-trade-relations.mjs';
-import { createJ00ModerationJourneys } from './j00-listing-moderation.mjs';
+import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-listing-moderation.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -1274,9 +1274,12 @@ async function runEnrichedBrowserJourneys() {
 
   if (process.env.FRONT_V2_RUN_GALLERY === 'true')
     await runF2GalleryJourneys(traded);
+  await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false });
 
   await journeySwitchUser('demo-user');
   await runJ00ReportReview(donated, requesterToken);
+  await runJ00ReportReview(traded, requesterToken, 'DISMISSED');
+  await runJ00ReportReview(await prepareJ00WithdrawalFixture({ journeySwitchUser, enrichedCreateListing, enrichedModerate, ownerToken }), requesterToken, 'ACTIONED');
   await journeyOffer(donated.id, null, '9bf-don',
     undefined, undefined, donated.title);
   await journeyOffer(traded.id, offered.id, '9bf-troc', offered.title,

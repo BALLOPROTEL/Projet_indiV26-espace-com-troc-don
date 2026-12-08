@@ -93,13 +93,16 @@ export function createJ00ModerationJourneys({
     console.log('[J00.3 Chrome] Empty reason rejected, listing refused, owner corrected, same images, private until approved: PASS');
   }
 
-  async function runJ00ReportReview(listing, reporter) {
+  async function runJ00ReportReview(listing, reporter, disposition = 'REVIEWED') {
+    const action = { REVIEWED: 'Marquer examiné', DISMISSED: 'Classer sans suite', ACTIONED: 'Retirer l’annonce' }[disposition];
+    assert.ok(action, 'Unsupported report disposition');
     assert.equal(projectName, 'projet-indiv26-m6-ci');
     const details = 'Signalement synthétique J00 '+randomUUID();
     await journeyOpen('/annonces/'+encodeURIComponent(listing.id), '.listing-detail__report', 'J00.3 report listing', listing.title);
     const reportPath = '/api/listings/'+listing.id+'/reports';
     const start = apiResponses.length;
     await j00ClickButton('.listing-detail__report button', 'Signaler cette annonce');
+    await waitUntil('J00.3 report form opened', '!!document.querySelector(".listing-detail__report-form textarea")', 80);
     await j00SetField('.listing-detail__report-form textarea', details);
     await j00ClickButton('.listing-detail__report-form button', 'Envoyer le signalement');
     await waitUntil('J00.3 report receipt', 'document.querySelector(".listing-detail__report .notice--success")?.textContent.includes("Signalement enregistré")', 120);
@@ -107,6 +110,7 @@ export function createJ00ModerationJourneys({
     await journeyScreenshot('j00-report-receipt');
     const duplicateStart = apiResponses.length;
     await j00ClickButton('.listing-detail__report button', 'Signaler cette annonce');
+    await waitUntil('J00.3 report form opened', '!!document.querySelector(".listing-detail__report-form textarea")', 80);
     await j00ClickButton('.listing-detail__report-form button', 'Envoyer le signalement');
     await waitUntil('J00.3 duplicate report blocked', '!!document.querySelector(".listing-detail__report .notice--error")', 120);
     assert.ok(apiResponses.slice(duplicateStart).some(r=>r.path===reportPath&&r.status===409), 'Duplicate report must receive HTTP 409');
@@ -121,16 +125,31 @@ export function createJ00ModerationJourneys({
     await journeyOpen('/moderation', '.management-v2__reports', 'J00.3 moderator reviews report');
     const card = '[...document.querySelectorAll(".management-v2__report-card")].find(c=>c.querySelector("p")?.textContent==='+JSON.stringify(details)+')';
     await waitUntil('J00.3 exact persisted report displayed', '!!('+card+')', 120);
-    assert.equal(await evaluate('(() => {const r='+card+';const b=[...r.querySelectorAll("button")].find(x=>x.textContent.trim()==="Marquer examiné");if(!b||b.disabled)return false;b.click();return true;})()'), true);
+    assert.equal(await evaluate('(() => {const r='+card+';const b=[...r.querySelectorAll("button")].find(x=>x.textContent.trim()==='+JSON.stringify(action)+');if(!b||b.disabled)return false;b.click();return true;})()'), true);
     await waitUntil('J00.3 reviewed report leaves open queue', '!('+card+')', 120);
-    const reviewed = (await browserApi(admin, '/api/moderation/reports?status=REVIEWED')).find(r=>r.id===report.id);
+    const reviewed = (await browserApi(admin, '/api/moderation/reports?status='+disposition)).find(r=>r.id===report.id);
     assert.ok(reviewed, 'Reviewed report must persist');
     assert.equal(reviewed.reviewerId, admin.sub);
-    assert.equal(reviewed.status, 'REVIEWED');
-    assert.equal(reviewed.listing.status, 'APPROVED');
-    await journeyScreenshot('j00-report-reviewed');
+    assert.equal(reviewed.status, disposition);
+    assert.equal(reviewed.listing.status, disposition === 'ACTIONED' ? 'REJECTED' : 'APPROVED');
+    if (disposition === 'ACTIONED') {
+      const removed = await j00ListingRecord(listing);
+      assert.equal(removed.status, 'REJECTED');
+      assert.equal(removed.moderationReason, 'Retirée après signalement: OTHER');
+      await j00AssertPrivate(listing);
+    }
+    await journeyScreenshot('j00-report-'+disposition.toLowerCase());
     await journeySwitchUser('demo-user');
-    console.log('[J00.3 Chrome] Report submitted, duplicate rejected, review persisted: PASS');
+    console.log('[J00.3 Chrome] Report submitted, duplicate rejected, disposition '+disposition+' persisted: PASS');
   }
   return { runJ00ListingCorrection, runJ00ReportReview };
+}
+
+// Dedicated disposable listing: never withdraw a fixture used by DON/TROC.
+export async function prepareJ00WithdrawalFixture({ journeySwitchUser, enrichedCreateListing, enrichedModerate, ownerToken }) {
+  await journeySwitchUser('demo-moderator');
+  const withdrawn = await enrichedCreateListing('demo-moderator', 'DONATION', 'j00-withdrawn');
+  await enrichedModerate(withdrawn, ownerToken);
+  await journeySwitchUser('demo-user');
+  return withdrawn;
 }
