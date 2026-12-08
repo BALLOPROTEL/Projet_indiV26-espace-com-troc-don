@@ -144,3 +144,12 @@ export function createJ00ModerationJourneys({
   }
   return { runJ00ListingCorrection, runJ00ReportReview };
 }
+
+// Dedicated disposable listing: never withdraw a fixture used by DON/TROC.
+export async function prepareJ00WithdrawalFixture({ journeySwitchUser, enrichedCreateListing, enrichedModerate, ownerToken }) {
+  await journeySwitchUser('demo-moderator');
+  const withdrawn = await enrichedCreateListing('demo-moderator', 'DONATION', 'j00-withdrawn');
+  await enrichedModerate(withdrawn, ownerToken);
+  await journeySwitchUser('demo-user');
+  return withdrawn;
+}
