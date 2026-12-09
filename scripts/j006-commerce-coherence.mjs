@@ -84,7 +84,7 @@ export async function verifyCommerceCoherence({projectName,gateway,catalog,produ
   await stock(5);
   const reserve=(actor,o)=>call(gateway,orderPath(o)+'/reserve',{method:'POST',headers:auth(actor)});
   const responses=await Promise.all(orders.map((o,i)=>reserve(actors[i],o)));
-  assert.deepEqual(responses.map(r=>r.status).sort(),[201,409],'Exactly one competing reservation must succeed');
+  assert.deepEqual(responses.map(r=>r.status).sort((a,b)=>a-b),[201,409],'Exactly one competing reservation must succeed');
   const winner=responses.findIndex(r=>r.status===201),loser=1-winner;
   const won=await get(actors[winner],orderPath(orders[winner]));
   assert.equal(won.status,'AWAITING_PAYMENT');
