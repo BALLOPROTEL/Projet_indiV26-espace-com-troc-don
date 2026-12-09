@@ -18,6 +18,7 @@ import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswo
 import { verifyCompletedTrade, verifyCompletedReloads } from './simp-trade-relations.mjs';
 import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-listing-moderation.mjs';
 import { runJ005Favorites, createFavoriteBrowserActions } from './j005-favorites.mjs';
+import { runJ005Conversations, createConversationBrowserActions } from './j005-conversations.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -1316,6 +1317,14 @@ async function runEnrichedBrowserJourneys() {
   browserFindProposal(await browserApi(requesterToken, '/api/proposals/me'), donated.id, 'PENDING');
   browserFindProposal(await browserApi(requesterToken, '/api/proposals/me'), traded.id, 'PENDING');
   await journeyScreenshot('9bf-both-proposals-pending');
+  await runJ005Conversations({
+    projectName: process.env.COMPOSE_PROJECT_NAME, listing: donated,
+    owner: ownerToken, member: requesterToken, other: reportAuthor, read: browserApi,
+    ...createConversationBrowserActions({
+      base, listing: donated, evaluate, waitUntil, command,
+      journeyOpen, journeySwitchUser, journeyScreenshot, apiResponses,
+    }),
+  });
 
   await journeySwitchUser('demo-moderator');
   for (const listing of [donated, traded]) {
