@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { assertShopTarget } from './j00-shop-catalog.mjs';
 import { accountMenuReady } from './m9-session-state.mjs';
+import { delivery } from './j006-order-history.mjs';
 
 export async function runJ006StockReservation({projectName,base,fixture,member,other,draft,read,readProduct,requestAction,cart,checkout,reserve,cancel,reload,history,openDetail,screenshot,now=Date.now,delay=sleep}){
   assertShopTarget(projectName,base);
@@ -90,7 +91,7 @@ export async function runJ006StockReservation({projectName,base,fixture,member,o
   await cart.add(2);
   await cart.openCart(product,variant,2);
   await checkout.openCheckout(product,variant);
-  const newId=await checkout.submit({...draft,recipientFirstName:'Recette',recipientLastName:'Expiration'});
+  const newId=await checkout.submit({...delivery,recipientLastName:'Expiration'});
   assert.ok(newId&&newId!==draft.id);
   const next=await read(member,'/api/orders/'+encodeURIComponent(newId));
   checkDraft(next);
