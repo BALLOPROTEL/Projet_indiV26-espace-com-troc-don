@@ -25,6 +25,7 @@ import { runJ006ProductLifecycle, createProductLifecycleBrowserActions } from '.
 import { runJ006Cart, createCartBrowserActions } from './j006-cart-browser.mjs';
 import { runJ006OrderHistory, createOrderHistoryBrowserActions } from './j006-order-history.mjs';
 import { runJ006StockReservation, createStockReservationBrowserActions } from './j006-stock-reservation.mjs';
+import { runJ007EditorialRbac, createEditorialRbacBrowserActions } from './j007-editorial-rbac.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2383,6 +2384,26 @@ async function runAdminDashboardBrowser() {
       draft,imagePath,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
     }),
   });
+  await runJ007EditorialRbac({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    admin: await browserToken('demo-admin'), member: await browserToken('demo-user'),
+    moderator: await browserToken('demo-moderator'),
+    read: browserApi,
+    request: async (actor,endpoint,status) => {
+      const response = await fetch(browserGateway+endpoint.path,{
+        method:endpoint.method,
+        headers: {...(actor?{authorization:'Bearer '+actor.value}:{}),
+          ...(endpoint.body?{'content-type':'application/json'}:{})},
+        ...(endpoint.body?{body:JSON.stringify(endpoint.body)}:{}),
+        redirect:'error',signal:AbortSignal.timeout(12000),
+      });
+      assert.equal(response.status,status,endpoint.method+' '+endpoint.path+' authorization');
+      await response.text();
+    },
+    ...createEditorialRbacBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
 }
 
 try {
@@ -2404,6 +2425,11 @@ try {
       },
     });
     await runAnonymousAccountGate({ journeyOpen, evaluate, waitUntil, journeyScreenshot });
+    if (process.env.FRONT_V2_RUN_ADMIN === 'true') {
+      await createEditorialRbacBrowserActions({
+        base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+      }).anonymous();
+    }
     await capture('/annonces/' + encodeURIComponent(id), 1440, 1000,
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
     await capture('/annonces/' + encodeURIComponent(id), 390, 844,
