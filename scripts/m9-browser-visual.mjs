@@ -27,6 +27,7 @@ import { runJ006OrderHistory, createOrderHistoryBrowserActions } from './j006-or
 import { runJ006StockReservation, createStockReservationBrowserActions } from './j006-stock-reservation.mjs';
 import { runJ007EditorialRbac, createEditorialRbacBrowserActions } from './j007-editorial-rbac.mjs';
 import { runJ007Fanzine, createFanzineBrowserActions } from './j007-fanzine-lifecycle.mjs';
+import { runJ007Festival, createFestivalBrowserActions } from './j007-festival-lifecycle.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2428,6 +2429,35 @@ async function runAdminDashboardBrowser() {
       return status>=400?null:response.json();
     },
     ...createFanzineBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
+  const festivalSuffix=randomUUID().slice(0,8);
+  await runJ007Festival({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    fixture: {
+      slug: 'j007-festival-'+festivalSuffix,
+      title: 'Recette Festival J007 '+festivalSuffix,
+      location: 'Salle synthétique J007',
+      startsAt: '2027-06-01T10:00:00.000Z',
+      endsAt: '2027-06-01T12:00:00.000Z',
+      summary: 'Résumé synthétique réservé à la recette Festival.',
+      body: 'Premier paragraphe synthétique du festival.\n\nSecond paragraphe synthétique du festival.',
+    },
+    admin: await browserToken('demo-admin'), member: await browserToken('demo-user'),
+    read: browserApi,
+    request: async (actor,path,method,status,body) => {
+      assert.match(path,/^\/api\/(?:admin\/)?festival(?:\/[a-z0-9-]+(?:\/publish)?)?$/i);
+      const response=await fetch(browserGateway+path,{
+        method,headers:{...(actor?{authorization:'Bearer '+actor.value}:{}),
+          ...(body?{'content-type':'application/json'}:{})},
+        ...(body?{body:JSON.stringify(body)}:{}),
+        redirect:'error',signal:AbortSignal.timeout(12000),
+      });
+      assert.equal(response.status,status,method+' '+path);
+      return status>=400?null:response.json();
+    },
+    ...createFestivalBrowserActions({
       base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
     }),
   });
