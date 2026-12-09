@@ -19,6 +19,7 @@ import { verifyCompletedTrade, verifyCompletedReloads } from './simp-trade-relat
 import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-listing-moderation.mjs';
 import { runJ005Favorites, createFavoriteBrowserActions } from './j005-favorites.mjs';
 import { runJ005Conversations, createConversationBrowserActions } from './j005-conversations.mjs';
+import { runJ005Notifications, createNotificationBrowserActions } from './j005-notifications.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -961,6 +962,20 @@ async function runRealBrowserJourneys() {
     const record = await response.json();
     assert.equal(record.availabilityStatus, availability, 'Catalog listing state ' + listingId);
   }
+  const notificationProposals = await browserApi(requester, '/api/proposals/me');
+  const notificationOther = await browserToken('demo-requester');
+  await runJ005Notifications({
+    projectName: process.env.COMPOSE_PROJECT_NAME, owner, member: requester, other: notificationOther,
+    targets: [
+      {...browserFindProposal(notificationProposals,browserIds.donation,'ACCEPTED'),transactionId:donation.id},
+      browserFindProposal(notificationProposals,browserIds.rejected,'REJECTED'),
+      {...browserFindProposal(notificationProposals,browserIds.trade,'ACCEPTED'),transactionId:trade.id},
+    ],
+    read: browserApi,
+    ...createNotificationBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
   await journeyOpen('/annonces/' + encodeURIComponent(browserIds.donation),
     '.notice', 'completed donation not bookable');
   await waitUntil('completed listing unavailable to further request',
