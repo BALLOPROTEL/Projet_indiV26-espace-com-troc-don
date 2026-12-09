@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyCompletedTrade, verifyConcurrentAcceptance } from './simp-trade-relations.mjs';
+import { verifyCompletedTrade, verifyConcurrentAcceptance, verifyCompetingAcceptance } from './simp-trade-relations.mjs';
 
 const owner = { sub: 'owner' };
 const requester = { sub: 'requester' };
@@ -86,5 +86,75 @@ test('overlapping acceptances must produce exactly one success and one conflict'
 test('rejects invalid concurrent outcomes and mismatched persisted state',async()=>{
   for(const options of [{secondStatus:201},{secondStatus:500},{duplicate:true},{wrongOwner:true},{proposalStatus:'PENDING'}]){
     await assert.rejects(verifyConcurrentAcceptance(acceptanceFixture(options).input));
+  }
+});
+
+function competingFixture(options={}) {
+  const requesters=[requester,{sub:'other-requester'}];
+  const proposals=requesters.map((actor,index)=>({
+    id:'donation-'+index,targetListingId:targetId,offeredListingId:null,
+    requesterId:actor.sub,type:'DONATION_REQUEST',status:'PENDING',
+  }));
+  const winnerIndex=options.winnerIndex??0;
+  const winner=proposals[winnerIndex];
+  const active={...transaction,proposalId:winner.id,offeredListingId:null,
+    requesterId:winner.requesterId,status:'IN_PROGRESS',
+    ownerConfirmedAt:null,requesterConfirmedAt:null,completedAt:null};
+  const resolved=proposals.map((entry,index)=>({...entry,
+    status:index===winnerIndex?'ACCEPTED':options.loserStatus??'REJECTED',
+  }));
+  const calls=[];
+  let release;
+  const barrier=new Promise(resolve=>{release=resolve;});
+  const accept=async id=>{
+    calls.push(id);
+    if(calls.length===2)release();
+    await barrier;
+    return id===winner.id?{status:201,body:active}:{status:options.loserHttp??409,body:{}};
+  };
+  const read=async(actor,path)=>{
+    const index=requesters.indexOf(actor);
+    if(path==='/api/proposals/received')return resolved;
+    if(path==='/api/proposals/me')return [resolved[index]];
+    assert.equal(path,'/api/transactions/me');
+    if(actor===owner)return options.duplicate?[active,active]:[active];
+    return index===winnerIndex||options.loserSeesTransaction?[active]:[];
+  };
+  const listingState=async id=>({id,ownerId:owner.sub,status:'APPROVED',
+    availabilityStatus:options.availability??'RESERVED'});
+  return {input:{accept,read,listingState,owner,requesters,proposals},winner,active,calls};
+}
+
+test('distinct competing proposals accept either winner and reject the other',async()=>{
+  for(const winnerIndex of [0,1]){
+    const {input,winner,active,calls}=competingFixture({winnerIndex});
+    const result=await verifyCompetingAcceptance(input);
+    assert.deepEqual(result.transaction,active);
+    assert.equal(result.winner.id,winner.id);
+    assert.notEqual(result.loser.id,winner.id);
+    assert.deepEqual(calls,input.proposals.map(entry=>entry.id));
+  }
+});
+
+test('competing acceptance fails closed on invalid conflict, rejection, visibility or reservation',async()=>{
+  for(const options of [
+    {loserHttp:201},{loserHttp:500},{loserStatus:'PENDING'},
+    {duplicate:true},{loserSeesTransaction:true},{availability:'AVAILABLE'},
+  ]){
+    await assert.rejects(verifyCompetingAcceptance(competingFixture(options).input));
+  }
+});
+
+test('competing acceptance requires distinct actors, proposals and same target before mutation',async()=>{
+  for(const mutate of [
+    input=>{input.requesters[1]=input.requesters[0];},
+    input=>{input.proposals[1].id=input.proposals[0].id;},
+    input=>{input.proposals[1].targetListingId='different';},
+    input=>{input.proposals[0].status='ACCEPTED';},
+  ]){
+    const {input,calls}=competingFixture();
+    mutate(input);
+    await assert.rejects(verifyCompetingAcceptance(input));
+    assert.equal(calls.length,0);
   }
 });
