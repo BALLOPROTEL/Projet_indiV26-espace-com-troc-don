@@ -129,7 +129,7 @@ export function createFanzineBrowserActions({base,evaluate,waitUntil,command,jou
       const label=action==='publish'?'Publier':'Archiver';
       const status=action==='publish'?'PUBLISHED':'ARCHIVED';
       const start=apiResponses.length;
-      await click('[...'+panel+'.querySelectorAll(".pm-admin-content__list article")].find(c=>c.querySelector("small")?.textContent.trim()==='+JSON.stringify(item.status+' · /'+item.slug)+')?.querySelectorAll("button")&&[...'+panel+'.querySelectorAll(".pm-admin-content__list article")].find(c=>c.querySelector("small")?.textContent.trim()==='+JSON.stringify(item.status+' · /'+item.slug)+')?.querySelector("button"+'+JSON.stringify(action==='publish'?':first-child':':last-child')+')');
+      await click('(()=>{const card=[...'+panel+'.querySelectorAll(".pm-admin-content__list article")].find(c=>c.querySelector("small")?.textContent.trim()==='+JSON.stringify(item.status+' · /'+item.slug)+');return [...(card?.querySelectorAll("button")??[])].find(b=>b.textContent.trim()==='+JSON.stringify(label)+');})()');
       await waitUntil('J00.7 fanzine '+label,cardReady(item,status),120);
       observe(start,adminPath+'/'+encodeURIComponent(item.id)+'/'+action,200);
     },
