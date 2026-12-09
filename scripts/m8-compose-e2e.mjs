@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { verifyConcurrentAcceptance } from './simp-trade-relations.mjs';
+import { verifyConcurrentAcceptance, verifyCompetingAcceptance } from './simp-trade-relations.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'Refusing M8-C against a non-isolated Compose project');
@@ -21,6 +21,7 @@ const internalToken = 'local_internal_change_me_2026_very_long_token';
 const tradeTarget = 'm8-trade-target-' + randomUUID();
 const tradeOffer = 'm8-trade-offer-' + randomUUID();
 const recoveryTarget = 'm8-recovery-' + randomUUID();
+const competingTarget = 'm8-competing-donation-' + randomUUID();
 
 const say = value => console.log('[M8-C] ' + value);
 function compose(...args) {
@@ -76,6 +77,7 @@ const { PrismaClient } = require('./generated/prisma');
       [process.env.M8_TARGET, process.env.M8_OWNER, 'TRADE'],
       [process.env.M8_OFFER, process.env.M8_REQUESTER, 'TRADE'],
       [process.env.M8_RECOVERY, process.env.M8_OWNER, 'DONATION'],
+      [process.env.M8_COMPETING, process.env.M8_OWNER, 'DONATION'],
     ]) {
       await prisma.listing.create({
         data: { id, ownerId, operationType, title: 'M8-C E2E disposable listing',
@@ -91,6 +93,7 @@ function seed(owner, requester) {
     'compose', '-f', 'compose.yaml', 'exec', '-T',
     '-e', 'M8_TARGET=' + tradeTarget, '-e', 'M8_OFFER=' + tradeOffer,
     '-e', 'M8_RECOVERY=' + recoveryTarget,
+    '-e', 'M8_COMPETING=' + competingTarget,
     '-e', 'M8_OWNER=' + owner.sub,
     '-e', 'M8_REQUESTER=' + requester.sub,
     'catalog-service', 'node', '-',
@@ -108,6 +111,20 @@ function requestTrade(requester, targetListingId, offeredListingId) {
     }),
     expected: 201,
   });
+}
+
+async function acceptProposal(owner, id) {
+  // Only a Prisma CUID can be interpolated into this fixed local route.
+  assert.match(id, /^c[a-z0-9]{24}$/, 'Expected synthetic proposal CUID');
+  const endpoint = new URL(gateway);
+  endpoint.pathname = '/api/proposals/' + id + '/accept';
+  assert.equal(endpoint.hostname, '127.0.0.1');
+  assert.equal(endpoint.protocol, 'http:');
+  const response = await fetch(endpoint, {
+    method: 'POST', headers: jwtHeader(owner), redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  });
+  return { status: response.status, body: await response.json() };
 }
 
 async function listingState(id) {
@@ -300,19 +317,7 @@ async function run() {
   const transaction = await verifyConcurrentAcceptance({
     owner, requester, proposal,
     read: (actor, route) => call(gateway, route, { headers: jwtHeader(actor) }),
-    accept: async id => {
-      // Only a Prisma CUID can be interpolated into this fixed local route.
-      assert.match(id, /^c[a-z0-9]{24}$/, 'Expected synthetic proposal CUID');
-      const endpoint = new URL(gateway);
-      endpoint.pathname = '/api/proposals/' + id + '/accept';
-      assert.equal(endpoint.hostname, '127.0.0.1');
-      assert.equal(endpoint.protocol, 'http:');
-      const response = await fetch(endpoint, {
-        method: 'POST', headers: jwtHeader(owner), redirect: 'error',
-        signal: AbortSignal.timeout(12000),
-      });
-      return { status: response.status, body: await response.json() };
-    },
+    accept: id => acceptProposal(owner, id),
   });
   say('J00.4 concurrent same-proposal acceptance: one 201, one 409, one persisted transaction: PASS');
   assert.equal(transaction.ownerId, owner.sub);
@@ -502,6 +507,35 @@ async function run() {
   });
   assert.equal(recoveredProposal.targetListingId, recoveryTarget);
   say('Catalog outage -> HTTP 502; recovery -> authorized proposal succeeds: PASS');
+
+  // Separate donation fixture: both requests exist before either is accepted.
+  const requesters = [requester, other];
+  const proposals = await Promise.all(requesters.map(actor=>call(gateway, '/api/proposals', {
+    method: 'POST', headers: jsonHeaders(actor),
+    body: JSON.stringify({ targetListingId: competingTarget, type: 'DONATION_REQUEST' }),
+    expected: 201,
+  })));
+  const race = await verifyCompetingAcceptance({
+    owner, requesters, proposals, listingState,
+    accept: id => acceptProposal(owner, id),
+    read: (actor, route) => call(gateway, route, { headers: jwtHeader(actor) }),
+  });
+  const raceEvents = await poll('competing donation acceptance and auto-rejection', async () => {
+    const entries = (await recent()).filter(item=>item.event?.data?.targetListingId===competingTarget &&
+      ['proposal.accepted','proposal.rejected'].includes(item.event.type));
+    return entries.length >= 2 ? entries : false;
+  });
+  assert.equal(raceEvents.length, 2, 'Exactly one acceptance and one rejection event');
+  const acceptedEvent = raceEvents.find(item=>item.event.type==='proposal.accepted').event;
+  const rejectedEvent = raceEvents.find(item=>item.event.type==='proposal.rejected').event;
+  assert.equal(acceptedEvent.data.proposalId, race.winner.id);
+  assert.equal(acceptedEvent.data.transactionId, race.transaction.id);
+  assert.equal(acceptedEvent.data.requesterId, race.winner.requesterId);
+  assert.equal(rejectedEvent.data.proposalId, race.loser.id);
+  assert.equal(rejectedEvent.data.requesterId, race.loser.requesterId);
+  assert.equal(rejectedEvent.data.ownerId, owner.sub);
+  assert.notEqual(acceptedEvent.eventId, rejectedEvent.eventId);
+  say('J00.4 competing donation proposals: one 201/one 409, ACCEPTED/REJECTED, one transaction, RESERVED, events: PASS');
 
   const beforeRestartSub = owner.sub;
   compose('restart', 'keycloak');
