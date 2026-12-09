@@ -15,7 +15,7 @@ import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
 import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters } from './j00-public-navigation.mjs';
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
-import { verifyCompletedTrade } from './simp-trade-relations.mjs';
+import { verifyCompletedTrade, verifyCompletedReloads } from './simp-trade-relations.mjs';
 import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-listing-moderation.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -1366,6 +1366,42 @@ async function runEnrichedBrowserJourneys() {
   }
   await verifyCompletedTrade({ read: browserApi, owner: ownerToken, requester: requesterToken, targetId: traded.id, offeredId: offered.id });
   console.log('[SIMP-03] Completed enriched trade: persisted proposal, transaction, owners and Catalog relations: PASS');
+  await verifyCompletedReloads({
+    read: browserApi, owner: ownerToken, requester: requesterToken, donated, traded, offered,
+    reload: async (actor, role, cases) => {
+      assert.equal(actor.sub, role==='owner'?ownerToken.sub:requesterToken.sub);
+      await journeySwitchUser(role==='owner'?'demo-moderator':'demo-user');
+      await journeyOpen('/espace', '.marketplace-dashboard', 'J00.4 pre-reload '+role);
+      const expected=cases.map(({target,offer})=>({
+        links:[target,...(offer?[offer]:[])].map(item=>({href:'/annonces/'+encodeURIComponent(item.id),title:item.title})),
+        label:offer?'Échange de deux objets':'Remise de don',
+      }));
+      const cardsReady='(() => {'+
+        'const expected='+JSON.stringify(expected)+';'+
+        'const cards=[...document.querySelectorAll(".marketplace-transactions .marketplace-entry")];'+
+        'const proposalCards=[...document.querySelectorAll('+JSON.stringify(role==='owner'?'#echanges-recus .marketplace-entry':'#echanges-envoyes .marketplace-entry')+')];'+
+        'const matches=(list,e)=>list.filter(c=>[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")===e.links[0].href));'+
+        'const links=(c,e)=>{const a=[...c.querySelectorAll("a[href]")];return a.length===e.links.length&&e.links.every(x=>a.some(l=>l.getAttribute("href")===x.href&&l.textContent.trim()===x.title));};'+
+        'return expected.every(e=>{const t=matches(cards,e),p=matches(proposalCards,e);'+
+        'return t.length===1&&p.length===1&&links(t[0],e)&&links(p[0],e)&&t[0].innerText.includes(e.label)&&'+
+        't[0].innerText.includes("Terminé")&&t[0].innerText.includes("Votre confirmation : reçue")&&'+
+        't[0].innerText.includes("Autre participant : confirmé")&&!t[0].querySelector("button")&&'+
+        'p[0].querySelector(".status")?.textContent.trim()==="Acceptée"&&!p[0].querySelector("button");});})()';
+      await waitUntil('J00.4 completed cards before reload '+role,cardsReady,120);
+      const oldOrigin=await evaluate('performance.timeOrigin');
+      const start=apiResponses.length;
+      await command('Page.reload',{ignoreCache:true});
+      await waitUntil('J00.4 new document after reload '+role,
+        'performance.timeOrigin!=='+JSON.stringify(oldOrigin)+'&&performance.getEntriesByType("navigation")[0]?.type==="reload"&&location.pathname==="/espace"&&document.readyState!=="loading"',120);
+      await waitUntil('J00.4 exact completed cards after reload '+role,cardsReady,120);
+      for(const path of ['/api/transactions/me',role==='owner'?'/api/proposals/received':'/api/proposals/me']){
+        assert.ok(apiResponses.slice(start).some(item=>item.path===path&&item.status===200),
+          'Reload must fetch real '+path+' for '+role);
+      }
+      await journeyScreenshot('j004-completed-reload-'+role);
+    },
+  });
+  console.log('[J00.4 Chrome] Reloaded DON/TROC for both participants: exact cards, no action buttons, fresh API reads, unchanged persisted records: PASS');
   console.log('[LOT9B-F Chrome] 15 image bytes + wish labels verified AFTER all Chrome publications: PASS');
   console.log('[LOT9B-F Chrome] Real Chrome: 3 listings, 15 photos, private moderation, DON/TROC two confirmations, COMPLETED: PASS');
 }
