@@ -707,10 +707,17 @@ async function journeySwitchUser(username) {
       'return {form:form.getBoundingClientRect().width,' +
       'left:form.getBoundingClientRect().left,' +
       'brandRight:brand.getBoundingClientRect().right,' +
+      'brandWidth:brand.getBoundingClientRect().width,containerHeight:container.getBoundingClientRect().height,' +
+      'viewportHeight:innerHeight,scrollHeight:document.documentElement.scrollHeight,' +
+      'submitBottom:document.querySelector("#kc-login")?.getBoundingClientRect().bottom,' +
       'container:container.getBoundingClientRect().width};})()');
     assert.ok(desktopLogin && desktopLogin.form >= 380 &&
-      desktopLogin.container >= 850 && desktopLogin.left >= desktopLogin.brandRight - 14,
-      'Keycloak desktop must show a generous two-column login: ' + JSON.stringify(desktopLogin));
+      desktopLogin.container >= 850 && desktopLogin.left >= desktopLogin.brandRight - 14 &&
+      desktopLogin.brandWidth >= desktopLogin.container * .4 &&
+      desktopLogin.containerHeight <= desktopLogin.viewportHeight - 32 &&
+      desktopLogin.scrollHeight <= desktopLogin.viewportHeight + 2 &&
+      desktopLogin.submitBottom <= desktopLogin.viewportHeight - 12,
+      'Keycloak desktop must show balanced columns and the full login without vertical scrolling: ' + JSON.stringify(desktopLogin));
     await assertKeycloakPasswordLayout('desktop-1280');
     await journeyScreenshot('uxv3-keycloak-desktop-1280');
     await command('Emulation.setDeviceMetricsOverride', {
@@ -723,10 +730,13 @@ async function journeySwitchUser(username) {
       'const user=document.querySelector("#username");' +
       'return {width:form?.getBoundingClientRect().width,' +
       'user:user?.getBoundingClientRect().width,' +
-      'overflow:document.documentElement.scrollWidth-innerWidth};})()');
+      'brandHeight:document.querySelector("#kc-header")?.getBoundingClientRect().height,' +
+      'submitBottom:document.querySelector("#kc-login")?.getBoundingClientRect().bottom,' +
+      'viewportHeight:innerHeight,overflow:document.documentElement.scrollWidth-innerWidth};})()');
     assert.ok(mobileLogin && mobileLogin.width >= 305 &&
-      mobileLogin.user >= 250 && mobileLogin.overflow <= 1,
-      'Keycloak 390px mobile form must remain spacious without horizontal overflow: ' +
+      mobileLogin.user >= 250 && mobileLogin.overflow <= 1 &&
+      mobileLogin.brandHeight <= 300 && mobileLogin.submitBottom <= mobileLogin.viewportHeight,
+      'Keycloak 390px mobile must show a compact brand panel and reachable submit button: ' +
       JSON.stringify(mobileLogin));
     await assertKeycloakPasswordLayout('mobile-390');
     await journeyScreenshot('uxv3-keycloak-mobile-390');
