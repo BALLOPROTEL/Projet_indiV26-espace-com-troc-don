@@ -122,7 +122,7 @@ export function createProductLifecycleBrowserActions({draft,imagePath,evaluate,w
       const start=apiResponses.length;
       await fill('.admin-products__existing-variants form',{label:variant.label,price:(variant.priceCents/100).toFixed(2),stock:String(variant.stock)},variant.active);
       await click('.admin-products__existing-variants button[type=submit]','Mettre à jour');
-      await waitCard('J00.6 updated variant persisted','c.querySelector(".admin-products__existing-variants small")?.textContent.includes('+JSON.stringify(variant.stock+' en stock')+')&&!c.querySelector(".admin-products__existing-variants button[type=submit]")?.disabled');
+      await waitCard('J00.6 updated variant persisted','c.querySelector(".admin-products__existing-variants small")?.textContent.includes('+JSON.stringify(variant.stock+' en stock')+')&&!c.querySelector(".admin-products__existing-variants button[type=submit]")?.disabled&&c.querySelector(".admin-products__existing-variants input[name=active]")?.checked==='+JSON.stringify(variant.active)+'&&(!c.querySelector(".admin-products__status--draft")||!c.querySelector("header p")?.textContent.includes("1 image(s)")||[...c.querySelectorAll("footer button")].some(b=>b.textContent.trim()==="Publier"&&b.disabled==='+JSON.stringify(!variant.active)+'))');
       observed(start,api+'/variants/'+encodeURIComponent(variant.id),200);
     },
     upload:async()=>{
