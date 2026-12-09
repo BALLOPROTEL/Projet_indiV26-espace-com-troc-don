@@ -23,6 +23,7 @@ import { runJ005Notifications, createNotificationBrowserActions } from './j005-n
 import { runJ006AdminDraft, createAdminDraftBrowserActions } from './j006-admin-draft.mjs';
 import { runJ006ProductLifecycle, createProductLifecycleBrowserActions } from './j006-product-lifecycle.mjs';
 import { runJ006Cart, createCartBrowserActions } from './j006-cart-browser.mjs';
+import { runJ006OrderHistory, createOrderHistoryBrowserActions } from './j006-order-history.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2448,6 +2449,23 @@ try {
       },
       ...createCartBrowserActions({
         base,fixture:cartFixture,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+      }),
+    });
+    await runJ006OrderHistory({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base, fixture: cartFixture,
+      member: await browserToken('demo-user'), other: await browserToken('demo-requester'),
+      read: browserApi,
+      readProduct: async slug => {
+        assert.equal(slug,cartFixture.slug);
+        const response = await fetch(browserGateway + '/api/products/' + encodeURIComponent(slug), {redirect:'error',signal:AbortSignal.timeout(12000)});
+        assert.equal(response.status,200);
+        return response.json();
+      },
+      cart: createCartBrowserActions({
+        base,fixture:cartFixture,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+      }),
+      ...createOrderHistoryBrowserActions({
+        base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
       }),
     });
     await runRealBrowserJourneys();
