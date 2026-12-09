@@ -207,6 +207,17 @@ jobs:
             --test-reporter-destination=reports/sonar/j005-notifications.lcov \
             scripts/j005-notifications.test.mjs
           cat reports/sonar/j005-notifications.lcov >> reports/sonar/tools.lcov
+      - name: Test admin draft browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-admin-draft.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-admin-draft.lcov \
+            scripts/j006-admin-draft.test.mjs
+          cat reports/sonar/j006-admin-draft.lcov >> reports/sonar/tools.lcov
       - name: Test release evidence gate and measure coverage
         run: |
           set -euo pipefail
