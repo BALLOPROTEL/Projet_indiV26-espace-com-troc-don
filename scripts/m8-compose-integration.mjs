@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { verifyBusinessRbac } from './simp-business-rbac.mjs';
+import { verifyCommerceCoherence } from './j006-commerce-coherence.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'M8 integration refuses to touch an unisolated Compose project');
@@ -25,7 +26,7 @@ function info(message) {
   process.stdout.write('[M8-B] ' + message + '\n');
 }
 
-async function request(base, route, options = {}, expected = 200) {
+async function call(base, route, options = {}) {
   const response = await fetch(new URL(route, base), {
     ...options,
     signal: AbortSignal.timeout(12000),
@@ -37,6 +38,12 @@ async function request(base, route, options = {}, expected = 200) {
   } catch {
     body = raw;
   }
+  return {status: response.status, body};
+}
+
+async function request(base, route, options = {}, expected = 200) {
+  const response = await call(base,route,options);
+  const body = response.body;
   assert.equal(response.status, expected,
     (options.method ?? 'GET') + ' ' + route + ' -> HTTP ' + response.status +
     ', expected ' + expected + ': ' + JSON.stringify(body).slice(0, 400));
@@ -534,6 +541,38 @@ async function run() {
     'L5B order draft must not reserve or decrement product stock',
   );
   info('Commerce Order drafts: JWT isolation + idempotency + frozen price snapshot + no reservation: PASS');
+
+  // Read only the two exact synthetic reservations, using the existing isolated
+  // Catalog container. No database mutation or clock manipulation.
+  await verifyCommerceCoherence({
+    projectName: process.env.COMPOSE_PROJECT_NAME, gateway, catalog,
+    product: productAfterOrder, requester, owner, internalToken, call,
+    readReservations: ids => {
+      assert.equal(process.env.COMPOSE_PROJECT_NAME,'projet-indiv26-m6-ci');
+      assert.equal(ids.length,2);
+      assert.ok(ids.every(id=>/^[a-z0-9]+$/i.test(id)));
+      const source = `
+        const { PrismaClient } = require('./generated/prisma');
+        const prisma = new PrismaClient();
+        (async () => {
+          try {
+            const rows = await prisma.productStockReservation.findMany({
+              where: {orderId: {in: JSON.parse(process.env.J006_ORDER_IDS)}},
+              orderBy: {orderId:'asc'},
+              select: {id:true,orderId:true,status:true,expiresAt:true,
+                items:{select:{productId:true,variantId:true,quantity:true}}},
+            });
+            process.stdout.write(JSON.stringify(rows));
+          } finally {
+            await prisma.$disconnect();
+          }
+        })().catch(() => {process.stderr.write('J006 reservation snapshot failed\\n');process.exitCode=1;});
+      `;
+      return JSON.parse(execFileSync('docker',
+        ['compose','-f','compose.yaml','exec','-T','-e','J006_ORDER_IDS='+JSON.stringify(ids),'catalog-service','node','-'],
+        {input:source,encoding:'utf8',stdio:['pipe','pipe','inherit'],timeout:60000}));
+    },
+  });
 
   await request(
     gateway,
