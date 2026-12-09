@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyCompletedTrade, verifyConcurrentAcceptance, verifyCompetingAcceptance } from './simp-trade-relations.mjs';
+import { verifyCompletedTrade, verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents } from './simp-trade-relations.mjs';
 
 const owner = { sub: 'owner' };
 const requester = { sub: 'requester' };
@@ -157,4 +157,27 @@ test('competing acceptance requires distinct actors, proposals and same target b
     await assert.rejects(verifyCompetingAcceptance(input));
     assert.equal(calls.length,0);
   }
+});
+
+test('competing events identify both resolved proposals and exactly one transaction',async()=>{
+  const {input}=competingFixture();
+  const race=await verifyCompetingAcceptance(input);
+  const event=(type,entry,id)=>({event:{type,eventId:id,data:{
+    proposalId:entry.id,targetListingId:entry.targetListingId,requesterId:entry.requesterId,
+    ownerId:owner.sub,...(type==='proposal.accepted'?{transactionId:race.transaction.id}:{}),
+  }}});
+  const accepted=event('proposal.accepted',race.winner,'accept-event');
+  const rejected=event('proposal.rejected',race.loser,'reject-event');
+  assert.equal(verifyCompetingEvents([accepted],race,owner),false);
+  assert.equal(verifyCompetingEvents([accepted,rejected,{event:{type:'other'}}],race,owner),true);
+  assert.throws(()=>verifyCompetingEvents([accepted,rejected,rejected],race,owner));
+  assert.throws(()=>verifyCompetingEvents([accepted,accepted],race,owner));
+  for(const [field,value] of [['proposalId','wrong'],['transactionId','wrong'],['requesterId','wrong'],['ownerId','wrong']]){
+    const broken=structuredClone(accepted);
+    broken.event.data[field]=value;
+    assert.throws(()=>verifyCompetingEvents([broken,rejected],race,owner));
+  }
+  const duplicateId=structuredClone(rejected);
+  duplicateId.event.eventId=accepted.event.eventId;
+  assert.throws(()=>verifyCompetingEvents([accepted,duplicateId],race,owner));
 });
