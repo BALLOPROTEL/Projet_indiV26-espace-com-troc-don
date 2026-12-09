@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { verifyConcurrentAcceptance, verifyCompetingAcceptance } from './simp-trade-relations.mjs';
+import { verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents } from './simp-trade-relations.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'Refusing M8-C against a non-isolated Compose project');
@@ -520,21 +520,8 @@ async function run() {
     accept: id => acceptProposal(owner, id),
     read: (actor, route) => call(gateway, route, { headers: jwtHeader(actor) }),
   });
-  const raceEvents = await poll('competing donation acceptance and auto-rejection', async () => {
-    const entries = (await recent()).filter(item=>item.event?.data?.targetListingId===competingTarget &&
-      ['proposal.accepted','proposal.rejected'].includes(item.event.type));
-    return entries.length >= 2 ? entries : false;
-  });
-  assert.equal(raceEvents.length, 2, 'Exactly one acceptance and one rejection event');
-  const acceptedEvent = raceEvents.find(item=>item.event.type==='proposal.accepted').event;
-  const rejectedEvent = raceEvents.find(item=>item.event.type==='proposal.rejected').event;
-  assert.equal(acceptedEvent.data.proposalId, race.winner.id);
-  assert.equal(acceptedEvent.data.transactionId, race.transaction.id);
-  assert.equal(acceptedEvent.data.requesterId, race.winner.requesterId);
-  assert.equal(rejectedEvent.data.proposalId, race.loser.id);
-  assert.equal(rejectedEvent.data.requesterId, race.loser.requesterId);
-  assert.equal(rejectedEvent.data.ownerId, owner.sub);
-  assert.notEqual(acceptedEvent.eventId, rejectedEvent.eventId);
+  await poll('competing donation acceptance and auto-rejection', async () =>
+    verifyCompetingEvents(await recent(), race, owner));
   say('J00.4 competing donation proposals: one 201/one 409, ACCEPTED/REJECTED, one transaction, RESERVED, events: PASS');
 
   const beforeRestartSub = owner.sub;
