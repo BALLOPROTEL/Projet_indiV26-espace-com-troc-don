@@ -92,8 +92,6 @@ export function createConversationBrowserActions({base,listing,evaluate,waitUnti
       'return JSON.stringify(rows)==='+JSON.stringify(JSON.stringify(rows))+'&&!!'+composer+';})()';
   }
   async function observed(start,path,status){
-    await waitUntil('J00.5 browser response '+status+' '+path,
-      'true',1);
     assert.ok(apiResponses.slice(start).some(r=>r.path===path&&r.status===status),'Missing browser HTTP '+status+' '+path);
   }
   async function select(conversation,actor,expected,start){
@@ -136,7 +134,7 @@ export function createConversationBrowserActions({base,listing,evaluate,waitUnti
     openOutside:async(target,expected)=>{
       const start=apiResponses.length;
       await journeyOpen('/messages','.pm-conversations','J00.5 outside participant');
-      await waitUntil('J00.5 outside conversation list loaded',auth+'&&!!'+root+'&&!'+root+'.querySelector(".pm-conversations__list [role=status], [role=alert]")',120);
+      await waitUntil('J00.5 outside conversation list loaded',auth+'&&!!'+root+'&&!'+root+'.querySelector(".pm-conversations__list [role=status], .pm-conversations__messages [role=status], [role=alert]")&&[...document.querySelectorAll(".pm-conversation-preview strong")].every(e=>e.textContent.trim()!=="Annonce")',120);
       await observed(start,'/api/conversations',200);
       const forbidden=[target.title,...expected.map(m=>m.body)];
       assert.equal(await evaluate('(()=>{const text='+root+'?.innerText??"";return '+JSON.stringify(forbidden)+'.some(x=>text.includes(x));})()'),false,'Private content visible to third account');
