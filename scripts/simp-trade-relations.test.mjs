@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyCompletedTrade, verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents } from './simp-trade-relations.mjs';
+import { verifyCompletedTrade, verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents, verifyConcurrentConfirmation, verifySingleCompletionEvent } from './simp-trade-relations.mjs';
 
 const owner = { sub: 'owner' };
 const requester = { sub: 'requester' };
@@ -180,4 +180,92 @@ test('competing events identify both resolved proposals and exactly one transact
   const duplicateId=structuredClone(rejected);
   duplicateId.event.eventId=accepted.event.eventId;
   assert.throws(()=>verifyCompetingEvents([accepted,duplicateId],race,owner));
+});
+
+function confirmationFixture(options={}) {
+  const loser={sub:'loser'};
+  const active={...transaction,offeredListingId:null,status:'IN_PROGRESS',
+    ownerConfirmedAt:null,requesterConfirmedAt:null,completedAt:null};
+  const completed={...active,status:'COMPLETED',ownerConfirmedAt:'2026-01-01T10:00:00Z',
+    requesterConfirmedAt:'2026-01-01T10:00:00Z',completedAt:'2026-01-01T10:00:01Z'};
+  const calls=[];
+  let release;
+  const barrier=new Promise(resolve=>{release=resolve;});
+  const confirm=async(actor,id)=>{
+    assert.equal(id,active.id);
+    calls.push(actor.sub);
+    if(calls.length===2)release();
+    await barrier;
+    const partial=options.firstPartial===actor.sub||options.neitherCompleted;
+    const body=partial?{...completed,status:'IN_PROGRESS',completedAt:null,
+      [actor===owner?'requesterConfirmedAt':'ownerConfirmedAt']:null}:{...completed};
+    if(options.wrongResponseId)body.id='wrong';
+    if(options.missingOwnConfirmation)body[actor===owner?'ownerConfirmedAt':'requesterConfirmedAt']=null;
+    return {status:options.httpStatus??201,body};
+  };
+  const read=async(actor,path)=>{
+    assert.equal(path,'/api/transactions/me');
+    if(actor===loser)return options.loserSees?[completed]:[];
+    const row={...completed,...options.persistedPatch};
+    return options.duplicate&&actor===owner?[row,row]:[row];
+  };
+  const listingState=async id=>({id,ownerId:owner.sub,status:'APPROVED',
+    availabilityStatus:calls.length?(options.finalAvailability??'COMPLETED'):(options.initialAvailability??'RESERVED')});
+  return {input:{confirm,read,listingState,owner,winner:requester,loser,transaction:active},completed,calls};
+}
+
+test('simultaneous confirmations persist both actors and complete one donation',async()=>{
+  for(const firstPartial of [undefined,owner.sub,requester.sub]){
+    const {input,completed,calls}=confirmationFixture({firstPartial});
+    assert.deepEqual(await verifyConcurrentConfirmation(input),completed);
+    assert.deepEqual(calls,[owner.sub,requester.sub]);
+  }
+});
+
+test('confirmation evidence rejects invalid responses and persisted states',async()=>{
+  for(const options of [
+    {httpStatus:409},{wrongResponseId:true},{missingOwnConfirmation:true},{neitherCompleted:true},
+    {duplicate:true},{loserSees:true},{finalAvailability:'RESERVED'},
+    {persistedPatch:{status:'IN_PROGRESS'}},{persistedPatch:{ownerConfirmedAt:null}},
+    {persistedPatch:{requesterConfirmedAt:'invalid'}},{persistedPatch:{completedAt:null}},
+  ]){
+    await assert.rejects(verifyConcurrentConfirmation(confirmationFixture(options).input));
+  }
+});
+
+test('confirmation requires valid unconfirmed donation before mutation',async()=>{
+  for(const mutate of [
+    input=>{input.loser=input.winner;},
+    input=>{input.transaction.status='COMPLETED';},
+    input=>{input.transaction.requesterId='other';},
+    input=>{input.transaction.ownerConfirmedAt='2026-01-01';},
+    input=>{input.transaction.offeredListingId='trade';},
+  ]){
+    const {input,calls}=confirmationFixture();
+    mutate(input);
+    await assert.rejects(verifyConcurrentConfirmation(input));
+    assert.equal(calls.length,0);
+  }
+  const {input,calls}=confirmationFixture({initialAvailability:'AVAILABLE'});
+  await assert.rejects(verifyConcurrentConfirmation(input));
+  assert.equal(calls.length,0);
+});
+
+test('completion event matches exact donation identity and occurs once',()=>{
+  const {completed}=confirmationFixture();
+  const entry={event:{type:'transaction.completed',eventId:'completion-1',data:{
+    transactionId:completed.id,proposalId:completed.proposalId,targetListingId:completed.targetListingId,
+    offeredListingId:completed.offeredListingId,ownerId:completed.ownerId,requesterId:completed.requesterId,
+  }}};
+  assert.equal(verifySingleCompletionEvent([],completed),false);
+  assert.equal(verifySingleCompletionEvent([entry,{event:{type:'proposal.accepted'}}],completed),true);
+  assert.throws(()=>verifySingleCompletionEvent([entry,entry],completed));
+  for(const field of ['transactionId','proposalId','offeredListingId','ownerId','requesterId']){
+    const wrong=structuredClone(entry);
+    wrong.event.data[field]='wrong';
+    assert.throws(()=>verifySingleCompletionEvent([wrong],completed));
+  }
+  const noId=structuredClone(entry);
+  delete noId.event.eventId;
+  assert.throws(()=>verifySingleCompletionEvent([noId],completed));
 });
