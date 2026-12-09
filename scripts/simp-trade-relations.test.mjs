@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyCompletedTrade, verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents, verifyConcurrentConfirmation, verifySingleCompletionEvent } from './simp-trade-relations.mjs';
+import { verifyCompletedTrade, verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents, verifyConcurrentConfirmation, verifySingleCompletionEvent, verifyCompletedReloads } from './simp-trade-relations.mjs';
 
 const owner = { sub: 'owner' };
 const requester = { sub: 'requester' };
@@ -268,4 +268,76 @@ test('completion event matches exact donation identity and occurs once',()=>{
   const noId=structuredClone(entry);
   delete noId.event.eventId;
   assert.throws(()=>verifySingleCompletionEvent([noId],completed));
+});
+
+function reloadFixture(options={}){
+  const donated={id:'donated',title:'Donation'};
+  const traded={id:targetId,title:'Trade'};
+  const offered={id:offeredId,title:'Offer'};
+  const donProposal={...proposal,id:'don-proposal',targetListingId:donated.id,
+    offeredListingId:null,type:'DONATION_REQUEST'};
+  const donTransaction={...transaction,id:'don-transaction',proposalId:donProposal.id,
+    targetListingId:donated.id,offeredListingId:null};
+  const calls=[];
+  const read=async(actor,path)=>{
+    const after=calls.length>0;
+    if(path.startsWith('/api/proposals/')){
+      const rows=[donProposal,proposal].map(row=>({...row}));
+      if(after&&options.changedProposal)rows[0].message='changed';
+      if(options.duplicateProposal)rows.push({...rows[0]});
+      return rows;
+    }
+    if(path==='/api/transactions/me'){
+      const rows=[donTransaction,transaction].map(row=>({...row}));
+      if(after&&options.changedTimestamp)rows[0].completedAt='2026-01-02';
+      if(options.invalidTimestamp)rows[0].ownerConfirmedAt=null;
+      if(options.duplicateTransaction)rows.push({...rows[0]});
+      if(after&&options.ownerMismatch&&actor===owner)rows[0].id='other';
+      return rows;
+    }
+    const item=[donated,traded,offered].find(x=>path==='/api/listings/'+x.id);
+    assert.ok(item);
+    return {...listing(item.id,item===offered?requester:owner),title:item.title,
+      availabilityStatus:after&&options.changedListing?'RESERVED':'COMPLETED'};
+  };
+  const reload=async(actor,role,cases)=>{
+    calls.push([actor.sub,role]);
+    assert.deepEqual(cases.map(item=>[item.target.id,item.offer?.id??null]),
+      [[donated.id,null],[traded.id,offered.id]]);
+    if(options.failedReload)throw Error('reload failed');
+  };
+  return {input:{read,reload,owner,requester,donated,traded,offered},calls};
+}
+
+test('completed reloads verify both participants with unchanged exact records',async()=>{
+  const {input,calls}=reloadFixture();
+  const result=await verifyCompletedReloads(input);
+  assert.deepEqual(calls,[[owner.sub,'owner'],[requester.sub,'requester']]);
+  assert.equal(result.records.length,2);
+  assert.equal(result.listings.length,3);
+  assert.equal(result.records[0].transaction.status,'COMPLETED');
+});
+
+test('completed reload evidence rejects duplicates, mutation, invalid timestamps and reload failure',async()=>{
+  for(const options of [
+    {duplicateProposal:true},{duplicateTransaction:true},{invalidTimestamp:true},
+    {changedProposal:true},{changedTimestamp:true},{ownerMismatch:true},
+    {changedListing:true},{failedReload:true},
+  ]){
+    const {input}=reloadFixture(options);
+    await assert.rejects(verifyCompletedReloads(input));
+  }
+});
+
+test('completed reloads require distinct actors and fixtures before navigating',async()=>{
+  for(const mutate of [
+    input=>{input.owner=input.requester;},
+    input=>{input.offered=input.traded;},
+    input=>{input.donated.title='';},
+  ]){
+    const {input,calls}=reloadFixture();
+    mutate(input);
+    await assert.rejects(verifyCompletedReloads(input));
+    assert.equal(calls.length,0);
+  }
 });
