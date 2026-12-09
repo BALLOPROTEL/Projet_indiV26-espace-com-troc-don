@@ -157,3 +157,61 @@ export function verifyCompetingEvents(entries, race, owner) {
   assert.notEqual(accepted.eventId, rejected.eventId);
   return true;
 }
+
+/** Both participants confirm the existing donation without replaying either mutation. */
+export async function verifyConcurrentConfirmation({ confirm, read, listingState, owner, winner, loser, transaction }) {
+  assert.ok([owner,winner,loser].every(actor=>actor.sub));
+  assert.equal(new Set([owner.sub,winner.sub,loser.sub]).size,3);
+  assert.ok(transaction.id && transaction.proposalId && transaction.targetListingId);
+  assert.equal(transaction.ownerId,owner.sub);
+  assert.equal(transaction.requesterId,winner.sub);
+  assert.equal(transaction.offeredListingId,null);
+  assert.equal(transaction.status,'IN_PROGRESS');
+  assert.equal(transaction.ownerConfirmedAt,null);
+  assert.equal(transaction.requesterConfirmedAt,null);
+  assert.equal(transaction.completedAt,null);
+  const targetId=transaction.targetListingId;
+  assert.equal((await listingState(targetId)).availabilityStatus,'RESERVED');
+  const results=await Promise.all([confirm(owner,transaction.id),confirm(winner,transaction.id)]);
+  assert.deepEqual(results.map(result=>result.status),[201,201]);
+  const identity=['id','proposalId','targetListingId','offeredListingId','ownerId','requesterId'];
+  for(const [index,result] of results.entries()){
+    for(const key of identity)assert.equal(result.body[key],transaction[key]);
+    assert.ok(['IN_PROGRESS','COMPLETED'].includes(result.body.status));
+    assert.ok(result.body[index===0?'ownerConfirmedAt':'requesterConfirmedAt']);
+  }
+  assert.ok(results.some(result=>result.body.status==='COMPLETED'),'At least one confirmation must observe completion');
+  const [ownerRows,winnerRows,loserRows]=await Promise.all(
+    [owner,winner,loser].map(actor=>read(actor,'/api/transactions/me')));
+  const forTarget=rows=>rows.filter(row=>row.targetListingId===targetId);
+  const records=forTarget(ownerRows);
+  assert.equal(records.length,1);
+  const completed=records[0];
+  for(const key of identity)assert.equal(completed[key],transaction[key]);
+  assert.equal(completed.status,'COMPLETED');
+  for(const key of ['ownerConfirmedAt','requesterConfirmedAt','completedAt']){
+    assert.ok(typeof completed[key]==='string'&&Number.isFinite(Date.parse(completed[key])),key+' must be persisted');
+  }
+  assert.deepEqual(forTarget(winnerRows),[completed]);
+  assert.deepEqual(forTarget(loserRows),[]);
+  const listing=await listingState(targetId);
+  assert.equal(listing.id,targetId);
+  assert.equal(listing.ownerId,owner.sub);
+  assert.equal(listing.status,'APPROVED');
+  assert.equal(listing.availabilityStatus,'COMPLETED');
+  return completed;
+}
+
+export function verifySingleCompletionEvent(entries,transaction){
+  const relevant=entries.filter(item=>item.event?.type==='transaction.completed'&&
+    item.event.data?.targetListingId===transaction.targetListingId);
+  if(!relevant.length)return false;
+  assert.equal(relevant.length,1,'Exactly one completion event');
+  const event=relevant[0].event;
+  assert.ok(event.eventId);
+  assert.equal(event.data.transactionId,transaction.id);
+  for(const key of ['proposalId','targetListingId','offeredListingId','ownerId','requesterId']){
+    assert.equal(event.data[key],transaction[key]);
+  }
+  return true;
+}
