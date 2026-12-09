@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents } from './simp-trade-relations.mjs';
+import { verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents, verifyConcurrentConfirmation, verifySingleCompletionEvent } from './simp-trade-relations.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'Refusing M8-C against a non-isolated Compose project');
@@ -525,6 +525,35 @@ async function run() {
   await poll('competing donation acceptance and auto-rejection', async () =>
     verifyCompetingEvents(await recent(), race, competingOwner));
   say('J00.4 competing donation proposals: one 201/one 409, ACCEPTED/REJECTED, one transaction, RESERVED, events: PASS');
+
+  const winner = requesters.find(actor=>actor.sub===race.winner.requesterId);
+  const loser = requesters.find(actor=>actor.sub===race.loser.requesterId);
+  const confirmDonation = async (actor,id) => {
+    // The existing call helper enforces HTTP 201 and a bounded request timeout.
+    assert.match(id, /^c[a-z0-9]{24}$/, 'Expected synthetic transaction CUID');
+    const body = await call(gateway, '/api/transactions/' + id + '/confirm', {
+      method: 'POST', headers: jwtHeader(actor), expected: 201, redirect: 'error',
+    });
+    return { status: 201, body };
+  };
+  await call(gateway, '/api/transactions/' + race.transaction.id + '/confirm', {
+    method: 'POST', headers: jwtHeader(loser), expected: 403,
+  });
+  const completed = await verifyConcurrentConfirmation({
+    owner: competingOwner, winner, loser, transaction: race.transaction, listingState,
+    confirm: confirmDonation,
+    read: (actor,route) => call(gateway, route, { headers: jwtHeader(actor) }),
+  });
+  for (const actor of [competingOwner,winner]) {
+    await call(gateway, '/api/transactions/' + completed.id + '/confirm', {
+      method: 'POST', headers: jwtHeader(actor), expected: 409,
+    });
+  }
+  await poll('competing DON completion notification',async () =>
+    verifySingleCompletionEvent(await recent(),completed));
+  await delay(700);
+  assert.equal(verifySingleCompletionEvent(await recent(),completed),true);
+  say('J00.4 simultaneous DON confirmations: two 201, COMPLETED, timestamps persisted, loser isolated, one completion event, replay 409: PASS');
 
   const beforeRestartSub = owner.sub;
   compose('restart', 'keycloak');
