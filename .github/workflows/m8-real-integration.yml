@@ -23,6 +23,7 @@ on:
       - 'scripts/j006-order-history*.mjs'
       - 'scripts/j006-stock-reservation*.mjs'
       - 'scripts/j006-commerce-coherence*.mjs'
+      - 'scripts/j007-editorial-rbac*.mjs'
       - 'scripts/lot9bf-media-certification.mjs'
       - 'scripts/simp-listing-rejections*.mjs'
       - 'scripts/simp-trade-relations*.mjs'
