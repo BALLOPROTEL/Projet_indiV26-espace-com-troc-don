@@ -295,6 +295,17 @@ jobs:
             --test-reporter-destination=reports/sonar/j007-fanzine-lifecycle.lcov \
             scripts/j007-fanzine-lifecycle.test.mjs
           cat reports/sonar/j007-fanzine-lifecycle.lcov >> reports/sonar/tools.lcov
+      - name: Test festival lifecycle browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j007-festival-lifecycle.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j007-festival-lifecycle.lcov \
+            scripts/j007-festival-lifecycle.test.mjs
+          cat reports/sonar/j007-festival-lifecycle.lcov >> reports/sonar/tools.lcov
       - name: Test release evidence gate and measure coverage
         run: |
           set -euo pipefail
