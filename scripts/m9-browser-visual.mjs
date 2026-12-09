@@ -22,6 +22,7 @@ import { runJ005Conversations, createConversationBrowserActions } from './j005-c
 import { runJ005Notifications, createNotificationBrowserActions } from './j005-notifications.mjs';
 import { runJ006AdminDraft, createAdminDraftBrowserActions } from './j006-admin-draft.mjs';
 import { runJ006ProductLifecycle, createProductLifecycleBrowserActions } from './j006-product-lifecycle.mjs';
+import { runJ006Cart, createCartBrowserActions } from './j006-cart-browser.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2410,7 +2411,7 @@ try {
       issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
       browserToken, png: enrichedPng(90),
     });
-    await runJ00ShopCatalog({
+    const cartFixture = await runJ00ShopCatalog({
       projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
       seed: shopSeed, command, journeyOpen, evaluate, waitUntil, journeyScreenshot,
     });
@@ -2434,6 +2435,20 @@ try {
       issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
       journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
       logoutAndRelogin: () => journeySwitchUser('demo-user'),
+    });
+    await runJ006Cart({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base, fixture: cartFixture,
+      member: await browserToken('demo-user'), other: await browserToken('demo-requester'),
+      read: browserApi,
+      readProduct: async slug => {
+        assert.equal(slug,cartFixture.slug);
+        const response = await fetch(browserGateway + '/api/products/' + encodeURIComponent(slug), {redirect:'error',signal:AbortSignal.timeout(12000)});
+        assert.equal(response.status,200);
+        return response.json();
+      },
+      ...createCartBrowserActions({
+        base,fixture:cartFixture,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+      }),
     });
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
