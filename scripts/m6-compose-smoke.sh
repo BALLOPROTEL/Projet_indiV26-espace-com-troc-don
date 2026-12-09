@@ -92,6 +92,19 @@ NODE
   echo "Disposable integration requester prepared with USER role."
 fi
 
+# J00.6-E: shorten the real TTL only in the explicitly selected disposable browser CI.
+if [[ "${J006_RUN_EXPIRY:-false}" == "true" ]]; then
+  if [[ "${M8_RUN_INTEGRATION:-false}" != "true" ||
+        "${M9_RUN_WORKFLOWS:-false}" != "true" ||
+        "${M9_RUN_BROWSER:-false}" != "true" ||
+        "${M6_CI_CAPTURE_IMAGES:-false}" == "true" ]]; then
+    echo "[FAIL] J006 expiry requires isolated integration/browser CI without image capture." >&2
+    exit 1
+  fi
+  printf 'services:\n  catalog-service:\n    environment:\n      PRODUCT_RESERVATION_TTL_SECONDS: "60"\n' > "${smoke_dir}/j006-stock.override.yaml"
+  compose_args+=(-f "${smoke_dir}/j006-stock.override.yaml")
+fi
+
 echo "=== M6 isolated Compose smoke ==="
 docker compose "${compose_args[@]}" up -d --build
 
