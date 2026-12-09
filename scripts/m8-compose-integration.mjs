@@ -551,26 +551,34 @@ async function run() {
       assert.equal(process.env.COMPOSE_PROJECT_NAME,'projet-indiv26-m6-ci');
       assert.equal(ids.length,2);
       assert.ok(ids.every(id=>/^[a-z0-9]+$/i.test(id)));
-      const source = `
-        const { PrismaClient } = require('./generated/prisma');
-        const prisma = new PrismaClient();
-        (async () => {
-          try {
-            const rows = await prisma.productStockReservation.findMany({
-              where: {orderId: {in: JSON.parse(process.env.J006_ORDER_IDS)}},
-              orderBy: {orderId:'asc'},
-              select: {id:true,orderId:true,status:true,expiresAt:true,
-                items:{select:{productId:true,variantId:true,quantity:true}}},
-            });
-            process.stdout.write(JSON.stringify(rows));
-          } finally {
-            await prisma.$disconnect();
+      // Fixed executable and command arguments; IDs are data on stdin only.
+      // The hosted Linux integration runner installs Docker at /usr/bin/docker.
+      return JSON.parse(execFileSync('/usr/bin/docker', [
+        'compose','--project-name','projet-indiv26-m6-ci','-f','compose.yaml',
+        'exec','-T','catalog-service','node','-e',`
+          const { readFileSync } = require('node:fs');
+          const { PrismaClient } = require('./generated/prisma');
+          const ids = JSON.parse(readFileSync(0, 'utf8'));
+          if (!Array.isArray(ids) || ids.length !== 2 ||
+              !ids.every(id => typeof id === 'string' && /^[a-z0-9]+$/i.test(id))) {
+            throw new Error('Invalid synthetic reservation IDs');
           }
-        })().catch(() => {process.stderr.write('J006 reservation snapshot failed\\n');process.exitCode=1;});
-      `;
-      return JSON.parse(execFileSync('docker',
-        ['compose','-f','compose.yaml','exec','-T','-e','J006_ORDER_IDS='+JSON.stringify(ids),'catalog-service','node','-'],
-        {input:source,encoding:'utf8',stdio:['pipe','pipe','inherit'],timeout:60000}));
+          const prisma = new PrismaClient();
+          (async () => {
+            try {
+              const rows = await prisma.productStockReservation.findMany({
+                where: {orderId: {in: ids}},
+                orderBy: {orderId:'asc'},
+                select: {id:true,orderId:true,status:true,expiresAt:true,
+                  items:{select:{productId:true,variantId:true,quantity:true}}},
+              });
+              process.stdout.write(JSON.stringify(rows));
+            } finally {
+              await prisma.$disconnect();
+            }
+          })().catch(() => {process.stderr.write('J006 reservation snapshot failed\\n');process.exitCode=1;});
+        `,
+      ], {input:JSON.stringify(ids),encoding:'utf8',stdio:['pipe','pipe','inherit'],timeout:60000}));
     },
   });
 
