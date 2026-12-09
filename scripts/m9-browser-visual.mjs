@@ -24,6 +24,7 @@ import { runJ006AdminDraft, createAdminDraftBrowserActions } from './j006-admin-
 import { runJ006ProductLifecycle, createProductLifecycleBrowserActions } from './j006-product-lifecycle.mjs';
 import { runJ006Cart, createCartBrowserActions } from './j006-cart-browser.mjs';
 import { runJ006OrderHistory, createOrderHistoryBrowserActions } from './j006-order-history.mjs';
+import { runJ006StockReservation, createStockReservationBrowserActions } from './j006-stock-reservation.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2451,7 +2452,7 @@ try {
         base,fixture:cartFixture,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
       }),
     });
-    await runJ006OrderHistory({
+    const orderDraft = await runJ006OrderHistory({
       projectName: process.env.COMPOSE_PROJECT_NAME, base, fixture: cartFixture,
       member: await browserToken('demo-user'), other: await browserToken('demo-requester'),
       read: browserApi,
@@ -2468,6 +2469,34 @@ try {
         base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
       }),
     });
+    if (process.env.J006_RUN_EXPIRY === 'true') {
+      await runJ006StockReservation({
+        projectName: process.env.COMPOSE_PROJECT_NAME, base, fixture: cartFixture,
+        member: await browserToken('demo-user'), other: await browserToken('demo-requester'), draft: orderDraft,
+        read: browserApi,
+        readProduct: async slug => {
+          assert.equal(slug,cartFixture.slug);
+          const response = await fetch(browserGateway + '/api/products/' + encodeURIComponent(slug), {redirect:'error',signal:AbortSignal.timeout(12000)});
+          assert.equal(response.status,200);
+          return response.json();
+        },
+        requestAction: async (actor,path,status) => {
+          assert.match(path,/^\/api\/orders\/[a-z0-9]+\/(reserve|cancel)$/i);
+          const response=await fetch(browserGateway+path,{method:'POST',headers:{authorization:'Bearer '+actor.value},redirect:'error',signal:AbortSignal.timeout(12000)});
+          assert.equal(response.status,status);
+          return response.json();
+        },
+        cart: createCartBrowserActions({
+          base,fixture:cartFixture,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+        }),
+        checkout: createOrderHistoryBrowserActions({
+          base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
+        }),
+        ...createStockReservationBrowserActions({
+          base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
+        }),
+      });
+    }
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
     if (process.env.FRONT_V2_RUN_HOME === 'true') await runFrontV2HomeJourney();
