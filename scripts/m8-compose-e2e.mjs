@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { verifyConcurrentAcceptance } from './simp-trade-relations.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'Refusing M8-C against a non-isolated Compose project');
@@ -296,9 +297,24 @@ async function run() {
   await call(gateway, '/api/proposals/' + proposal.id + '/accept', {
     method: 'POST', headers: jwtHeader(requester), expected: 403,
   });
-  const transaction = await call(gateway, '/api/proposals/' + proposal.id + '/accept', {
-    method: 'POST', headers: jwtHeader(owner), expected: 201,
+  const transaction = await verifyConcurrentAcceptance({
+    owner, requester, proposal,
+    read: (actor, route) => call(gateway, route, { headers: jwtHeader(actor) }),
+    accept: async id => {
+      // Only a Prisma CUID can be interpolated into this fixed local route.
+      assert.match(id, /^c[a-z0-9]{24}$/, 'Expected synthetic proposal CUID');
+      const endpoint = new URL(gateway);
+      endpoint.pathname = '/api/proposals/' + id + '/accept';
+      assert.equal(endpoint.hostname, '127.0.0.1');
+      assert.equal(endpoint.protocol, 'http:');
+      const response = await fetch(endpoint, {
+        method: 'POST', headers: jwtHeader(owner), redirect: 'error',
+        signal: AbortSignal.timeout(12000),
+      });
+      return { status: response.status, body: await response.json() };
+    },
   });
+  say('J00.4 concurrent same-proposal acceptance: one 201, one 409, one persisted transaction: PASS');
   assert.equal(transaction.ownerId, owner.sub);
   assert.equal(transaction.requesterId, requester.sub);
   assert.equal(transaction.status, 'IN_PROGRESS');
