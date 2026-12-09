@@ -251,6 +251,17 @@ jobs:
             --test-reporter-destination=reports/sonar/j006-order-history.lcov \
             scripts/j006-order-history.test.mjs
           cat reports/sonar/j006-order-history.lcov >> reports/sonar/tools.lcov
+      - name: Test stock reservation browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-stock-reservation.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-stock-reservation.lcov \
+            scripts/j006-stock-reservation.test.mjs
+          cat reports/sonar/j006-stock-reservation.lcov >> reports/sonar/tools.lcov
       - name: Test release evidence gate and measure coverage
         run: |
           set -euo pipefail
