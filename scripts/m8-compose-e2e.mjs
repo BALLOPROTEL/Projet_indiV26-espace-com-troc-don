@@ -77,7 +77,7 @@ const { PrismaClient } = require('./generated/prisma');
       [process.env.M8_TARGET, process.env.M8_OWNER, 'TRADE'],
       [process.env.M8_OFFER, process.env.M8_REQUESTER, 'TRADE'],
       [process.env.M8_RECOVERY, process.env.M8_OWNER, 'DONATION'],
-      [process.env.M8_COMPETING, process.env.M8_OWNER, 'DONATION'],
+      [process.env.M8_COMPETING, process.env.M8_REQUESTER, 'DONATION'],
     ]) {
       await prisma.listing.create({
         data: { id, ownerId, operationType, title: 'M8-C E2E disposable listing',
@@ -508,20 +508,22 @@ async function run() {
   assert.equal(recoveredProposal.targetListingId, recoveryTarget);
   say('Catalog outage -> HTTP 502; recovery -> authorized proposal succeeds: PASS');
 
-  // Separate donation fixture: both requests exist before either is accepted.
-  const requesters = [requester, other];
+  // Keep the browser suite's demo-user proposal quota unchanged: this actor
+  // owns the separate donation while the other two actors submit requests.
+  const competingOwner = requester;
+  const requesters = [owner, other];
   const proposals = await Promise.all(requesters.map(actor=>call(gateway, '/api/proposals', {
     method: 'POST', headers: jsonHeaders(actor),
     body: JSON.stringify({ targetListingId: competingTarget, type: 'DONATION_REQUEST' }),
     expected: 201,
   })));
   const race = await verifyCompetingAcceptance({
-    owner, requesters, proposals, listingState,
-    accept: id => acceptProposal(owner, id),
+    owner: competingOwner, requesters, proposals, listingState,
+    accept: id => acceptProposal(competingOwner, id),
     read: (actor, route) => call(gateway, route, { headers: jwtHeader(actor) }),
   });
   await poll('competing donation acceptance and auto-rejection', async () =>
-    verifyCompetingEvents(await recent(), race, owner));
+    verifyCompetingEvents(await recent(), race, competingOwner));
   say('J00.4 competing donation proposals: one 201/one 409, ACCEPTED/REJECTED, one transaction, RESERVED, events: PASS');
 
   const beforeRestartSub = owner.sub;
