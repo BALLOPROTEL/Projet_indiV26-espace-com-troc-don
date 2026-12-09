@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runJ005Favorites } from './j005-favorites.mjs';
+import { runJ005Favorites, createFavoriteBrowserActions } from './j005-favorites.mjs';
 
 function fixture(options={}){
   const listing={id:'listing-1',title:'Synthetic favorite',status:'APPROVED'};
@@ -59,4 +59,65 @@ test('rejects non-disposable project and invalid actor or listing before UI acti
     await assert.rejects(runJ005Favorites(input));
     assert.equal(calls.length,0);
   }
+});
+
+function browserFixture(options={}){
+  const member={sub:'member',username:'demo-user'},other={sub:'other',username:'demo-requester'};
+  const apiResponses=[],calls=[];
+  const path='/api/favorites/listing-1';
+  const record=(path,status)=>{if(!options.noResponse)apiResponses.push({path,status});};
+  const deps={
+    base:'http://localhost:13001',listing:{id:'listing-1',title:'Synthetic favorite'},member,other,apiResponses,
+    journeyOpen:async(route,...args)=>{
+      calls.push(['open',route,...args]);
+      record(route==='/favoris'?'/api/favorites':path,200);
+    },
+    waitUntil:async(label,predicate,attempts)=>calls.push(['wait',label,predicate,attempts]),
+    evaluate:async expression=>{
+      calls.push(['eval',expression]);
+      if(expression==='performance.timeOrigin')return options.badOrigin?0:1000;
+      record(path,expression.includes('const b=')?200:201);
+      return !options.disabled;
+    },
+    command:async (...args)=>{calls.push(['command',...args]);record('/api/favorites',200);},
+    journeySwitchUser:async name=>calls.push(['switch',name]),
+    journeyScreenshot:async name=>calls.push(['shot',name]),
+  };
+  return {actions:createFavoriteBrowserActions(deps),calls,member,other};
+}
+
+test('real browser bindings require exact links, authenticated controls and fresh responses',async()=>{
+  const {actions,calls,member,other}=browserFixture();
+  await actions.openDetail(false);
+  await actions.clickDetail(true);
+  await actions.openFavorites(true);
+  await actions.reload(true);
+  await actions.switchUser(other);
+  await actions.openFavorites(false);
+  await actions.switchUser(member);
+  await actions.openFavorites(true);
+  await actions.clickRemove();
+  await actions.reload(false);
+  await actions.screenshot('evidence');
+  assert.ok(calls.some(c=>c[0]==='wait'&&c[2].includes('performance.timeOrigin>1000')&&c[2].includes('==="reload"')));
+  assert.ok(calls.some(c=>c[0]==='wait'&&c[2].includes('Synthetic favorite')&&c[2].includes('listing-1')));
+  assert.ok(calls.some(c=>c[0]==='eval'&&c[1].includes('Retirer des favoris')&&c[1].includes('listing-1')));
+  assert.deepEqual(calls.filter(c=>c[0]==='switch').map(c=>c[1]),['demo-requester','demo-user']);
+  assert.deepEqual(calls.filter(c=>c[0]==='command'),[
+    ['command','Page.reload',{ignoreCache:true}],['command','Page.reload',{ignoreCache:true}],
+  ]);
+});
+
+test('browser bindings fail closed when fresh response or enabled control is absent',async()=>{
+  const {actions}=browserFixture({noResponse:true});
+  for(const operation of [
+    ()=>actions.openDetail(false),()=>actions.openFavorites(true),
+    ()=>actions.clickDetail(true),()=>actions.clickRemove(),()=>actions.reload(true),
+  ])await assert.rejects(operation(),/Missing fresh browser HTTP/);
+  const disabled=browserFixture({disabled:true}).actions;
+  await assert.rejects(disabled.clickDetail(true),/Missing enabled/);
+  await assert.rejects(disabled.clickRemove(),/Missing exact/);
+  await assert.rejects(actions.clickDetail(false));
+  await assert.rejects(actions.switchUser({sub:'unexpected'}));
+  await assert.rejects(browserFixture({badOrigin:true}).actions.reload(true));
 });
