@@ -17,6 +17,7 @@ import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
 import { verifyCompletedTrade, verifyCompletedReloads } from './simp-trade-relations.mjs';
 import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-listing-moderation.mjs';
+import { runJ005Favorites, createFavoriteBrowserActions } from './j005-favorites.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -1287,6 +1288,15 @@ async function runEnrichedBrowserJourneys() {
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false });
 
   await journeySwitchUser('demo-user');
+  const favoriteOther = await browserToken('demo-requester');
+  await runJ005Favorites({
+    projectName: process.env.COMPOSE_PROJECT_NAME, listing: donated,
+    member: requesterToken, other: favoriteOther, read: browserApi,
+    ...createFavoriteBrowserActions({
+      base, listing: donated, member: requesterToken, other: favoriteOther,
+      evaluate, waitUntil, command, journeyOpen, journeySwitchUser, journeyScreenshot, apiResponses,
+    }),
+  });
   await runJ00SelfReportBlock(offered);
   await runJ00ReportReview(donated, requesterToken);
   await runJ00ReportReview(traded, requesterToken, 'DISMISSED');
