@@ -20,6 +20,7 @@ import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-
 import { runJ005Favorites, createFavoriteBrowserActions } from './j005-favorites.mjs';
 import { runJ005Conversations, createConversationBrowserActions } from './j005-conversations.mjs';
 import { runJ005Notifications, createNotificationBrowserActions } from './j005-notifications.mjs';
+import { runJ006AdminDraft, createAdminDraftBrowserActions } from './j006-admin-draft.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2337,6 +2338,24 @@ async function runAdminDashboardBrowser() {
     'F5 mobile dashboard must not overflow horizontally: ' + JSON.stringify(dimensions));
   await journeyScreenshot('f5-admin-summary-catalog-mobile');
   console.log('[FRONT-V2/F5] Chrome: MODERATOR denied, ADMIN Catalog totals verified, desktop/mobile PASS');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
+  });
+  const suffix = randomUUID().slice(0,8);
+  await runJ006AdminDraft({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base,
+    admin: adminToken, member: await browserToken('demo-user'),
+    moderator: await browserToken('demo-moderator'),
+    fixture: {
+      slug: 'j006-'+suffix, name: 'Recette J006 '+suffix,
+      category: 'J006 '+suffix, description: 'Produit synthétique réservé à la recette navigateur.',
+      sku: 'J006-'+suffix.toUpperCase(),
+    },
+    read: browserApi,
+    ...createAdminDraftBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
 }
 
 try {
