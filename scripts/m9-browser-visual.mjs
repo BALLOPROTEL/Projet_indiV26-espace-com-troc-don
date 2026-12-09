@@ -21,6 +21,7 @@ import { runJ005Favorites, createFavoriteBrowserActions } from './j005-favorites
 import { runJ005Conversations, createConversationBrowserActions } from './j005-conversations.mjs';
 import { runJ005Notifications, createNotificationBrowserActions } from './j005-notifications.mjs';
 import { runJ006AdminDraft, createAdminDraftBrowserActions } from './j006-admin-draft.mjs';
+import { runJ006ProductLifecycle, createProductLifecycleBrowserActions } from './j006-product-lifecycle.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2342,7 +2343,7 @@ async function runAdminDashboardBrowser() {
     width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
   });
   const suffix = randomUUID().slice(0,8);
-  await runJ006AdminDraft({
+  const draft = await runJ006AdminDraft({
     projectName: process.env.COMPOSE_PROJECT_NAME, base,
     admin: adminToken, member: await browserToken('demo-user'),
     moderator: await browserToken('demo-moderator'),
@@ -2354,6 +2355,29 @@ async function runAdminDashboardBrowser() {
     read: browserApi,
     ...createAdminDraftBrowserActions({
       base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
+  const imageBytes = enrichedPng(174);
+  const imagePath = join(profileDir, 'j006-product.png');
+  writeFileSync(imagePath, imageBytes);
+  await runJ006ProductLifecycle({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, admin: adminToken, draft,
+    read: browserApi, imageBytes,
+    readPublic: async (slug, status) => {
+      assert.equal(slug, draft.slug);
+      const response = await fetch(browserGateway + '/api/products/' + encodeURIComponent(slug), {redirect:'error',signal:AbortSignal.timeout(12000)});
+      assert.equal(response.status,status);
+      return status===404?null:response.json();
+    },
+    readImage: async path => {
+      assert.match(path,/^\/api\/products\/[a-z0-9]+\/images\/[a-z0-9]+\/content$/i);
+      const response = await fetch(browserGateway + path,{redirect:'error',signal:AbortSignal.timeout(12000)});
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('content-type')?.split(';')[0],'image/png');
+      return Buffer.from(await response.arrayBuffer());
+    },
+    ...createProductLifecycleBrowserActions({
+      draft,imagePath,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
     }),
   });
 }

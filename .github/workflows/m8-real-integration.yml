@@ -18,6 +18,7 @@ on:
       - 'scripts/j005-conversations*.mjs'
       - 'scripts/j005-notifications*.mjs'
       - 'scripts/j006-admin-draft*.mjs'
+      - 'scripts/j006-product-lifecycle*.mjs'
       - 'scripts/lot9bf-media-certification.mjs'
       - 'scripts/simp-listing-rejections*.mjs'
       - 'scripts/simp-trade-relations*.mjs'
