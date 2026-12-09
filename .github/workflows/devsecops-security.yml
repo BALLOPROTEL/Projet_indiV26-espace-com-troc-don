@@ -330,8 +330,11 @@ jobs:
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=600
 
-      - name: Report failed Quality Gate conditions
-        if: failure()
+      # A passing gate can still report new maintainability issues. Preserve the
+      # existing failure diagnostics and collect the same safe metadata on PR success.
+      - name: Report Quality Gate conditions and PR issue metadata
+        if: failure() || (success() && github.event_name == 'pull_request')
+        continue-on-error: true
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
