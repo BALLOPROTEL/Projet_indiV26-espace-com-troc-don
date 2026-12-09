@@ -240,6 +240,17 @@ jobs:
             --test-reporter-destination=reports/sonar/j006-cart-browser.lcov \
             scripts/j006-cart-browser.test.mjs
           cat reports/sonar/j006-cart-browser.lcov >> reports/sonar/tools.lcov
+      - name: Test order history browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-order-history.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-order-history.lcov \
+            scripts/j006-order-history.test.mjs
+          cat reports/sonar/j006-order-history.lcov >> reports/sonar/tools.lcov
       - name: Test release evidence gate and measure coverage
         run: |
           set -euo pipefail
