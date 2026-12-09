@@ -136,3 +136,24 @@ export async function verifyCompetingAcceptance({ accept, read, listingState, ow
   assert.equal(listing.availabilityStatus,'RESERVED');
   return { transaction, winner, loser };
 }
+
+/** Return false only while events are pending; reject contradictory persisted evidence. */
+export function verifyCompetingEvents(entries, race, owner) {
+  const relevant = entries.filter(item=>item.event?.data?.targetListingId===race.winner.targetListingId &&
+    ['proposal.accepted','proposal.rejected'].includes(item.event.type));
+  if (relevant.length < 2) return false;
+  assert.equal(relevant.length, 2, 'Exactly one acceptance and one rejection event');
+  const accepted = relevant.find(item=>item.event.type==='proposal.accepted')?.event;
+  const rejected = relevant.find(item=>item.event.type==='proposal.rejected')?.event;
+  assert.ok(accepted && rejected, 'Both event types required');
+  assert.equal(accepted.data.proposalId, race.winner.id);
+  assert.equal(accepted.data.transactionId, race.transaction.id);
+  assert.equal(accepted.data.requesterId, race.winner.requesterId);
+  assert.equal(accepted.data.ownerId, owner.sub);
+  assert.equal(rejected.data.proposalId, race.loser.id);
+  assert.equal(rejected.data.requesterId, race.loser.requesterId);
+  assert.equal(rejected.data.ownerId, owner.sub);
+  assert.ok(accepted.eventId && rejected.eventId);
+  assert.notEqual(accepted.eventId, rejected.eventId);
+  return true;
+}
