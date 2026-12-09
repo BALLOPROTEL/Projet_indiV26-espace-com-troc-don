@@ -26,6 +26,7 @@ import { runJ006Cart, createCartBrowserActions } from './j006-cart-browser.mjs';
 import { runJ006OrderHistory, createOrderHistoryBrowserActions } from './j006-order-history.mjs';
 import { runJ006StockReservation, createStockReservationBrowserActions } from './j006-stock-reservation.mjs';
 import { runJ007EditorialRbac, createEditorialRbacBrowserActions } from './j007-editorial-rbac.mjs';
+import { runJ007Fanzine, createFanzineBrowserActions } from './j007-fanzine-lifecycle.mjs';
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2401,6 +2402,32 @@ async function runAdminDashboardBrowser() {
       await response.text();
     },
     ...createEditorialRbacBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
+  await runJ007Fanzine({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    fixture: {
+      slug: 'j007-fanzine-'+randomUUID().slice(0,8),
+      title: 'Recette Fanzine J007 '+suffix,
+      issueLabel: 'Numéro synthétique J007',
+      excerpt: 'Résumé synthétique réservé à la recette éditoriale.',
+      body: 'Premier paragraphe synthétique du lecteur.\n\nSecond paragraphe synthétique du lecteur.',
+    },
+    admin: await browserToken('demo-admin'), member: await browserToken('demo-user'),
+    read: browserApi,
+    request: async (actor,path,method,status,body) => {
+      assert.match(path,/^\/api\/(?:admin\/)?fanzines(?:\/[a-z0-9-]+(?:\/publish)?)?$/i);
+      const response=await fetch(browserGateway+path,{
+        method,headers:{...(actor?{authorization:'Bearer '+actor.value}:{}),
+          ...(body?{'content-type':'application/json'}:{})},
+        ...(body?{body:JSON.stringify(body)}:{}),
+        redirect:'error',signal:AbortSignal.timeout(12000),
+      });
+      assert.equal(response.status,status,method+' '+path);
+      return status>=400?null:response.json();
+    },
+    ...createFanzineBrowserActions({
       base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
     }),
   });
