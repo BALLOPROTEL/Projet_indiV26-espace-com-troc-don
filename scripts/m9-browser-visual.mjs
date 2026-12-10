@@ -34,8 +34,9 @@ import { createPrivacyFixture } from './j007-privacy-fixture.mjs';
 import { runJ007Privacy, createPrivacyBrowserActions } from './j007-privacy-anonymization.mjs';
 import {runJ008EditorialA11y,createEditorialA11yActions,serializeA11yReport,withEditorialA11yFixtures} from './j008-editorial-a11y.mjs';
 import {runJ008Recovery,createRecoveryActions} from './j008-network-recovery.mjs';
-import {expiryOrigins,withExpiryFixture,createTokenObserver,runExpiryRefresh} from './j242-expiry-refresh.mjs';
+import {expiryOrigins,withExpiryFixture,createTokenObserver,runExpiryRefresh,runRefreshOutage} from './j242-expiry-refresh.mjs';
 let tokenObserver;
+let outageCartRequests=null;
 let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -122,6 +123,10 @@ async function startCdp(port) {
   socket.addEventListener('message', ({ data }) => {
     const msg = JSON.parse(String(data));
     tokenObserver?.observe(msg);
+    if(outageCartRequests!==null&&msg.method==='Network.requestWillBeSent'){
+      const request=msg.params?.request;
+      if(request?.url===new URL('/api/cart',base).href&&request.method==='GET')outageCartRequests++;
+    }
     if (msg.method === 'Network.responseReceived') {
       const response = msg.params?.response;
       if (response?.url?.includes('/api/')) {
@@ -2708,7 +2713,7 @@ try {
       });
       writeFileSync(join(output,'j008-network-recovery-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report},null,2)+'\n');
       console.log('[J00.8-B Chrome] Two populated editorial feed outages and reload, Contact draft retry with one persisted request, atomic export failure and exact JSON retry: PASS');
-      // #242-A runs last, after all existing synthetic journeys.
+      // #242-A/B run last, after all existing synthetic journeys.
       const issuer=process.env.KEYCLOAK_PUBLIC_URL??'http://localhost:18081';
       const endpoint=expiryOrigins(process.env.COMPOSE_PROJECT_NAME,base,browserGateway,issuer);
       await command('Network.enable');
@@ -2720,8 +2725,15 @@ try {
           await waitUntil('J242 prior logout',anonymousHeaderReady(new URL(base).origin),120);
           tokenObserver=createTokenObserver(endpoint,command);
           try{
-            return await runExpiryRefresh({
-              fixture,nextToken:grant=>tokenObserver.next(grant),
+            let latestToken;
+            const nextToken=async grant=>{latestToken=await tokenObserver.next(grant);return latestToken;};
+            const apiStatus=async token=>{
+              const response=await fetch(browserGateway+'/api/cart',{headers:{authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(12000)});
+              await response.body?.cancel();
+              return response.status;
+            };
+            const nominal=await runExpiryRefresh({
+              fixture,nextToken,
               login:async account=>{
                 await journeyOpen('/espace','.gate-card button','J242 isolated fixture sign-in');
                 assert.equal(await evaluate('(()=>{const b=document.querySelector(".gate-card button");if(!b)return false;b.click();return true;})()'),true);
@@ -2730,21 +2742,64 @@ try {
                 const submitted=await command('Runtime.evaluate',{returnByValue:true,expression:'(()=>{if(!('+localLogin+'))return false;const u=document.querySelector("#username"),p=document.querySelector("#password"),f=u.form;if(!f||p.form!==f||new URL(f.action,location.href).origin!==location.origin)return false;u.value='+JSON.stringify(account.username)+';p.value='+JSON.stringify(account.credential)+';f.requestSubmit();return true;})()'});
                 assert.ok(submitted.result?.value===true,'J242 local fixture login submission failed');
               },
-              apiStatus:async token=>{
-                const response=await fetch(browserGateway+'/api/cart',{headers:{authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(12000)});
-                await response.body?.cancel();
-                return response.status;
-              },
+              apiStatus,
               assertAuthenticated:async()=>{
                 await waitUntil('J242 fixture session UI',accountMenuReady(new URL(base).origin)+'&&!!document.querySelector(".marketplace-dashboard")&&document.body.innerText.includes("Session Fixture")',120);
                 assert.equal(await evaluate('!!document.querySelector(".gate-card--denied")'),false);
               },
             });
-          }finally{tokenObserver=undefined;}
+            const documentOrigin=await evaluate('performance.timeOrigin');
+            await evaluate('(()=>{window.__j242Unhandled=0;window.addEventListener("unhandledrejection",()=>{window.__j242Unhandled++;});return true;})()');
+            const sameDocument='performance.timeOrigin==='+documentOrigin;
+            const clickHeader=async selector=>{
+              assert.ok(await evaluate('(()=>{const a=document.querySelector('+JSON.stringify(selector)+');if(!a)return false;a.click();return true;})()'),'J242 expected header link');
+            };
+            const empty='document.querySelector(".pm-cart-empty h2")?.textContent.trim()==="Votre panier est vide"';
+            const blockedSafe='document.querySelector("[role=alert] h2")?.textContent.trim()==="Panier indisponible"||document.querySelector(".pm-cart-empty h1")?.textContent.includes("Connectez-vous")';
+            const network={
+              block:async()=>{outageCartRequests=0;await command('Network.setBlockedURLs',{urls:[endpoint]});},
+              clear:async()=>{await command('Network.setBlockedURLs',{urls:[]});},
+            };
+            const outage=await runRefreshOutage({
+              fixture,old:latestToken,apiStatus,network,
+              waitBlocked:()=>tokenObserver.nextBlockedRefresh(),
+              inspectFailure:async()=>{
+                await sleep(500);
+                const count=await evaluate('window.__j242Unhandled');
+                assert.ok(Number.isInteger(count)&&count>=0,'Missing J242 rejection counter');
+                console.log('[J242-B] Natural blocked refresh, unhandled rejection count: '+count);
+                return {unhandledRejections:count};
+              },
+              readDuringOutage:async()=>{
+                await clickHeader('.pm-header a[href="/panier"]');
+                await waitUntil('J242 blocked cart settles',sameDocument+'&&location.pathname==="/panier"&&('+blockedSafe+'||'+empty+')',120);
+                const safe=await evaluate('('+blockedSafe+')&&!('+empty+')');
+                const cartRequests=outageCartRequests;
+                console.log('[J242-B] Outage cart safe='+safe+'; browser cart requests='+cartRequests);
+                return {safe,cartRequests};
+              },
+              recover:async()=>{
+                outageCartRequests=null;
+                await clickHeader('.pm-header .pm-brand');
+                await waitUntil('J242 home same document',sameDocument+'&&location.pathname==="/"',120);
+                await clickHeader('.pm-header a[href="/panier"]');
+                await waitUntil('J242 recovered cart',sameDocument+'&&location.pathname==="/panier"&&('+empty+'||'+blockedSafe+')',120);
+              },
+              nextToken,
+              inspectAfter:async()=>{
+                await waitUntil('J242 recovery UI settled',sameDocument+'&&location.pathname==="/panier"&&('+empty+'||'+blockedSafe+')',120);
+                return {recovered:await evaluate(empty),sameDocument:await evaluate(sameDocument),unhandledRejections:await evaluate('window.__j242Unhandled')};
+              },
+            });
+            return {nominal,outage};
+          }finally{tokenObserver=undefined;outageCartRequests=null;}
         },
       });
-      writeFileSync(join(output,'j242-expiry-refresh-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport},null,2)+'\n');
+      writeFileSync(join(output,'j242-expiry-refresh-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.nominal},null,2)+'\n');
       console.log('[J242-A Chrome] Natural access token expiry, real renewal, same identity, refreshed API 200 and expired JWT 401: PASS');
+      writeFileSync(join(output,'j242-network-recovery-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.outage},null,2)+'\n');
+      console.log('[J242-B Chrome] Sanitized outcome: '+JSON.stringify(expiryReport.outage));
+      assert.equal(expiryReport.outage.verdict,'PASS','J242-B requires handled rejection, safe blocked read and same-document recovery');
 
     }
   }
