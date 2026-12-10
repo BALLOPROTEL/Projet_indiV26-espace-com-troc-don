@@ -68,7 +68,6 @@ export class PrivacyExecutionService {
 
     if (
       request.subject !== ContactSubject.PRIVACY ||
-      !request.userId ||
       !request.privacyAction ||
       (
         request.privacyAction !== PrivacyAction.ANONYMIZE &&
@@ -100,6 +99,12 @@ export class PrivacyExecutionService {
           request.privacyAction === PrivacyAction.ERASE,
         alreadyCompleted: true,
       };
+    }
+
+    if (!request.userId && !execution?.originalUserId) {
+      throw new ConflictException(
+        'This request is not eligible for anonymization',
+      );
     }
 
     const originalUserId =
