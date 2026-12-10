@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { contactApi } from '../lib/api';
+import { contactApi, userRequestError } from '../lib/api';
 import type {
   ContactReceipt,
   ContactSubject,
@@ -81,9 +81,7 @@ export function ConnectedContactPage({
       setMessage('');
     } catch (reason) {
       setError(
-        reason instanceof Error
-          ? reason.message
-          : 'Impossible d’envoyer votre demande.',
+        userRequestError(reason, 'Impossible de confirmer l’envoi de votre demande. Votre message est conservé. Vérifiez votre connexion avant de réessayer.'),
       );
     } finally {
       setBusy(false);

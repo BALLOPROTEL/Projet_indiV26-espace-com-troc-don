@@ -48,6 +48,12 @@ export class ApiError extends Error {
   }
 }
 
+// Keep explicit HTTP/business errors, but never expose raw browser exceptions
+// (for example "Failed to fetch") in these user-facing recovery messages.
+export function userRequestError(reason: unknown, fallback: string): string {
+  return reason instanceof ApiError ? reason.message : fallback;
+}
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
