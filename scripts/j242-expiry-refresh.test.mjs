@@ -61,7 +61,7 @@ function adminMock({deleteFails=false,restoreFails=false,sessions=1,staleSession
   const client={id:'11111111-1111-1111-1111-111111111111',clientId:'web',publicClient:true,attributes:{'pkce.code.challenge.method':'S256'}};
   const userId='22222222-2222-2222-2222-222222222222';
   const role={name:'USER',id:'role-user'};
-  let current=structuredClone(client),user=null;
+  let current=structuredClone(client),user=null,userReads=0;
   const events=[];
   const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
   const empty=status=>new Response(null,{status});
@@ -81,7 +81,10 @@ function adminMock({deleteFails=false,restoreFails=false,sessions=1,staleSession
       user={...JSON.parse(options.body),id:userId};events.push('user-created');
       return new Response(null,{status:201,headers:{location:issuer+'/admin/realms/projet-indiv26/users/'+userId}});
     }
-    if(p==='/users/'+userId&&method==='GET')return json(wrongIdentity?{...user,username:'other-user'}:user);
+    if(p==='/users/'+userId&&method==='GET'){
+      userReads++;
+      return json(wrongIdentity&&userReads>1?{...user,username:'other-user'}:user);
+    }
     if(p==='/users/'+userId+'/sessions'&&method==='GET')return json(Array.from({length:sessions},(_,i)=>({id:'session-'+i})));
     if(p==='/users/'+userId+'/logout'&&method==='POST'){events.push('dedicated-logout');if(!staleSession)sessions=0;return empty(204);}
     if(p==='/roles/USER')return json(role);
@@ -256,7 +259,8 @@ test('revocation targets only the dedicated fixture and verifies server session 
 test('revocation refuses unexpected session count or identity and verifies cleanup',async()=>{
   for(const options of [{sessions:2},{wrongIdentity:true},{staleSession:true}]){
     const m=adminMock(options);
-    await assert.rejects(withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:f=>f.revoke()}));
+    const expected=options.wrongIdentity?/Revocation must target the dedicated fixture/:options.staleSession?/Dedicated session still active/:/Expected one dedicated active session/;
+    await assert.rejects(withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:f=>f.revoke()}),expected);
     assert.equal(m.events.includes('dedicated-logout'),Boolean(options.staleSession));
     assert.equal(m.user,null);
     assert.ok(restoredAttributesMatch(m.original.attributes,m.current.attributes));
