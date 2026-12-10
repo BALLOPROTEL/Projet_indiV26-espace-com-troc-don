@@ -185,3 +185,37 @@ export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assert
   console.log('[J242-A] Token expiry and renewal assertions passed; fixture cleanup pending');
   return {initialLifespan:initial.exp-initial.iat,renewedLifespan:renewed.exp-renewed.iat,expiryReached:true,identityPreserved:true,initialApi:200,refreshedApi:200,expiredApi:401,verdict:'PASS'};
 }
+
+/** A temporary endpoint outage is not an invalid_grant response. Observe
+ * the automatic rejection first, then a protected read and a real retry.
+ * Return observations before enforcing the regression gate in the caller. */
+export async function runRefreshOutage({fixture,old,apiStatus,network,waitBlocked,inspectFailure,readDuringOutage,recover,nextToken,inspectAfter,now=()=>Math.floor(Date.now()/1000),pause=sleep}){
+  const initial=parseAccessToken(old,fixture);
+  assert.ok(initial.exp>now(),'B requires a still-valid renewed access token');
+  assert.equal(await apiStatus(old),200,'B initial protected API access');
+  let during;
+  let failure;
+  await network.block();
+  try{
+    await waitBlocked();
+    for(let i=0;i<8&&now()<=initial.exp;i++)await pause(500);
+    assert.ok(now()>initial.exp,'B must observe actual expiry');
+    assert.equal(await apiStatus(old),401,'B expired access token must be rejected');
+    failure=await inspectFailure();
+    during=await readDuringOutage();
+  }finally{
+    await network.clear();
+  }
+  await recover();
+  const renewed=await nextToken('refresh_token');
+  const claims=parseAccessToken(renewed,fixture);
+  assert.ok(renewed!==old&&claims.exp>initial.exp,'B recovery requires real renewed token');
+  assert.equal(await apiStatus(renewed),200,'B renewed protected API access');
+  const after=await inspectAfter();
+  const report={blockedRefresh:true,expiredApi:401,recoveredApi:200,identityPreserved:true,unhandledRejections:failure.unhandledRejections,blockedCartRequests:during.cartRequests,blockedUiSafe:during.safe,recoveredUi:after.recovered,sameDocument:after.sameDocument,totalUnhandledRejections:after.unhandledRejections};
+  return {...report,verdict:outagePassed(report)?'PASS':'FAIL'};
+}
+
+export function outagePassed(report){
+  return report.unhandledRejections===0&&report.totalUnhandledRejections===0&&report.blockedCartRequests===0&&report.blockedUiSafe===true&&report.recoveredUi===true&&report.sameDocument===true;
+}
