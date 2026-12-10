@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
-import { readFileSync, mkdirSync, statSync, writeFileSync, mkdtempSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, mkdirSync, statSync, readdirSync, writeFileSync, mkdtempSync, existsSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -33,6 +33,7 @@ import { runJ007Export, createExportBrowserActions, readAccountExportFile, expec
 import { createPrivacyFixture } from './j007-privacy-fixture.mjs';
 import { runJ007Privacy, createPrivacyBrowserActions } from './j007-privacy-anonymization.mjs';
 import {runJ008EditorialA11y,createEditorialA11yActions,serializeA11yReport,withEditorialA11yFixtures} from './j008-editorial-a11y.mjs';
+import {runJ008Recovery,createRecoveryActions} from './j008-network-recovery.mjs';
 let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -2666,10 +2667,44 @@ try {
           assert.equal(response.status,status,'J00.8 fixture '+path);
           return response.json();
         },
-        run:feedTitles=>runJ008EditorialA11y({projectName:process.env.COMPOSE_PROJECT_NAME,base,feedTitles,...createEditorialA11yActions({base,command,evaluate,waitUntil,journeyOpen,journeyScreenshot})}),
+        run:async feedTitles=>{
+          const a11y=await runJ008EditorialA11y({projectName:process.env.COMPOSE_PROJECT_NAME,base,feedTitles,...createEditorialA11yActions({base,command,evaluate,waitUntil,journeyOpen,journeyScreenshot})});
+          writeFileSync(join(output,'j008-editorial-a11y-report.json'),serializeA11yReport(process.env.GITHUB_SHA??null,a11y));
+          console.log('[J00.8-A Chrome] Six editorial/privacy screens, three CSS viewport widths, representative contrast and Tab/Shift+Tab focus: PASS');
+          const dir=join(profileDir,'j008b-export');
+          try{
+            return await runJ008Recovery({
+              projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,
+              admin:await browserToken('demo-admin'),member:await browserToken('demo-user'),feedTitles,
+              read:browserApi,switchUser:journeySwitchUser,screenshot:journeyScreenshot,
+              readPublic:async path=>{
+                assert.ok(['/api/fanzines','/api/festival'].includes(path));
+                const response=await fetch(browserGateway+path,{redirect:'error',signal:AbortSignal.timeout(12000)});
+                assert.equal(response.status,200);
+                return response.json();
+              },
+              ...createRecoveryActions({
+                base,command,evaluate,waitUntil,journeyOpen,apiResponses,
+                prepareDownload:async()=>{
+                  mkdirSync(dir);
+                  await command('Page.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+                },
+                downloadFiles:async()=>readdirSync(dir),
+                readDownload:async()=>{
+                  for(let attempt=0;attempt<120;attempt++){
+                    const file=readAccountExportFile(dir);
+                    if(file)return file;
+                    await sleep(250);
+                  }
+                  throw new Error('Expected exactly one completed recovery JSON download');
+                },
+              }),
+            });
+          }finally{await command('Page.setDownloadBehavior',{behavior:'deny'});}
+        },
       });
-      writeFileSync(join(output,'j008-editorial-a11y-report.json'),serializeA11yReport(process.env.GITHUB_SHA??null,report));
-      console.log('[J00.8-A Chrome] Six editorial/privacy screens, three CSS viewport widths, representative contrast and Tab/Shift+Tab focus: PASS');
+      writeFileSync(join(output,'j008-network-recovery-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report},null,2)+'\n');
+      console.log('[J00.8-B Chrome] Two populated editorial feed outages and reload, Contact draft retry with one persisted request, atomic export failure and exact JSON retry: PASS');
     }
   }
 } finally {
