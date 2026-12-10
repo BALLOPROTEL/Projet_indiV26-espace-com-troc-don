@@ -121,32 +121,37 @@ export function parseAccessToken(token,fixture){
 
 // Read only the grant_type from the matching request in memory; never retain
 // credentials or raw request bodies. Response tokens are never serialized.
-export function createTokenObserver(endpoint,command){
+export function createTokenObserver(endpoint,command,{pause=sleep,maxPolls=240}={}){
   const grants=new Map();
   const responses=new Map();
   const ready=[];
   const failed=[];
   let refusalWindow=null;
+  const refusalIds=new Set();
   function beginRefusalObservation(){
+    refusalIds.clear();
     refusalWindow={attempts:0,httpStatus:null,failed:false,cors:false};
   }
   function observe(message){
     if(message.method==='Network.requestWillBeSent'&&message.params?.request?.url===endpoint&&message.params.request.method==='POST'){
       const grant=new URLSearchParams(message.params.request.postData??'').get('grant_type');
       grants.set(message.params.requestId,grant==='authorization_code'||grant==='refresh_token'?grant:null);
-      if(refusalWindow&&grant==='refresh_token')refusalWindow.attempts++;
+      if(refusalWindow&&grant==='refresh_token'){
+        refusalIds.add(message.params.requestId);
+        refusalWindow.attempts++;
+      }
     }
     if(message.method==='Network.responseReceived'&&message.params?.response?.url===endpoint){
       responses.set(message.params.requestId,message.params.response.status);
-      if(refusalWindow&&grants.get(message.params.requestId)==='refresh_token')refusalWindow.httpStatus=message.params.response.status;
+      if(refusalWindow&&refusalIds.has(message.params.requestId))refusalWindow.httpStatus=message.params.response.status;
     }
-    if(message.method==='Network.responseReceivedExtraInfo'&&refusalWindow&&grants.get(message.params.requestId)==='refresh_token'){
+    if(message.method==='Network.responseReceivedExtraInfo'&&refusalWindow&&refusalIds.has(message.params.requestId)){
       refusalWindow.httpStatus=message.params.statusCode;
     }
     if(message.method==='Network.loadingFailed'&&grants.has(message.params.requestId)){
       const id=message.params.requestId;
       failed.push({grant:grants.get(id),blocked:Boolean(message.params.blockedReason)});
-      if(refusalWindow&&grants.get(id)==='refresh_token'){
+      if(refusalWindow&&refusalIds.has(id)){
         refusalWindow.failed=true;
         refusalWindow.cors=Boolean(message.params.corsErrorStatus);
       }
@@ -161,7 +166,7 @@ export function createTokenObserver(endpoint,command){
     }
   }
   async function nextResponse(expectedGrant,expectedStatus){
-    for(let i=0;i<240;i++){
+    for(let i=0;i<maxPolls;i++){
       const item=ready.shift();
       if(item){
         assert.equal(item.status,expectedStatus,'Unexpected token endpoint status');
@@ -169,7 +174,7 @@ export function createTokenObserver(endpoint,command){
         const result=await command('Network.getResponseBody',{requestId:item.id});
         return JSON.parse(result.base64Encoded?Buffer.from(result.body,'base64').toString('utf8'):result.body);
       }
-      await sleep(500);
+      await pause(500);
     }
     const diagnostic=refusalWindow?JSON.stringify(refusalWindow):'not observing revocation';
     throw new Error('Timed out waiting for real Keycloak token response; '+diagnostic);
@@ -183,16 +188,17 @@ export function createTokenObserver(endpoint,command){
     const data=await nextResponse('refresh_token',400);
     assert.ok(data.error==='invalid_grant'&&!data.access_token&&!data.refresh_token,'Expected invalid_grant without issued tokens');
     refusalWindow=null;
+    refusalIds.clear();
     return {status:400,error:'invalid_grant'};
   }
   async function nextBlockedRefresh(){
-    for(let i=0;i<240;i++){
+    for(let i=0;i<maxPolls;i++){
       const item=failed.shift();
       if(item){
         assert.ok(item.grant==='refresh_token'&&item.blocked,'Expected targeted blocked refresh grant');
         return;
       }
-      await sleep(500);
+      await pause(500);
     }
     throw new Error('Timed out waiting for blocked Keycloak refresh');
   }
