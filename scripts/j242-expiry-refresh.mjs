@@ -1,10 +1,27 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {isDeepStrictEqual} from 'node:util';
 import {spawnSync} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {assertShopTarget} from './j00-shop-catalog.mjs';
 
 export const lifespan=60;
+const lifespanKey='access.token.lifespan';
+
+// Keycloak updates attributes by key. Empty lifespan means inheritance from
+// the realm, so explicitly reset it when there was no original override.
+export function restorationAttributes(original={}){
+  return {...original,[lifespanKey]:original[lifespanKey]??''};
+}
+
+export function restoredAttributesMatch(original={},actual={}){
+  const normalize=attributes=>{
+    const copy={...attributes};
+    if(copy[lifespanKey]==null||copy[lifespanKey]==='')delete copy[lifespanKey];
+    return copy;
+  };
+  return isDeepStrictEqual(normalize(original),normalize(actual));
+}
 
 export function expiryOrigins(projectName,base,gateway,issuer){
   for(const origin of [base,gateway,issuer])assertShopTarget(projectName,origin);
@@ -44,6 +61,7 @@ export async function withExpiryFixture({projectName,base,gateway,issuer,run,fet
   const username='demo-session-j242-'+randomUUID();
   const credential='J242a!'+randomUUID();
   let userPath;
+  let scenarioError;
   try{
     await request(path,204,'PUT',{...original,attributes});
     const updated=await (await request(path,200)).json();
@@ -58,12 +76,20 @@ export async function withExpiryFixture({projectName,base,gateway,issuer,run,fet
     assert.equal(role.name,'USER');
     await request(userPath+'/role-mappings/realm',204,'POST',[role]);
     return await run({username,credential,sub:id});
+  }catch(error){
+    scenarioError=error;
+    throw error;
   }finally{
-    try{if(userPath)await request(userPath,204,'DELETE');}
-    finally{
-      await request(path,204,'PUT',original);
-      const restored=await (await request(path,200)).json();
-      assert.ok(JSON.stringify(restored.attributes??{})===JSON.stringify(original.attributes??{}),'Original client attributes not restored');
+    try{
+      try{if(userPath)await request(userPath,204,'DELETE');}
+      finally{
+        await request(path,204,'PUT',{...original,attributes:restorationAttributes(original.attributes)});
+        const restored=await (await request(path,200)).json();
+        assert.ok(restoredAttributesMatch(original.attributes,restored.attributes),'Original effective client attributes not restored');
+      }
+    }catch(cleanupError){
+      if(scenarioError)throw new AggregateError([scenarioError,cleanupError],'Keycloak scenario and cleanup both failed');
+      throw cleanupError;
     }
   }
 }
@@ -133,5 +159,6 @@ export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assert
   assert.ok(now()>initial.exp,'Expired-token check must be after expiration');
   assert.equal(await apiStatus(old),401,'Expired access token must be rejected');
   await assertAuthenticated();
+  console.log('[J242-A] Token expiry and renewal assertions passed; fixture cleanup pending');
   return {initialLifespan:initial.exp-initial.iat,renewedLifespan:renewed.exp-renewed.iat,expiryReached:true,identityPreserved:true,initialApi:200,refreshedApi:200,expiredApi:401,verdict:'PASS'};
 }
