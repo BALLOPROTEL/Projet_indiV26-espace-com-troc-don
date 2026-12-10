@@ -113,7 +113,7 @@ describe('PrivacyExecutionService', () => {
 
     (prisma.contactMessage.findUnique as jest.Mock).mockResolvedValue({
       id: 'contact-1',
-      userId: 'user-sub-1',
+      userId: null,
       subject: ContactSubject.PRIVACY,
       privacyAction: PrivacyAction.ANONYMIZE,
       status: ContactStatus.CLOSED,
@@ -137,5 +137,7 @@ describe('PrivacyExecutionService', () => {
 
     expect(prisma.privacyExecution.create).not.toHaveBeenCalled();
     expect(prisma.privacyExecution.update).not.toHaveBeenCalled();
+    expect(prisma.listing.count).not.toHaveBeenCalled();
+    expect(storage.deleteObjects).not.toHaveBeenCalled();
   });
 });
