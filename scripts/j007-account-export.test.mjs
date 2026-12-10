@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, writeFileSync, rmSync, truncateSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, truncateSync, symlinkSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {runJ007Export,verifyAccountExport,createExportBrowserActions,readAccountExportFile} from './j007-account-export.mjs';
@@ -77,12 +77,16 @@ test('actual file reader accepts a completed Chrome export and rejects incomplet
   }
 });
 test('actual file reader rejects a symbolic link to an export',()=>{
-  const directory=mkdtempSync(join(tmpdir(),'j007-export-link-'));
+  const root=mkdtempSync(join(tmpdir(),'j007-export-link-'));
+  const directory=join(root,'downloads');
   const file=exported(actors[0]);
   try{
-    symlinkSync(join(directory,'missing.json'),join(directory,file.filename));
+    mkdirSync(directory);
+    const target=join(root,'target.json');
+    writeFileSync(target,JSON.stringify(file.payload));
+    symlinkSync(target,join(directory,file.filename));
     assert.throws(()=>readAccountExportFile(directory));
   }finally{
-    rmSync(directory,{recursive:true,force:true});
+    rmSync(root,{recursive:true,force:true});
   }
 });
