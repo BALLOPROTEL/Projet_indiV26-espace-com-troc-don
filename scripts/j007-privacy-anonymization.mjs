@@ -79,6 +79,8 @@ export async function runJ007Privacy({projectName,base,gateway,member,admin,othe
   const first=fixture.snapshot();
   assert.ok(first.catalog.objectExists&&first.catalog.listing.images.length===1&&first.catalog.favorites.length===2&&first.marketplace.conversation.messages.length===2&&first.commerce.cart&&first.commerce.order&&first.notification.target);
   assert.equal(first.catalog.ledger,null);
+  await request(null,'/api/listings/'+fixture.listing,'GET',200);
+  await request(null,'/api/listings/'+fixture.listing+'/images/'+fixture.image+'/content','GET',200);
   await request(null,endpoint,'POST',401);
   await request(member,endpoint,'POST',403);
   same(fixture.snapshot(),first,'Unauthorized execution mutated fixtures');
