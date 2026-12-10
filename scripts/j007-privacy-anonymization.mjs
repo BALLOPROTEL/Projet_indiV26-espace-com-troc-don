@@ -143,8 +143,12 @@ export function createPrivacyBrowserActions({base,evaluate,waitUntil,journeyOpen
       await waitUntil('J00.7 exact privacy row',auth+'&&(()=>{const a='+rowExpr(row)+';return a?.querySelector("p")?.textContent==='+JSON.stringify(row.message)+';})()',120);
       await click(button(row,'Traiter anonymisation'));
       await waitUntil('J00.7 privacy confirmation','!!('+rowExpr(row)+')?.querySelector(".pm-admin-contact-list__privacy-confirm")',120);
+      const cancelStart=apiResponses.length;
       await click(button(row,'Annuler'));
+      await waitUntil('J00.7 privacy confirmation cancelled','!('+rowExpr(row)+')?.querySelector(".pm-admin-contact-list__privacy-confirm")',120);
+      assert.ok(!apiResponses.slice(cancelStart).some(r=>r.path===path+'/'+row.id+'/anonymize'),'Cancellation must not execute anonymization');
       await click(button(row,'Traiter anonymisation'));
+      await waitUntil('J00.7 privacy confirmation reopened','!!('+rowExpr(row)+')?.querySelector(".pm-admin-contact-list__privacy-confirm")',120);
       const start=apiResponses.length;
       await click(button(row,'Exécuter l’anonymisation'));
       await waitUntil('J00.7 anonymization completed','document.querySelector(".pm-admin-content .notice--success")?.textContent==="Données applicatives anonymisées."&&(()=>{const a='+rowExpr(row)+';return a?.querySelector("select")?.value==="CLOSED"&&a?.querySelector("p")?.textContent==='+JSON.stringify(redacted)+';})()',120);
