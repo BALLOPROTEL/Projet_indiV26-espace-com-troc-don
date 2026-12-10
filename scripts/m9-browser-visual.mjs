@@ -32,7 +32,7 @@ import { runJ007Contact, createContactBrowserActions } from './j007-contact-life
 import { runJ007Export, createExportBrowserActions, readAccountExportFile, expectedExportIdentity } from './j007-account-export.mjs';
 import { createPrivacyFixture } from './j007-privacy-fixture.mjs';
 import { runJ007Privacy, createPrivacyBrowserActions } from './j007-privacy-anonymization.mjs';
-import {runJ008EditorialA11y,createEditorialA11yActions,serializeA11yReport} from './j008-editorial-a11y.mjs';
+import {runJ008EditorialA11y,createEditorialA11yActions,serializeA11yReport,withEditorialA11yFixtures} from './j008-editorial-a11y.mjs';
 let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -2658,7 +2658,16 @@ try {
     if (process.env.FRONT_V2_RUN_ADMIN === 'true') await runAdminDashboardBrowser();
     if (process.env.FRONT_V2_RUN_A11Y_FINAL === 'true') {
       await runFinalAccessibilityAutomation();
-      const report=await runJ008EditorialA11y({projectName:process.env.COMPOSE_PROJECT_NAME,base,...createEditorialA11yActions({base,command,evaluate,waitUntil,journeyOpen,journeyScreenshot})});
+      const report=await withEditorialA11yFixtures({
+        projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,admin:await browserToken('demo-admin'),
+        request:async(actor,path,status,body)=>{
+          assert.match(path,/^\/api\/admin\/(?:fanzines|festival)(?:\/[a-z0-9-]+\/(?:publish|archive))?$/i);
+          const response=await fetch(browserGateway+path,{method:'POST',headers:{authorization:'Bearer '+actor.value,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(12000)});
+          assert.equal(response.status,status,'J00.8 fixture '+path);
+          return response.json();
+        },
+        run:feedTitles=>runJ008EditorialA11y({projectName:process.env.COMPOSE_PROJECT_NAME,base,feedTitles,...createEditorialA11yActions({base,command,evaluate,waitUntil,journeyOpen,journeyScreenshot})}),
+      });
       writeFileSync(join(output,'j008-editorial-a11y-report.json'),serializeA11yReport(process.env.GITHUB_SHA??null,report));
       console.log('[J00.8-A Chrome] Six editorial/privacy screens, three CSS viewport widths, representative contrast and Tab/Shift+Tab focus: PASS');
     }
