@@ -128,11 +128,59 @@ export function createTokenObserver(endpoint,command,{pause=sleep,maxPolls=240}=
   const failed=[];
   let refusalWindow=null;
   const refusalIds=new Set();
-  function beginRefusalObservation(){
+  const pausedTasks=new Set();
+  let capturedRefusal;
+  let captureError;
+  let captureEnabled=false;
+  async function beginRefusalObservation(){
     refusalIds.clear();
+    capturedRefusal=undefined;
+    captureError=undefined;
     refusalWindow={attempts:0,httpStatus:null,failed:false,cors:false};
+    await command('Fetch.enable',{patterns:[{urlPattern:endpoint,requestStage:'Response'}]});
+    captureEnabled=true;
+  }
+  async function capturePausedResponse(params){
+    const requestId=params.requestId;
+    let result;
+    let error;
+    try{
+      const request=params.request;
+      const grant=new URLSearchParams(request?.postData??'').get('grant_type');
+      if(request?.url===endpoint&&request.method==='POST'&&(grant==='refresh_token'||refusalIds.has(params.networkId))){
+        assert.equal(params.responseStatusCode,400,'Unexpected refused refresh status');
+        const body=await command('Fetch.getResponseBody',{requestId});
+        const data=JSON.parse(body.base64Encoded?Buffer.from(body.body,'base64').toString('utf8'):body.body);
+        assert.ok(data.error==='invalid_grant'&&!data.access_token&&!data.refresh_token,'Expected invalid_grant without issued tokens');
+        result={status:400,error:'invalid_grant'};
+      }
+    }catch(cause){
+      error=cause instanceof assert.AssertionError?cause.message:'Unable to read actual refused refresh response';
+    }
+    try{
+      // Do not fulfill or rewrite the response. Resume the original bytes.
+      await command(params.responseStatusCode?'Fetch.continueResponse':'Fetch.continueRequest',{requestId});
+    }catch{
+      error='Unable to resume original token response';
+    }
+    if(error)captureError=error;
+    else if(result)capturedRefusal=result;
+  }
+  async function endRefusalObservation(){
+    await Promise.all(pausedTasks);
+    if(captureEnabled){
+      await command('Fetch.disable');
+      captureEnabled=false;
+    }
+    refusalWindow=null;
   }
   function observe(message){
+    if(message.method==='Fetch.requestPaused'&&refusalWindow){
+      const task=capturePausedResponse(message.params);
+      pausedTasks.add(task);
+      void task.then(()=>pausedTasks.delete(task));
+      return;
+    }
     if(message.method==='Network.requestWillBeSent'&&message.params?.request?.url===endpoint&&message.params.request.method==='POST'){
       const grant=new URLSearchParams(message.params.request.postData??'').get('grant_type');
       grants.set(message.params.requestId,grant==='authorization_code'||grant==='refresh_token'?grant:null);
@@ -160,7 +208,7 @@ export function createTokenObserver(endpoint,command,{pause=sleep,maxPolls=240}=
     }
     if(message.method==='Network.loadingFinished'&&responses.has(message.params.requestId)){
       const id=message.params.requestId;
-      ready.push({id,status:responses.get(id),grant:grants.get(id)});
+      if(!refusalIds.has(id))ready.push({id,status:responses.get(id),grant:grants.get(id)});
       grants.delete(id);
       responses.delete(id);
     }
@@ -185,11 +233,14 @@ export function createTokenObserver(endpoint,command,{pause=sleep,maxPolls=240}=
     return data.access_token;
   }
   async function nextRefusedRefresh(){
-    const data=await nextResponse('refresh_token',400);
-    assert.ok(data.error==='invalid_grant'&&!data.access_token&&!data.refresh_token,'Expected invalid_grant without issued tokens');
-    refusalWindow=null;
-    refusalIds.clear();
-    return {status:400,error:'invalid_grant'};
+    assert.ok(captureEnabled,'Refusal capture must be armed');
+    for(let i=0;i<maxPolls;i++){
+      if(captureError)throw new Error(captureError);
+      if(capturedRefusal)return capturedRefusal;
+      await pause(500);
+    }
+    const diagnostic=JSON.stringify(refusalWindow);
+    throw new Error('Timed out waiting for real Keycloak refusal body; '+diagnostic);
   }
   async function nextBlockedRefresh(){
     for(let i=0;i<maxPolls;i++){
@@ -202,7 +253,7 @@ export function createTokenObserver(endpoint,command,{pause=sleep,maxPolls=240}=
     }
     throw new Error('Timed out waiting for blocked Keycloak refresh');
   }
-  return {observe,next,nextBlockedRefresh,nextRefusedRefresh,beginRefusalObservation};
+  return {observe,next,nextBlockedRefresh,nextRefusedRefresh,beginRefusalObservation,endRefusalObservation};
 }
 
 export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assertAuthenticated,now=()=>Math.floor(Date.now()/1000)}){
