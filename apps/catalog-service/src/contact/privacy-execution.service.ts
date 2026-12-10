@@ -68,7 +68,6 @@ export class PrivacyExecutionService {
 
     if (
       request.subject !== ContactSubject.PRIVACY ||
-      !request.userId ||
       !request.privacyAction ||
       (
         request.privacyAction !== PrivacyAction.ANONYMIZE &&

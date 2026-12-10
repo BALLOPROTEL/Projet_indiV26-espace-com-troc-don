@@ -92,6 +92,21 @@ describe('PrivacyExecutionService', () => {
     expect(storage.deleteObjects).not.toHaveBeenCalled();
   });
 
+  it('refuses a redacted request without a completed or recoverable execution', async () => {
+    (prisma.contactMessage.findUnique as jest.Mock).mockResolvedValue({
+      id: 'contact-redacted',
+      userId: null,
+      subject: ContactSubject.PRIVACY,
+      privacyAction: PrivacyAction.ANONYMIZE,
+      status: ContactStatus.CLOSED,
+    });
+    (prisma.privacyExecution.findUnique as jest.Mock).mockResolvedValue(null);
+    await expect(service.execute('contact-redacted', 'admin-sub')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.listing.count).not.toHaveBeenCalled();
+    expect(prisma.privacyExecution.create).not.toHaveBeenCalled();
+    expect(storage.deleteObjects).not.toHaveBeenCalled();
+  });
+
   it('returns an already completed execution without calling remote services again', async () => {
     const completed = {
       id: 'privacy-1',
@@ -113,7 +128,7 @@ describe('PrivacyExecutionService', () => {
 
     (prisma.contactMessage.findUnique as jest.Mock).mockResolvedValue({
       id: 'contact-1',
-      userId: 'user-sub-1',
+      userId: null,
       subject: ContactSubject.PRIVACY,
       privacyAction: PrivacyAction.ANONYMIZE,
       status: ContactStatus.CLOSED,
@@ -137,5 +152,7 @@ describe('PrivacyExecutionService', () => {
 
     expect(prisma.privacyExecution.create).not.toHaveBeenCalled();
     expect(prisma.privacyExecution.update).not.toHaveBeenCalled();
+    expect(prisma.listing.count).not.toHaveBeenCalled();
+    expect(storage.deleteObjects).not.toHaveBeenCalled();
   });
 });

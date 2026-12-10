@@ -37,11 +37,13 @@ mkdir -p "${smoke_dir}"
 
 # Only the enriched browser suite requires the independent third member.
 # Reuse the jury account factory, not the jury stack or its data.
-unset JURY_REQUESTER_PASSWORD
+unset JURY_REQUESTER_PASSWORD J007_PRIVACY_PASSWORD
 if [[ "${M8_RUN_INTEGRATION:-false}" == "true" && "${M9_RUN_WORKFLOWS:-false}" == "true" && "${M9_RUN_BROWSER:-false}" == "true" && "${LOT9BF_RUN_BROWSER:-false}" == "true" ]]; then
   export JURY_REQUESTER_PASSWORD="$(openssl rand -hex 18)"
+  export J007_PRIVACY_PASSWORD="$(openssl rand -hex 18)"
   if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
     printf '::add-mask::%s\n' "${JURY_REQUESTER_PASSWORD}"
+    printf '::add-mask::%s\n' "${J007_PRIVACY_PASSWORD}"
   fi
 fi
 
@@ -77,9 +79,13 @@ NODE
 if [[ -n "${JURY_REQUESTER_PASSWORD:-}" ]]; then
   requester_realm="$(node --input-type=module - <<'NODE'
 import { readFileSync, chmodSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { prepareJuryRealm, writeDisposableRealm } from './scripts/jury-realm-prepare.mjs';
 const base = JSON.parse(readFileSync('.m6-smoke/keycloak-realm.json', 'utf8'));
 const realm = prepareJuryRealm(base, process.env.JURY_REQUESTER_PASSWORD);
+const password = process.env.J007_PRIVACY_PASSWORD;
+if (!password || password.length < 14 || realm.users.some(u => u.username === 'demo-privacy-j007')) throw new Error('Invalid isolated privacy fixture');
+realm.users.push({id:randomUUID(),username:'demo-privacy-j007',enabled:true,emailVerified:true,email:'demo-privacy-j007@example.invalid',firstName:'Privacy',lastName:'Fixture',realmRoles:['USER'],requiredActions:[],credentials:[{type:'password',value:password,temporary:false}]});
 const output = writeDisposableRealm(realm);
 chmodSync(output, 0o640);
 process.stdout.write(output);
