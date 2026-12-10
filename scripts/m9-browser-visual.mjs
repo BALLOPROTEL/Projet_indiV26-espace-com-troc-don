@@ -32,6 +32,7 @@ import { runJ007Contact, createContactBrowserActions } from './j007-contact-life
 import { runJ007Export, createExportBrowserActions, readAccountExportFile, expectedExportIdentity } from './j007-account-export.mjs';
 import { createPrivacyFixture } from './j007-privacy-fixture.mjs';
 import { runJ007Privacy, createPrivacyBrowserActions } from './j007-privacy-anonymization.mjs';
+import {runJ008EditorialA11y,createEditorialA11yActions} from './j008-editorial-a11y.mjs';
 let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -2655,7 +2656,12 @@ try {
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
     if (process.env.FRONT_V2_RUN_HOME === 'true') await runFrontV2HomeJourney();
     if (process.env.FRONT_V2_RUN_ADMIN === 'true') await runAdminDashboardBrowser();
-    if (process.env.FRONT_V2_RUN_A11Y_FINAL === 'true') await runFinalAccessibilityAutomation();
+    if (process.env.FRONT_V2_RUN_A11Y_FINAL === 'true') {
+      await runFinalAccessibilityAutomation();
+      const report=await runJ008EditorialA11y({projectName:process.env.COMPOSE_PROJECT_NAME,base,...createEditorialA11yActions({base,command,evaluate,waitUntil,journeyOpen,journeyScreenshot})});
+      writeFileSync(join(output,'j008-editorial-a11y-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,viewportProxy:true,report},null,2)+'\\n');
+      console.log('[J00.8-A Chrome] Six editorial/privacy screens, three CSS viewport widths, representative contrast and Tab/Shift+Tab focus: PASS');
+    }
   }
 } finally {
   if (socket && socket.readyState === WebSocket.OPEN) socket.close();
