@@ -212,10 +212,10 @@ export async function runRefreshOutage({fixture,old,apiStatus,network,waitBlocke
   assert.ok(renewed!==old&&claims.exp>initial.exp,'B recovery requires real renewed token');
   assert.equal(await apiStatus(renewed),200,'B renewed protected API access');
   const after=await inspectAfter();
-  const report={blockedRefresh:true,expiredApi:401,recoveredApi:200,identityPreserved:true,unhandledRejections:failure.unhandledRejections,blockedCartRequests:during.cartRequests,blockedUiSafe:during.safe,recoveredUi:after.recovered,sameDocument:after.sameDocument,totalUnhandledRejections:after.unhandledRejections};
+  const report={blockedRefresh:true,expiredApi:401,recoveredApi:200,identityPreserved:true,unhandledRejections:failure.unhandledRejections,blockedCartRequests:during.cartRequests,blockedUiSafe:during.safe,recoveredUi:after.recovered,recoveredCart200:after.cart200,sameDocument:after.sameDocument,totalUnhandledRejections:after.unhandledRejections};
   return {...report,verdict:outagePassed(report)?'PASS':'FAIL'};
 }
 
 export function outagePassed(report){
-  return report.unhandledRejections===0&&report.totalUnhandledRejections===0&&report.blockedCartRequests===0&&report.blockedUiSafe===true&&report.recoveredUi===true&&report.sameDocument===true;
+  return report.unhandledRejections===0&&report.totalUnhandledRejections===0&&report.blockedCartRequests===0&&report.blockedUiSafe===true&&report.recoveredUi===true&&report.recoveredCart200===true&&report.sameDocument===true;
 }
