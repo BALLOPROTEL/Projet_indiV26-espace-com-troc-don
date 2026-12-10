@@ -4499,3 +4499,13 @@ body {
     overflow-wrap: anywhere;
   }
 }
+
+/* #271 — error states must not inherit the green success palette. */
+.pm-contact-form .notice--error,
+.pm-privacy-rights .notice--error,
+.pm-prototype-section .notice--error {
+  border-left-color: #be123c;
+  background: #fff1f2;
+  color: #881337;
+  overflow-wrap: anywhere;
+}
