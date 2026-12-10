@@ -147,7 +147,8 @@ export function createTokenObserver(endpoint,command,{pause=sleep,maxPolls=240}=
     try{
       const request=params.request;
       const grant=new URLSearchParams(request?.postData??'').get('grant_type');
-      if(request?.url===endpoint&&request.method==='POST'&&(grant==='refresh_token'||refusalIds.has(params.networkId))){
+      if(request?.url===endpoint&&request.method==='POST'&&(grant==='refresh_token'||(!grant&&refusalIds.has(params.networkId)))){
+        if(params.networkId)refusalIds.add(params.networkId);
         assert.equal(params.responseStatusCode,400,'Unexpected refused refresh status');
         const body=await command('Fetch.getResponseBody',{requestId});
         const data=JSON.parse(body.base64Encoded?Buffer.from(body.body,'base64').toString('utf8'):body.body);
