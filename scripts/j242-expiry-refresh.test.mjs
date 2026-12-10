@@ -55,7 +55,7 @@ test('rejects premature renewal, same token and accepted expired JWT',async()=>{
   await assert.rejects(runExpiryRefresh(actions({oldStatus:200}).args),/Expired access token/);
 });
 
-function adminMock(){
+function adminMock({deleteFails=false,restoreFails=false}={}){
   const client={id:'11111111-1111-1111-1111-111111111111',clientId:'web',publicClient:true,attributes:{'pkce.code.challenge.method':'S256'}};
   const userId='22222222-2222-2222-2222-222222222222';
   const role={name:'USER',id:'role-user'};
@@ -71,6 +71,7 @@ function adminMock(){
     if(p==='/clients/'+client.id){
       if(method==='GET')return json(current);
       const update=JSON.parse(options.body);
+      if(restoreFails&&update.attributes['access.token.lifespan']==='')return empty(500);
       current={...current,...update,attributes:{...current.attributes,...update.attributes}};
       events.push('client-put');return empty(204);
     }
@@ -81,7 +82,7 @@ function adminMock(){
     if(p==='/users/'+userId&&method==='GET')return json(user);
     if(p==='/roles/USER')return json(role);
     if(p.endsWith('/role-mappings/realm')){assert.deepEqual(JSON.parse(options.body),[role]);return empty(204);}
-    if(p==='/users/'+userId&&method==='DELETE'){user=null;events.push('user-deleted');return empty(204);}
+    if(p==='/users/'+userId&&method==='DELETE'){if(deleteFails)return empty(500);user=null;events.push('user-deleted');return empty(204);}
     throw Error('Unexpected mocked admin operation');
   };
   return {fetchImpl,exec:()=>({status:0,stdout:'synthetic-credential\n'}),events,get current(){return current;},get user(){return user;},original:client};
@@ -115,4 +116,22 @@ test('restore explicit override and compare attributes independent of key order'
   assert.ok(restoredAttributesMatch({'pkce.code.challenge.method':'S256'},{'access.token.lifespan':'','pkce.code.challenge.method':'S256'}));
   assert.ok(!restoredAttributesMatch(original,{'access.token.lifespan':'60','pkce.code.challenge.method':'S256'}));
   assert.ok(!restoredAttributesMatch(original,{'access.token.lifespan':'300','pkce.code.challenge.method':'plain'}));
+});
+
+test('attempts client restoration even when user deletion fails',async()=>{
+  const m=adminMock({deleteFails:true});
+  await assert.rejects(withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:async()=> 'done'}),/Isolated Keycloak admin operation DELETE/);
+  assert.ok(restoredAttributesMatch(m.original.attributes,m.current.attributes));
+});
+test('preserves original failure and both independent cleanup failures',async()=>{
+  const m=adminMock({deleteFails:true,restoreFails:true});
+  const original=new Error('original scenario failure');
+  await assert.rejects(withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:async()=>{throw original;}}),error=>{
+    assert.ok(error instanceof AggregateError);
+    assert.equal(error.errors.length,3);
+    assert.equal(error.errors[0],original);
+    assert.match(error.errors[1].message,/DELETE/);
+    assert.match(error.errors[2].message,/PUT/);
+    return true;
+  });
 });
