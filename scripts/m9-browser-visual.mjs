@@ -125,7 +125,7 @@ async function startCdp(port) {
     tokenObserver?.observe(msg);
     if(outageCartRequests!==null&&msg.method==='Network.requestWillBeSent'){
       const request=msg.params?.request;
-      if(request?.url===new URL('/api/cart',base).href&&request.method==='GET')outageCartRequests++;
+      if(request?.method==='GET'&&[new URL('/api/cart',base).href,new URL('/api/cart',browserGateway).href].includes(request.url))outageCartRequests++;
     }
     if (msg.method === 'Network.responseReceived') {
       const response = msg.params?.response;
@@ -2760,6 +2760,7 @@ try {
               block:async()=>{outageCartRequests=0;await command('Network.setBlockedURLs',{urls:[endpoint]});},
               clear:async()=>{await command('Network.setBlockedURLs',{urls:[]});},
             };
+            let recoveryResponseStart;
             const outage=await runRefreshOutage({
               fixture,old:latestToken,apiStatus,network,
               waitBlocked:()=>tokenObserver.nextBlockedRefresh(),
@@ -2782,13 +2783,14 @@ try {
                 outageCartRequests=null;
                 await clickHeader('.pm-header .pm-brand');
                 await waitUntil('J242 home same document',sameDocument+'&&location.pathname==="/"',120);
+                recoveryResponseStart=apiResponses.length;
                 await clickHeader('.pm-header a[href="/panier"]');
                 await waitUntil('J242 recovered cart',sameDocument+'&&location.pathname==="/panier"&&('+empty+'||'+blockedSafe+')',120);
               },
               nextToken,
               inspectAfter:async()=>{
                 await waitUntil('J242 recovery UI settled',sameDocument+'&&location.pathname==="/panier"&&('+empty+'||'+blockedSafe+')',120);
-                return {recovered:await evaluate(empty),sameDocument:await evaluate(sameDocument),unhandledRejections:await evaluate('window.__j242Unhandled')};
+                return {recovered:await evaluate('('+empty+')&&'+accountMenuReady(new URL(base).origin)),cart200:apiResponses.slice(recoveryResponseStart).some(r=>r.path==='/api/cart'&&r.status===200),sameDocument:await evaluate(sameDocument),unhandledRejections:await evaluate('window.__j242Unhandled')};
               },
             });
             return {nominal,outage};
