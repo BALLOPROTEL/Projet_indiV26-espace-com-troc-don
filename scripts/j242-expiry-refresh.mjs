@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {assertShopTarget} from './j00-shop-catalog.mjs';
+
+export const lifespan=60;
+
+export function expiryOrigins(projectName,base,gateway,issuer){
+  for(const origin of [base,gateway,issuer])assertShopTarget(projectName,origin);
+  const ports=[base,gateway,issuer].map(origin=>new URL(origin).port);
+  assert.deepEqual(ports,['13001','13000','18081'],'Expiry fixture requires isolated CI ports');
+  return new URL('/realms/projet-indiv26/protocol/openid-connect/token',issuer).href;
+}
+
+// Only the disposable realm's public web client is modified. Credentials and
+// tokens stay in memory; failure messages never include response bodies.
+export async function withExpiryFixture({projectName,base,gateway,issuer,run,fetchImpl=fetch,exec=spawnSync}){
+  expiryOrigins(projectName,base,gateway,issuer);
+  const result=exec('/usr/bin/docker',['--host','unix:///var/run/docker.sock','compose','--project-name',projectName,'-f','compose.yaml','exec','-T','keycloak','printenv','KC_BOOTSTRAP_ADMIN_PASSWORD'],{encoding:'utf8',timeout:15000,env:{...process.env,DOCKER_HOST:'unix:///var/run/docker.sock',DOCKER_CONTEXT:''}});
+  assert.equal(result.status,0,'Isolated Keycloak admin credential unavailable');
+  const password=result.stdout.trim();
+  assert.ok(password.length>0,'Missing isolated admin credential');
+  const login=await fetchImpl(issuer+'/realms/master/protocol/openid-connect/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password',client_id:'admin-cli',username:'admin',password})});
+  assert.equal(login.status,200,'Isolated realm admin login');
+  const admin=(await login.json()).access_token;
+  assert.ok(typeof admin==='string'&&admin.length>0,'Missing isolated admin token');
+  async function request(path,status,method='GET',body){
+    const response=await fetchImpl(issuer+'/admin/realms/projet-indiv26'+path,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{authorization:'Bearer '+admin,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+    assert.equal(response.status,status,'Isolated Keycloak admin operation '+method+' '+path);
+    return response;
+  }
+  const clients=await (await request('/clients?clientId=web',200)).json();
+  assert.ok(clients.length===1&&clients[0].clientId==='web'&&clients[0].publicClient===true,'Expected one public web client');
+  const clientId=clients[0].id;
+  assert.match(clientId,/^[a-f0-9-]{36}$/i);
+  const path='/clients/'+clientId;
+  const original=await (await request(path,200)).json();
+  const attributes={...original.attributes,'access.token.lifespan':String(lifespan)};
+  const username='demo-session-j242-'+randomUUID();
+  const credential='J242a!'+randomUUID();
+  let userPath;
+  try{
+    await request(path,204,'PUT',{...original,attributes});
+    const updated=await (await request(path,200)).json();
+    assert.equal(updated.attributes?.['access.token.lifespan'],String(lifespan),'Client test duration not applied');
+    const created=await request('/users',201,'POST',{username,enabled:true,emailVerified:true,email:username+'@example.invalid',firstName:'Session',lastName:'Fixture',credentials:[{type:'password',value:credential,temporary:false}]});
+    const id=new URL(created.headers.get('location'),issuer).pathname.split('/').at(-1);
+    assert.match(id,/^[a-f0-9-]{36}$/i);
+    userPath='/users/'+id;
+    const user=await (await request(userPath,200)).json();
+    assert.ok(user.username===username&&user.id===id,'Unexpected synthetic identity');
+    const role=await (await request('/roles/USER',200)).json();
+    assert.equal(role.name,'USER');
+    await request(userPath+'/role-mappings/realm',204,'POST',[role]);
+    return await run({username,credential,sub:id});
+  }finally{
+    try{if(userPath)await request(userPath,204,'DELETE');}
+    finally{await request(path,204,'PUT',original);}
+  }
+}
+
+export function parseAccessToken(token,fixture){
+  assert.ok(typeof token==='string'&&token.split('.').length===3,'Missing real access JWT');
+  const claims=JSON.parse(Buffer.from(token.split('.')[1],'base64url'));
+  assert.ok(claims.sub===fixture.sub&&claims.preferred_username===fixture.username,'Unexpected access token subject');
+  assert.ok(claims.realm_access?.roles?.includes('USER')&&!claims.realm_access.roles.includes('ADMIN')&&!claims.realm_access.roles.includes('MODERATOR'),'Unexpected fixture privileges');
+  assert.ok(Number.isInteger(claims.iat)&&Number.isInteger(claims.exp)&&claims.exp-claims.iat===lifespan,'Unexpected access token lifespan');
+  return {exp:claims.exp,iat:claims.iat};
+}
+
+// CDP listener receives only event metadata, never request bodies. Token
+// responses are read in memory after loadingFinished and never serialized.
+export function createTokenObserver(endpoint,command){
+  const responses=new Map();
+  const ready=[];
+  function observe(message){
+    if(message.method==='Network.responseReceived'&&message.params?.response?.url===endpoint){
+      responses.set(message.params.requestId,message.params.response.status);
+    }
+    if(message.method==='Network.loadingFinished'&&responses.has(message.params.requestId)){
+      const id=message.params.requestId;
+      ready.push({id,status:responses.get(id)});
+      responses.delete(id);
+    }
+  }
+  async function next(){
+    for(let i=0;i<240;i++){
+      const item=ready.shift();
+      if(item){
+        assert.equal(item.status,200,'Unexpected token endpoint status');
+        const result=await command('Network.getResponseBody',{requestId:item.id});
+        const data=JSON.parse(result.base64Encoded?Buffer.from(result.body,'base64').toString('utf8'):result.body);
+        assert.ok(typeof data.access_token==='string','Missing access token in real response');
+        return data.access_token;
+      }
+      await sleep(500);
+    }
+    throw new Error('Timed out waiting for real Keycloak token response');
+  }
+  return {observe,next};
+}
+
+export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assertAuthenticated,now=()=>Math.floor(Date.now()/1000)}){
+  await login(fixture);
+  const old=await nextToken();
+  const initial=parseAccessToken(old,fixture);
+  assert.ok(initial.exp>now(),'Initial token already expired');
+  assert.equal(await apiStatus(old),200,'Initial authenticated API access');
+  await assertAuthenticated();
+  // No getToken call or navigation here: wait for Keycloak's natural timer.
+  const refreshed=await nextToken();
+  const renewed=parseAccessToken(refreshed,fixture);
+  assert.ok(refreshed!==old&&renewed.exp>initial.exp&&renewed.iat>=initial.exp-2,'Expected natural expiry and a new access token');
+  assert.ok(now()>=initial.exp-2,'Refresh happened before natural expiry');
+  assert.equal(await apiStatus(refreshed),200,'Refreshed authenticated API access');
+  assert.equal(await apiStatus(old),401,'Expired access token must be rejected');
+  await assertAuthenticated();
+  return {initialLifespan:initial.exp-initial.iat,renewedLifespan:renewed.exp-renewed.iat,expiryReached:true,identityPreserved:true,initialApi:200,refreshedApi:200,expiredApi:401,verdict:'PASS'};
+}
