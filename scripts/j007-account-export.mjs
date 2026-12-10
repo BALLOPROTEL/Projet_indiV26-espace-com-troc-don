@@ -43,11 +43,26 @@ export function readAccountExportFile(directory){
   }
 }
 
+// The UI exposes the display name, not necessarily preferred_username.
+// Keep the independent token-derived identity separate from the login selector.
+export function expectedExportIdentity(claims){
+  return {
+    subject:claims.sub??null,
+    username:claims.name??claims.preferred_username??null,
+    firstName:typeof claims.given_name==='string'?claims.given_name:null,
+    lastName:typeof claims.family_name==='string'?claims.family_name:null,
+    email:typeof claims.email==='string'?claims.email:null,
+    emailVerified:typeof claims.email_verified==='boolean'?claims.email_verified:null,
+    roles:(claims.realm_access?.roles??[]).filter(role=>['USER','MODERATOR','ADMIN'].includes(role)),
+  };
+}
+
 export function verifyAccountExport({filename,payload,actor,expected,started,finished}){
   assert.equal(payload.schema,schema);
   assert.deepEqual(new Set(Object.keys(payload)),new Set(['schema','generatedAt','identity','catalog','marketplace','notifications','commerce','notes']));
-  assert.equal(payload.identity.subject,actor.sub);
-  assert.equal(payload.identity.username,actor.username);
+  assert.equal(payload.identity.subject,actor.sub,'Export subject mismatch');
+  assert.ok(actor.exportIdentity?.subject===actor.sub,'Missing independent identity');
+  assert.ok(isDeepStrictEqual(payload.identity,actor.exportIdentity),'Export identity mismatch');
   assert.ok(payload.identity.roles.includes('USER')&&!payload.identity.roles.includes('ADMIN'));
   const time=Date.parse(payload.generatedAt);
   assert.ok(Number.isFinite(time)&&time>=started&&time<=finished,'Invalid export timestamp');
