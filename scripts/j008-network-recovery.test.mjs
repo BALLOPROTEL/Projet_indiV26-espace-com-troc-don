@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {Script} from 'node:vm';
+import {Script,runInNewContext} from 'node:vm';
 import {runJ008Recovery,createRecoveryActions} from './j008-network-recovery.mjs';
 
 const admin={sub:'admin',username:'demo-admin',roles:['ADMIN']};
@@ -104,4 +104,30 @@ test('browser failure rejects partial download and stale success evidence',async
   await assert.rejects(a.accountExport.recover(),/Missing fresh Orders/);
   await assert.rejects(a.contact.recover());
   await assert.rejects(a.feed.recover({id:'festival',route:'/festival',api:'/api/festival',root:'#root'},['exact']),/Missing fresh editorial/);
+});
+
+test('network error predicate rejects untranslated text, green palette and false success',async()=>{
+  let predicate;
+  const actions=createRecoveryActions({
+    base,apiResponses:[],
+    journeyOpen:async()=>{},
+    waitUntil:async(_,expression)=>{predicate=expression;},
+  });
+  const config={id:'fanzines',route:'/fanzines',api:'/api/fanzines',root:'#root'};
+  await actions.feed.fail(config);
+  const notice={getAttribute:()=> 'alert',textContent:'Impossible de charger les fanzines. Vérifiez votre connexion, puis rechargez la page.'};
+  let palette={borderLeftColor:'rgb(190, 18, 60)',color:'rgb(136, 19, 55)'};
+  let success=false;
+  const context={document:{querySelector:selector=>selector.endsWith('.notice--error')?notice:selector.endsWith('.notice--success')&&success?{}:null},getComputedStyle:()=>palette};
+  const check=()=>Boolean(runInNewContext(predicate,context));
+  assert.equal(check(),true);
+  const french=notice.textContent;
+  notice.textContent='Failed to fetch';
+  assert.equal(check(),false);
+  notice.textContent=french;
+  palette={...palette,borderLeftColor:'rgb(22, 130, 90)'};
+  assert.equal(check(),false);
+  palette={...palette,borderLeftColor:'rgb(190, 18, 60)'};
+  success=true;
+  assert.equal(check(),false);
 });
