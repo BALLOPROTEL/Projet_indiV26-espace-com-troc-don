@@ -37,7 +37,7 @@ function setup(){
 test('real orchestration contract checks three refusals, final anonymization and replay',async()=>{
   const {args,calls}=setup();
   await runJ007Privacy(args);
-  assert.deepEqual(calls.filter(v=>typeof v==='number'),[401,403,409,409,409,404,404,201]);
+  assert.deepEqual(calls.filter(v=>typeof v==='number'),[200,200,401,403,409,409,409,404,404,201]);
   assert.deepEqual(calls.filter(v=>['marketplace','commerce','ready'].includes(v)),['marketplace','commerce','ready']);
 });
 test('refuses nonlocal target and non-disposable actor before seeding',async()=>{
