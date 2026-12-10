@@ -3,16 +3,19 @@ import test from 'node:test';
 import { mkdtempSync, writeFileSync, rmSync, truncateSync, symlinkSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {runJ007Export,verifyAccountExport,createExportBrowserActions,readAccountExportFile} from './j007-account-export.mjs';
+import {runJ007Export,verifyAccountExport,createExportBrowserActions,readAccountExportFile,expectedExportIdentity} from './j007-account-export.mjs';
 
-const actors=[{sub:'one',username:'demo-user',roles:['USER']},{sub:'two',username:'demo-requester',roles:['USER']}];
+const actors=[
+  {sub:'one',username:'demo-user',roles:['USER'],exportIdentity:{subject:'one',username:'Demo User',firstName:'Demo',lastName:'User',email:'user@example.invalid',emailVerified:true,roles:['USER']}},
+  {sub:'two',username:'demo-requester',roles:['USER'],exportIdentity:{subject:'two',username:'demo-requester',firstName:null,lastName:null,email:null,emailVerified:null,roles:['USER']}},
+];
 const paths=['/api/listings/me','/api/favorites','/api/proposals/me','/api/proposals/received','/api/transactions/me','/api/notifications/me','/api/orders','/api/cart','/api/conversations'];
 function expected(actor){
   return {catalog:{listings:[{id:actor.sub}],favorites:[]},marketplace:{proposalsSent:[],proposalsReceived:[],transactions:[],conversations:[{id:'shared',messages:[{id:'message',body:'synthetic'}]}]},notifications:[],commerce:{cart:{items:[]},orders:[{id:'order-'+actor.sub}]}};
 }
 function exported(actor){
   const generatedAt=new Date().toISOString();
-  return {filename:'petite-maison-mes-donnees-'+generatedAt.slice(0,10)+'.json',payload:{schema:'petite-maison-account-export/v1',generatedAt,identity:{subject:actor.sub,username:actor.username,roles:actor.roles},...expected(actor),notes:['synthetic']}};
+  return {filename:'petite-maison-mes-donnees-'+generatedAt.slice(0,10)+'.json',payload:{schema:'petite-maison-account-export/v1',generatedAt,identity:structuredClone(actor.exportIdentity),...expected(actor),notes:['synthetic']}};
 }
 function input(){
   return {projectName:'projet-indiv26-m6-ci',base:'http://localhost:13001',gateway:'http://127.0.0.1:13000',actors,
@@ -37,8 +40,8 @@ test('rejects another identity, altered data, and secret fields',()=>{
   const actor=actors[0],check=file=>verifyAccountExport({...file,actor,expected:expected(actor),started:0,finished:Date.now()+1000});
   assert.throws(()=>check(exported(actors[1])));
   const wrong=exported(actor);wrong.payload.catalog.listings=[];assert.throws(()=>check(wrong),/Export mismatch/);
-  const secret=exported(actor);secret.payload.identity.accessToken='synthetic';assert.throws(()=>check(secret),/Forbidden export field/);
-  const jwt=exported(actor);jwt.payload.identity.extra='eyJabc.def.ghi';assert.throws(()=>check(jwt),/JWT in export/);
+  const secret=exported(actor);secret.payload.notes.push({accessToken:'synthetic'});assert.throws(()=>check(secret),/Forbidden export field/);
+  const jwt=exported(actor);jwt.payload.notes.push('eyJabc.def.ghi');assert.throws(()=>check(jwt),/JWT in export/);
 });
 test('browser action verifies real download and all fresh responses',async()=>{
   const responses=[],calls=[];
@@ -89,4 +92,17 @@ test('actual file reader rejects a symbolic link to an export',()=>{
   }finally{
     rmSync(root,{recursive:true,force:true});
   }
+});
+
+test('expected identity separates display name from login and filters technical roles',()=>{
+  assert.deepEqual(expectedExportIdentity({sub:'one',name:'Demo User',preferred_username:'demo-user',given_name:'Demo',family_name:'User',email:'user@example.invalid',email_verified:true,realm_access:{roles:['offline_access','USER','uma_authorization']}}),actors[0].exportIdentity);
+  assert.deepEqual(expectedExportIdentity({sub:'two',preferred_username:'demo-requester',realm_access:{roles:['USER']}}),actors[1].exportIdentity);
+});
+test('rejects altered export identity even when subject is correct',()=>{
+  const actor=actors[0],file=exported(actor);
+  file.payload.identity.username=actor.username;
+  assert.throws(()=>verifyAccountExport({...file,actor,expected:expected(actor),started:0,finished:Date.now()+1000}),/Export identity mismatch/);
+  file.payload.identity=structuredClone(actor.exportIdentity);
+  file.payload.identity.email='other@example.invalid';
+  assert.throws(()=>verifyAccountExport({...file,actor,expected:expected(actor),started:0,finished:Date.now()+1000}),/Export identity mismatch/);
 });
