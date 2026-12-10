@@ -115,7 +115,7 @@ export async function runJ007Privacy({projectName,base,gateway,member,admin,othe
   console.log('[J00.7 Chrome] Dedicated privacy USER, three preflight refusals without mutation, ADMIN confirmation, four domains and MinIO cleanup, stable replay and unrelated controls: PASS');
 }
 
-export function createPrivacyBrowserActions({base,evaluate,waitUntil,journeyOpen,journeySwitchUser,apiResponses,fillReactField}){
+export function createPrivacyBrowserActions({base,evaluate,waitUntil,journeyOpen,journeySwitchUser,apiResponses}){
   const auth=accountMenuReady(new URL(base).origin);
   const observed=(start,p,status)=>assert.ok(apiResponses.slice(start).some(r=>r.path===p&&r.status===status),'Missing browser HTTP '+status+' '+p);
   const click=async expression=>assert.equal(await evaluate(expression),true);
@@ -128,7 +128,8 @@ export function createPrivacyBrowserActions({base,evaluate,waitUntil,journeyOpen
       await waitUntil('J00.7 privacy link',auth+'&&!!document.querySelector(".pm-privacy-rights a[href*=anonymize]")',120);
       await click('(()=>{const a=document.querySelector(".pm-privacy-rights a[href*=anonymize]");if(!a)return false;a.click();return true;})()');
       await waitUntil('J00.7 privacy form',auth+'&&location.pathname==="/contact"&&document.querySelector(".pm-contact-form select")?.value==="ANONYMIZE"',120);
-      await fillReactField('.pm-contact-form textarea',message);
+      await click('(()=>{const t=document.querySelector(".pm-contact-form textarea");if(!t)return false;Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(t,'+JSON.stringify(message)+');t.dispatchEvent(new Event("input",{bubbles:true}));return true;})()');
+      await waitUntil('J00.7 privacy message','document.querySelector(".pm-contact-form textarea")?.value==='+JSON.stringify(message)+'&&!document.querySelector(".pm-contact-form button.pm-button--teal")?.disabled',120);
       const start=apiResponses.length;
       await click('(()=>{const b=document.querySelector(".pm-contact-form button.pm-button--teal");if(!b||b.disabled)return false;b.click();return true;})()');
       await waitUntil('J00.7 privacy receipt','document.querySelector(".pm-contact-form .notice--success")?.textContent.includes("statut NEW")',120);
