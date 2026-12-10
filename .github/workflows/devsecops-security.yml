@@ -328,6 +328,17 @@ jobs:
             --test-reporter-destination=reports/sonar/j007-account-export.lcov \
             scripts/j007-account-export.test.mjs
           cat reports/sonar/j007-account-export.lcov >> reports/sonar/tools.lcov
+      - name: Test editorial accessibility browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j008-editorial-a11y.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j008-editorial-a11y.lcov \
+            scripts/j008-editorial-a11y.test.mjs
+          cat reports/sonar/j008-editorial-a11y.lcov >> reports/sonar/tools.lcov
       - name: Test privacy anonymization browser orchestration and measure coverage
         run: |
           set -euo pipefail
