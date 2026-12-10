@@ -414,9 +414,8 @@ assert.equal(new Set(Object.values(browserIds).map(id => id.slice(0, 8))).size, 
 const browserGateway = 'http://127.0.0.1:' + (process.env.GATEWAY_HOST_PORT ?? '13000');
 
 function browserPassword(username) {
-  const password = username === 'demo-requester'
-    ? process.env.JURY_REQUESTER_PASSWORD
-    : username === 'demo-privacy-j007' ? process.env.J007_PRIVACY_PASSWORD : username + '-local';
+  const specialPasswords = {'demo-requester':process.env.JURY_REQUESTER_PASSWORD,'demo-privacy-j007':process.env.J007_PRIVACY_PASSWORD};
+  const password = Object.hasOwn(specialPasswords,username) ? specialPasswords[username] : username + '-local';
   assert.ok(typeof password === 'string' && password.length >= 14,
     'Missing safe local credential for ' + username);
   return password;
@@ -2521,6 +2520,11 @@ async function runAdminDashboardBrowser() {
       assert.ok(method==='POST'&&/^\/api\/admin\/contact\/[a-z0-9-]+\/anonymize$/i.test(path)||method==='GET'&&/^\/api\/listings\/[a-z0-9-]+(?:\/images\/[a-z0-9-]+\/content)?$/i.test(path));
       const response=await fetch(browserGateway+path,{method,headers:actor?{authorization:'Bearer '+actor.value}:{},redirect:'error',signal:AbortSignal.timeout(12000)});
       assert.equal(response.status,status,method+' '+path);
+      if(method==='GET'&&status===200&&path.endsWith('/content')){
+        assert.match(response.headers.get('content-type')??'',/^image\/png/);
+        assert.ok((await response.arrayBuffer()).byteLength>0);
+        return null;
+      }
       return response.json();
     },
     screenshot:journeyScreenshot,
