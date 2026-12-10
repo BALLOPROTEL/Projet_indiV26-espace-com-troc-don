@@ -28,6 +28,8 @@ import { runJ006StockReservation, createStockReservationBrowserActions } from '.
 import { runJ007EditorialRbac, createEditorialRbacBrowserActions } from './j007-editorial-rbac.mjs';
 import { runJ007Fanzine, createFanzineBrowserActions } from './j007-fanzine-lifecycle.mjs';
 import { runJ007Festival, createFestivalBrowserActions } from './j007-festival-lifecycle.mjs';
+import { runJ007Contact, createContactBrowserActions } from './j007-contact-lifecycle.mjs';
+let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -2461,6 +2463,24 @@ async function runAdminDashboardBrowser() {
       base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
     }),
   });
+  await runJ007Contact({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    admin: await browserToken('demo-admin'), message: j007ContactMessage,
+    read: browserApi,
+    request: async (actor,path,method,status,body) => {
+      assert.match(path,/^\/api\/admin\/contact\/[a-z0-9-]+\/status$/i);
+      assert.equal(method,'PATCH');
+      const response=await fetch(browserGateway+path,{
+        method,headers:{authorization:'Bearer '+actor.value,'content-type':'application/json'},
+        body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(12000),
+      });
+      assert.equal(response.status,status,method+' '+path);
+      await response.text();
+    },
+    ...createContactBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
+    }),
+  });
 }
 
 try {
@@ -2474,6 +2494,7 @@ try {
         const admin = await browserToken('demo-admin');
         assert.ok(admin.roles.includes('ADMIN'));
         verifyPersistedContact(await browserApi(admin, '/api/admin/contact'), message, receipt);
+        j007ContactMessage = message;
         console.log('[J00.1] Contact receipt matches persisted ADMIN API record: PASS');
       },
       verifyHttpNotFound: async route => {
