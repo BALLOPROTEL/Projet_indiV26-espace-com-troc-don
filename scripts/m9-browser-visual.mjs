@@ -34,7 +34,7 @@ import { createPrivacyFixture } from './j007-privacy-fixture.mjs';
 import { runJ007Privacy, createPrivacyBrowserActions } from './j007-privacy-anonymization.mjs';
 import {runJ008EditorialA11y,createEditorialA11yActions,serializeA11yReport,withEditorialA11yFixtures} from './j008-editorial-a11y.mjs';
 import {runJ008Recovery,createRecoveryActions} from './j008-network-recovery.mjs';
-import {expiryOrigins,withExpiryFixture,createTokenObserver,runExpiryRefresh,runRefreshOutage,createCartRequestCounter,createRefreshOutageActions} from './j242-expiry-refresh.mjs';
+import {expiryOrigins,withExpiryFixture,createTokenObserver,runExpiryRefresh,runRefreshOutage,createCartRequestCounter,createRefreshOutageActions,runRevokedSession,createRevocationActions} from './j242-expiry-refresh.mjs';
 let tokenObserver;
 let outageCartCounter;
 let j007ContactMessage;
@@ -2710,7 +2710,7 @@ try {
       });
       writeFileSync(join(output,'j008-network-recovery-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report},null,2)+'\n');
       console.log('[J00.8-B Chrome] Two populated editorial feed outages and reload, Contact draft retry with one persisted request, atomic export failure and exact JSON retry: PASS');
-      // #242-A/B run last, after all existing synthetic journeys.
+      // #242-A/B/C run last, after all existing synthetic journeys.
       const issuer=process.env.KEYCLOAK_PUBLIC_URL??'http://localhost:18081';
       const endpoint=expiryOrigins(process.env.COMPOSE_PROJECT_NAME,base,browserGateway,issuer);
       await command('Network.enable');
@@ -2729,15 +2729,18 @@ try {
               await response.body?.cancel();
               return response.status;
             };
+            const submitFixtureLogin=async(account,selector)=>{
+              assert.equal(await evaluate('(()=>{const b=document.querySelector('+JSON.stringify(selector)+');if(!b)return false;b.click();return true;})()'),true);
+              const localLogin='location.origin==='+JSON.stringify(new URL(issuer).origin)+'&&location.pathname.startsWith("/realms/projet-indiv26/")&&!!document.querySelector("#username")&&!!document.querySelector("#password")';
+              await waitUntil('J242 local login form',localLogin,120);
+              const submitted=await command('Runtime.evaluate',{returnByValue:true,expression:'(()=>{if(!('+localLogin+'))return false;const u=document.querySelector("#username"),p=document.querySelector("#password"),f=u.form;if(!f||p.form!==f||new URL(f.action,location.href).origin!==location.origin)return false;u.value='+JSON.stringify(account.username)+';p.value='+JSON.stringify(account.credential)+';f.requestSubmit();return true;})()'});
+              assert.ok(submitted.result?.value===true,'J242 local fixture login submission failed');
+            };
             const nominal=await runExpiryRefresh({
               fixture,nextToken,
               login:async account=>{
                 await journeyOpen('/espace','.gate-card button','J242 isolated fixture sign-in');
-                assert.equal(await evaluate('(()=>{const b=document.querySelector(".gate-card button");if(!b)return false;b.click();return true;})()'),true);
-                const localLogin='location.origin==='+JSON.stringify(new URL(issuer).origin)+'&&location.pathname.startsWith("/realms/projet-indiv26/")&&!!document.querySelector("#username")&&!!document.querySelector("#password")';
-                await waitUntil('J242 local login form',localLogin,120);
-                const submitted=await command('Runtime.evaluate',{returnByValue:true,expression:'(()=>{if(!('+localLogin+'))return false;const u=document.querySelector("#username"),p=document.querySelector("#password"),f=u.form;if(!f||p.form!==f||new URL(f.action,location.href).origin!==location.origin)return false;u.value='+JSON.stringify(account.username)+';p.value='+JSON.stringify(account.credential)+';f.requestSubmit();return true;})()'});
-                assert.ok(submitted.result?.value===true,'J242 local fixture login submission failed');
+                await submitFixtureLogin(account,'.gate-card button');
               },
               apiStatus,
               assertAuthenticated:async()=>{
@@ -2750,7 +2753,19 @@ try {
               fixture,old:latestToken,apiStatus,waitBlocked:()=>tokenObserver.nextBlockedRefresh(),nextToken,
               ...await createRefreshOutageActions({base,endpoint,command,evaluate,waitUntil,apiResponses,counter:outageCartCounter}),
             });
-            return {nominal,outage};
+            assert.equal(outage.verdict,'PASS','J242-B prerequisite for C');
+            const status=async(path,token)=>{
+              const response=await fetch(browserGateway+path,{headers:token?{authorization:'Bearer '+token}:{},redirect:'error',signal:AbortSignal.timeout(12000)});
+              await response.body?.cancel();
+              return response.status;
+            };
+            const revoked=await runRevokedSession({
+              fixture,old:latestToken,apiStatus,anonymousApiStatus:()=>status('/api/cart'),
+              adminApiStatus:token=>status('/api/admin/products',token),
+              waitRefusal:()=>tokenObserver.nextRefusedRefresh(),nextToken,
+              ...await createRevocationActions({base,evaluate,waitUntil,apiResponses,login:()=>submitFixtureLogin(fixture,'.pm-cart-empty button')}),
+            });
+            return {nominal,outage,revoked};
           }finally{tokenObserver=undefined;outageCartCounter=undefined;}
         },
       });
@@ -2759,6 +2774,9 @@ try {
       writeFileSync(join(output,'j242-network-recovery-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.outage},null,2)+'\n');
       console.log('[J242-B Chrome] Sanitized outcome: '+JSON.stringify(expiryReport.outage));
       assert.equal(expiryReport.outage.verdict,'PASS','J242-B requires handled rejection, safe blocked read and same-document recovery');
+      writeFileSync(join(output,'j242-revoked-session-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.revoked},null,2)+'\n');
+      console.log('[J242-C Chrome] Sanitized outcome: '+JSON.stringify(expiryReport.revoked));
+      assert.equal(expiryReport.revoked.verdict,'PASS','J242-C requires cleared identity, denied access and interactive reauthentication');
 
     }
   }
