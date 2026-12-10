@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
+import { constants, readdirSync, openSync, fstatSync, readFileSync, closeSync } from 'node:fs';
+import { join } from 'node:path';
 import { assertShopTarget } from './j00-shop-catalog.mjs';
 import { accountMenuReady } from './m9-session-state.mjs';
 
@@ -26,9 +28,24 @@ function noSecrets(value){
   }
 }
 
+
+export function readAccountExportFile(directory){
+  const files=readdirSync(directory);
+  if(files.length!==1||!/^petite-maison-mes-donnees-\d{4}-\d{2}-\d{2}\.json$/.test(files[0]))return null;
+  const filename=files[0];
+  const fd=openSync(join(directory,filename),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{
+    const stat=fstatSync(fd);
+    assert.ok(stat.isFile()&&stat.size<=10*1024*1024,'Unexpected export file type or size');
+    return {filename,payload:JSON.parse(readFileSync(fd,'utf8'))};
+  }finally{
+    closeSync(fd);
+  }
+}
+
 export function verifyAccountExport({filename,payload,actor,expected,started,finished}){
   assert.equal(payload.schema,schema);
-  assert.deepEqual(Object.keys(payload).sort(),['schema','generatedAt','identity','catalog','marketplace','notifications','commerce','notes'].sort());
+  assert.deepEqual(new Set(Object.keys(payload)),new Set(['schema','generatedAt','identity','catalog','marketplace','notifications','commerce','notes']));
   assert.equal(payload.identity.subject,actor.sub);
   assert.equal(payload.identity.username,actor.username);
   assert.ok(payload.identity.roles.includes('USER')&&!payload.identity.roles.includes('ADMIN'));
