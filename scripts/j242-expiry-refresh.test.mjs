@@ -28,11 +28,12 @@ test('observer reads only complete matching endpoint responses',async()=>{
   const response=(id,url,status=200)=>observer.observe({method:'Network.responseReceived',params:{requestId:id,response:{url,status}}});
   const complete=id=>observer.observe({method:'Network.loadingFinished',params:{requestId:id}});
   response('other',issuer+'/unrelated');complete('other');
+  observer.observe({method:'Network.requestWillBeSent',params:{requestId:'expected',request:{url:endpoint,method:'POST',postData:'grant_type=authorization_code'}}});
   response('expected',endpoint);complete('expected');
-  assert.equal(await observer.next(),token(100));
+  assert.equal(await observer.next('authorization_code'),token(100));
   assert.deepEqual(calls,[{method:'Network.getResponseBody',params:{requestId:'expected'}}]);
   response('refused',endpoint,400);complete('refused');
-  await assert.rejects(observer.next(),/Unexpected token endpoint status/);
+  await assert.rejects(observer.next('refresh_token'),/Unexpected token endpoint status/);
   assert.equal(calls.length,1);
 });
 
