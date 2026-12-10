@@ -34,9 +34,9 @@ import { createPrivacyFixture } from './j007-privacy-fixture.mjs';
 import { runJ007Privacy, createPrivacyBrowserActions } from './j007-privacy-anonymization.mjs';
 import {runJ008EditorialA11y,createEditorialA11yActions,serializeA11yReport,withEditorialA11yFixtures} from './j008-editorial-a11y.mjs';
 import {runJ008Recovery,createRecoveryActions} from './j008-network-recovery.mjs';
-import {expiryOrigins,withExpiryFixture,createTokenObserver,runExpiryRefresh,runRefreshOutage} from './j242-expiry-refresh.mjs';
+import {expiryOrigins,withExpiryFixture,createTokenObserver,runExpiryRefresh,runRefreshOutage,createCartRequestCounter,createRefreshOutageActions} from './j242-expiry-refresh.mjs';
 let tokenObserver;
-let outageCartRequests=null;
+let outageCartCounter;
 let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -123,10 +123,7 @@ async function startCdp(port) {
   socket.addEventListener('message', ({ data }) => {
     const msg = JSON.parse(String(data));
     tokenObserver?.observe(msg);
-    if(outageCartRequests!==null&&msg.method==='Network.requestWillBeSent'){
-      const request=msg.params?.request;
-      if(request?.method==='GET'&&[new URL('/api/cart',base).href,new URL('/api/cart',browserGateway).href].includes(request.url))outageCartRequests++;
-    }
+    outageCartCounter?.observe(msg);
     if (msg.method === 'Network.responseReceived') {
       const response = msg.params?.response;
       if (response?.url?.includes('/api/')) {
@@ -2748,53 +2745,13 @@ try {
                 assert.equal(await evaluate('!!document.querySelector(".gate-card--denied")'),false);
               },
             });
-            const documentOrigin=await evaluate('performance.timeOrigin');
-            await evaluate('(()=>{window.__j242Unhandled=0;window.addEventListener("unhandledrejection",()=>{window.__j242Unhandled++;});return true;})()');
-            const sameDocument='performance.timeOrigin==='+documentOrigin;
-            const clickHeader=async selector=>{
-              assert.ok(await evaluate('(()=>{const a=document.querySelector('+JSON.stringify(selector)+');if(!a)return false;a.click();return true;})()'),'J242 expected header link');
-            };
-            const empty='document.querySelector(".pm-cart-empty h2")?.textContent.trim()==="Votre panier est vide"';
-            const blockedSafe='document.querySelector("[role=alert] h2")?.textContent.trim()==="Panier indisponible"||document.querySelector(".pm-cart-empty h1")?.textContent.includes("Connectez-vous")';
-            const network={
-              block:async()=>{outageCartRequests=0;await command('Network.setBlockedURLs',{urls:[endpoint]});},
-              clear:async()=>{await command('Network.setBlockedURLs',{urls:[]});},
-            };
-            let recoveryResponseStart;
+            outageCartCounter=createCartRequestCounter(base,browserGateway);
             const outage=await runRefreshOutage({
-              fixture,old:latestToken,apiStatus,network,
-              waitBlocked:()=>tokenObserver.nextBlockedRefresh(),
-              inspectFailure:async()=>{
-                await sleep(500);
-                const count=await evaluate('window.__j242Unhandled');
-                assert.ok(Number.isInteger(count)&&count>=0,'Missing J242 rejection counter');
-                console.log('[J242-B] Natural blocked refresh, unhandled rejection count: '+count);
-                return {unhandledRejections:count};
-              },
-              readDuringOutage:async()=>{
-                await clickHeader('.pm-header a[href="/panier"]');
-                await waitUntil('J242 blocked cart settles',sameDocument+'&&location.pathname==="/panier"&&('+blockedSafe+'||'+empty+')',120);
-                const safe=await evaluate('('+blockedSafe+')&&!('+empty+')');
-                const cartRequests=outageCartRequests;
-                console.log('[J242-B] Outage cart safe='+safe+'; browser cart requests='+cartRequests);
-                return {safe,cartRequests};
-              },
-              recover:async()=>{
-                outageCartRequests=null;
-                await clickHeader('.pm-header .pm-brand');
-                await waitUntil('J242 home same document',sameDocument+'&&location.pathname==="/"',120);
-                recoveryResponseStart=apiResponses.length;
-                await clickHeader('.pm-header a[href="/panier"]');
-                await waitUntil('J242 recovered cart',sameDocument+'&&location.pathname==="/panier"&&('+empty+'||'+blockedSafe+')',120);
-              },
-              nextToken,
-              inspectAfter:async()=>{
-                await waitUntil('J242 recovery UI settled',sameDocument+'&&location.pathname==="/panier"&&('+empty+'||'+blockedSafe+')',120);
-                return {recovered:await evaluate('('+empty+')&&'+accountMenuReady(new URL(base).origin)),cart200:apiResponses.slice(recoveryResponseStart).some(r=>r.path==='/api/cart'&&r.status===200),sameDocument:await evaluate(sameDocument),unhandledRejections:await evaluate('window.__j242Unhandled')};
-              },
+              fixture,old:latestToken,apiStatus,waitBlocked:()=>tokenObserver.nextBlockedRefresh(),nextToken,
+              ...await createRefreshOutageActions({base,endpoint,command,evaluate,waitUntil,apiResponses,counter:outageCartCounter}),
             });
             return {nominal,outage};
-          }finally{tokenObserver=undefined;outageCartRequests=null;}
+          }finally{tokenObserver=undefined;outageCartCounter=undefined;}
         },
       });
       writeFileSync(join(output,'j242-expiry-refresh-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.nominal},null,2)+'\n');
