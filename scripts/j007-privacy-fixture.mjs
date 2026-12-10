@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { assertShopTarget } from './j00-shop-catalog.mjs';
 
-export function createPrivacyFixture({projectName,base,gateway,issuer,member,other,png}){
+export function createPrivacyFixture({projectName,base,gateway,issuer,member,other,png,runCommand=spawnSync}){
   for(const origin of [base,gateway,issuer])assertShopTarget(projectName,origin);
   assert.equal(member.username,'demo-privacy-j007');
   assert.match(member.sub,/^[0-9a-f-]{36}$/i);
@@ -18,7 +18,7 @@ export function createPrivacyFixture({projectName,base,gateway,issuer,member,oth
     assert.ok(['catalog-service','marketplace-service','commerce-service','notification-service'].includes(service));
     const source='const {PrismaClient}=require("./generated/prisma");const x='+JSON.stringify(x)+';const p=new PrismaClient();'+
       '(async()=>{try{const result=await ('+operation.toString()+')(p,x);process.stdout.write(JSON.stringify(result??null));}finally{await p.$disconnect();}})().catch(()=>{process.exitCode=1;});';
-    const result=spawnSync('docker',['compose','--project-name',projectName,'-f','compose.yaml','exec','-T',service,'node','-'],{input:source,encoding:'utf8',timeout:60000});
+    const result=runCommand('/usr/bin/docker',['--host','unix:///var/run/docker.sock','compose','--project-name',projectName,'-f','compose.yaml','exec','-T',service,'node','-'],{input:source,encoding:'utf8',timeout:60000,env:{...process.env,DOCKER_HOST:'unix:///var/run/docker.sock',DOCKER_CONTEXT:''}});
     assert.equal(result.status,0,'Isolated privacy fixture operation failed: '+service);
     return JSON.parse(result.stdout);
   }
