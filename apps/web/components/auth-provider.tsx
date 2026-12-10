@@ -130,7 +130,9 @@ export function AuthProvider({
     keycloak.onAuthSuccess = syncIdentity;
     keycloak.onAuthLogout = syncIdentity;
     keycloak.onTokenExpired = () => {
-      void keycloak.updateToken(30).then(syncIdentity);
+      // A transient refresh failure must not discard a recoverable session.
+      // Keycloak clears invalid sessions itself; synchronize either outcome.
+      void keycloak.updateToken(30).then(syncIdentity, syncIdentity);
     };
 
     return () => {
