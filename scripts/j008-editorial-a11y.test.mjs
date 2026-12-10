@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Script, runInNewContext } from 'node:vm';
-import {contrastRatio,verifyLayout,verifyFocus,runJ008EditorialA11y,createEditorialA11yActions} from './j008-editorial-a11y.mjs';
+import {contrastRatio,verifyLayout,verifyFocus,runJ008EditorialA11y,createEditorialA11yActions,sampleLayout,sampleFocus,serializeA11yReport} from './j008-editorial-a11y.mjs';
 
 const white=[255,255,255],ink=[51,65,85],green=[11,104,66];
-const layout=width=>({client:width,scroll:width,rootWidth:width-20,heading:true,samples:[{label:'field',visible:true,foreground:ink,background:white}],fields:[{label:'input',width:200,height:44,fontSize:16}]});
+const layout=width=>({viewport:width,client:width,scroll:width,rootWidth:width-20,heading:true,samples:[{label:'field',visible:true,foreground:ink,background:white}],fields:[{label:'input',width:200,height:44,fontSize:16}]});
 const focusValue={matches:true,focusVisible:true,width:3,style:'solid',foreground:green,background:white};
 test('WCAG luminance calculation and invalid color input',()=>{
   assert.equal(contrastRatio(white,white),1);
@@ -15,6 +15,9 @@ test('WCAG luminance calculation and invalid color input',()=>{
 });
 test('layout rejects overflow, insufficient contrast and small controls',()=>{
   verifyLayout(layout(320),320,'contact');
+  verifyLayout({...layout(320),client:305,scroll:305,rootWidth:285},320,'contact');
+  assert.throws(()=>verifyLayout({...layout(320),client:305,scroll:320,rootWidth:285},320,'contact'),/overflow/);
+  assert.throws(()=>verifyLayout({...layout(320),viewport:390},320,'contact'),/viewport/);
   assert.throws(()=>verifyLayout({...layout(320),scroll:330},320,'contact'),/overflow/);
   const low=layout(320);low.samples[0].foreground=white;
   assert.throws(()=>verifyLayout(low,320,'contact'),/contrast/);
@@ -67,13 +70,39 @@ test('browser CSS inspection reads actual computed styles, ancestor backgrounds 
   const root={getBoundingClientRect:()=>({width:300,height:200}),parentElement:null};
   const field={tagName:'INPUT',parentElement:root,getBoundingClientRect:()=>({width:240,height:46}),getAttribute:()=>null,matches:()=>true};
   root.querySelectorAll=()=>[field];
-  const document={documentElement:{clientWidth:320,scrollWidth:320},activeElement:field,querySelector:s=>s==='.root'?root:s==='input'?field:s==='h1,h2'?root:null};
+  const document={defaultView:{innerWidth:320},documentElement:{clientWidth:320,scrollWidth:320},querySelectorAll:()=>[field],activeElement:field,querySelector:s=>s==='.root'?root:s==='input'?field:s==='h1,h2'?root:null};
   const getComputedStyle=e=>e===root?{backgroundColor:'rgb(255, 255, 255)',backgroundImage:'none'}:{color:'rgb(51, 65, 85)',backgroundColor:'rgba(0, 0, 0, 0)',backgroundImage:'none',fontSize:'16px',outlineWidth:'3px',outlineStyle:'solid',outlineColor:'rgb(11, 104, 66)'};
   const actions=createEditorialA11yActions({base:'http://localhost:13001',evaluate:async e=>runInNewContext(e,{document,getComputedStyle})});
+  const direct=sampleLayout('.root',['input'],document,getComputedStyle);
+  verifyLayout(direct,320,'sample');
+  verifyFocus(sampleFocus('input',document,getComputedStyle),'sample');
+  assert.equal(sampleFocus('missing',document,getComputedStyle),null);
+  assert.equal(sampleLayout('.root',['missing'],document,getComputedStyle).samples[0].visible,false);
   const result=await actions.inspect({root:'.root',samples:['input']});
   verifyLayout(result,320,'sample');
   verifyFocus(await actions.focused('input'),'sample');
   assert.equal(await actions.focused('missing'),null);
   const missing=await actions.inspect({root:'.root',samples:['missing']});
   assert.equal(missing.samples[0].visible,false);
+});
+
+test('report is valid JSON with an actual trailing newline',()=>{
+  const report=[{screen:'contact',result:'PASS'}];
+  const text=serializeA11yReport('sha',report);
+  assert.equal(text.at(-1),'\n');
+  assert.deepEqual(JSON.parse(text),{sha:'sha',viewportProxy:true,report});
+});
+test('editorial feed waits for settled content and excludes API errors',async()=>{
+  const calls=[];
+  const actions=createEditorialA11yActions({base:'http://localhost:13001',journeyOpen:async()=>{},waitUntil:async(...a)=>calls.push(a)});
+  await actions.open({id:'fanzines',route:'/fanzines',root:'section[aria-labelledby="fanzines-title"]'});
+  await actions.open({id:'festival',route:'/festival',root:'section[aria-labelledby="festival-feed-title"]'});
+  assert.equal(calls.length,2);
+  for(const [,predicate] of calls){
+    assert.doesNotThrow(()=>new Script(predicate));
+    for(const state of ['loading','error','blank','cards','empty']){
+      const root={querySelector:s=>s==='[aria-busy=true]'?(state==='loading'?{}:null):s==='[role=alert]'?(state==='error'?{}:null):['cards','empty'].includes(state)?{}:null};
+      assert.equal(Boolean(runInNewContext(predicate,{document:{querySelector:()=>root}})),['cards','empty'].includes(state));
+    }
+  }
 });
