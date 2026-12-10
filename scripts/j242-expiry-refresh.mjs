@@ -60,7 +60,11 @@ export async function withExpiryFixture({projectName,base,gateway,issuer,run,fet
     return await run({username,credential,sub:id});
   }finally{
     try{if(userPath)await request(userPath,204,'DELETE');}
-    finally{await request(path,204,'PUT',original);}
+    finally{
+      await request(path,204,'PUT',original);
+      const restored=await (await request(path,200)).json();
+      assert.ok(JSON.stringify(restored.attributes??{})===JSON.stringify(original.attributes??{}),'Original client attributes not restored');
+    }
   }
 }
 
@@ -73,26 +77,33 @@ export function parseAccessToken(token,fixture){
   return {exp:claims.exp,iat:claims.iat};
 }
 
-// CDP listener receives only event metadata, never request bodies. Token
-// responses are read in memory after loadingFinished and never serialized.
+// Read only the grant_type from the matching request in memory; never retain
+// credentials or raw request bodies. Response tokens are never serialized.
 export function createTokenObserver(endpoint,command){
+  const grants=new Map();
   const responses=new Map();
   const ready=[];
   function observe(message){
+    if(message.method==='Network.requestWillBeSent'&&message.params?.request?.url===endpoint&&message.params.request.method==='POST'){
+      const grant=new URLSearchParams(message.params.request.postData??'').get('grant_type');
+      grants.set(message.params.requestId,grant==='authorization_code'||grant==='refresh_token'?grant:null);
+    }
     if(message.method==='Network.responseReceived'&&message.params?.response?.url===endpoint){
       responses.set(message.params.requestId,message.params.response.status);
     }
     if(message.method==='Network.loadingFinished'&&responses.has(message.params.requestId)){
       const id=message.params.requestId;
-      ready.push({id,status:responses.get(id)});
+      ready.push({id,status:responses.get(id),grant:grants.get(id)});
+      grants.delete(id);
       responses.delete(id);
     }
   }
-  async function next(){
+  async function next(expectedGrant){
     for(let i=0;i<240;i++){
       const item=ready.shift();
       if(item){
         assert.equal(item.status,200,'Unexpected token endpoint status');
+        assert.ok(item.grant===expectedGrant,'Unexpected Keycloak token grant type');
         const result=await command('Network.getResponseBody',{requestId:item.id});
         const data=JSON.parse(result.base64Encoded?Buffer.from(result.body,'base64').toString('utf8'):result.body);
         assert.ok(typeof data.access_token==='string','Missing access token in real response');
@@ -107,13 +118,13 @@ export function createTokenObserver(endpoint,command){
 
 export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assertAuthenticated,now=()=>Math.floor(Date.now()/1000)}){
   await login(fixture);
-  const old=await nextToken();
+  const old=await nextToken('authorization_code');
   const initial=parseAccessToken(old,fixture);
   assert.ok(initial.exp>now(),'Initial token already expired');
   assert.equal(await apiStatus(old),200,'Initial authenticated API access');
   await assertAuthenticated();
   // No getToken call or navigation here: wait for Keycloak's natural timer.
-  const refreshed=await nextToken();
+  const refreshed=await nextToken('refresh_token');
   const renewed=parseAccessToken(refreshed,fixture);
   assert.ok(refreshed!==old&&renewed.exp>initial.exp&&renewed.iat>=initial.exp-2,'Expected natural expiry and a new access token');
   assert.ok(now()>=initial.exp-2,'Refresh happened before natural expiry');
