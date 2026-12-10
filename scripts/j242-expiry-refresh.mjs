@@ -126,17 +126,30 @@ export function createTokenObserver(endpoint,command){
   const responses=new Map();
   const ready=[];
   const failed=[];
+  let refusalWindow=null;
+  function beginRefusalObservation(){
+    refusalWindow={attempts:0,httpStatus:null,failed:false,cors:false};
+  }
   function observe(message){
     if(message.method==='Network.requestWillBeSent'&&message.params?.request?.url===endpoint&&message.params.request.method==='POST'){
       const grant=new URLSearchParams(message.params.request.postData??'').get('grant_type');
       grants.set(message.params.requestId,grant==='authorization_code'||grant==='refresh_token'?grant:null);
+      if(refusalWindow&&grant==='refresh_token')refusalWindow.attempts++;
     }
     if(message.method==='Network.responseReceived'&&message.params?.response?.url===endpoint){
       responses.set(message.params.requestId,message.params.response.status);
+      if(refusalWindow&&grants.get(message.params.requestId)==='refresh_token')refusalWindow.httpStatus=message.params.response.status;
+    }
+    if(message.method==='Network.responseReceivedExtraInfo'&&refusalWindow&&grants.get(message.params.requestId)==='refresh_token'){
+      refusalWindow.httpStatus=message.params.statusCode;
     }
     if(message.method==='Network.loadingFailed'&&grants.has(message.params.requestId)){
       const id=message.params.requestId;
       failed.push({grant:grants.get(id),blocked:Boolean(message.params.blockedReason)});
+      if(refusalWindow&&grants.get(id)==='refresh_token'){
+        refusalWindow.failed=true;
+        refusalWindow.cors=Boolean(message.params.corsErrorStatus);
+      }
       grants.delete(id);
       responses.delete(id);
     }
@@ -158,7 +171,8 @@ export function createTokenObserver(endpoint,command){
       }
       await sleep(500);
     }
-    throw new Error('Timed out waiting for real Keycloak token response');
+    const diagnostic=refusalWindow?JSON.stringify(refusalWindow):'not observing revocation';
+    throw new Error('Timed out waiting for real Keycloak token response; '+diagnostic);
   }
   async function next(expectedGrant){
     const data=await nextResponse(expectedGrant,200);
@@ -168,6 +182,7 @@ export function createTokenObserver(endpoint,command){
   async function nextRefusedRefresh(){
     const data=await nextResponse('refresh_token',400);
     assert.ok(data.error==='invalid_grant'&&!data.access_token&&!data.refresh_token,'Expected invalid_grant without issued tokens');
+    refusalWindow=null;
     return {status:400,error:'invalid_grant'};
   }
   async function nextBlockedRefresh(){
@@ -181,7 +196,7 @@ export function createTokenObserver(endpoint,command){
     }
     throw new Error('Timed out waiting for blocked Keycloak refresh');
   }
-  return {observe,next,nextBlockedRefresh,nextRefusedRefresh};
+  return {observe,next,nextBlockedRefresh,nextRefusedRefresh,beginRefusalObservation};
 }
 
 export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assertAuthenticated,now=()=>Math.floor(Date.now()/1000)}){
@@ -313,6 +328,7 @@ export async function runRevokedSession({fixture,old,apiStatus,anonymousApiStatu
   assert.ok(initial.exp>now(),'C requires a valid initial access token');
   assert.equal(await apiStatus(old),200,'C initial protected API access');
   const revoked=await fixture.revoke();
+  console.log('[J242-C] Dedicated server session removed: '+JSON.stringify(revoked));
   assert.equal(revoked.sessionsBefore,1,'Expected dedicated active session');
   assert.equal(revoked.sessionsAfter,0,'Expected server-side session removal');
   const refusal=await waitRefusal();
