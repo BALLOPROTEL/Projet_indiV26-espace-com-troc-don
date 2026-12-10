@@ -337,3 +337,28 @@ test('revocation browser adapter checks same-document anonymous gate and fresh a
   apiResponses.push({path:'/api/cart',status:200});assert.equal((await actions.inspectRelogin()).cart200,true);
   doc=0;await assert.rejects(make(),/Expected current document before revocation/);
 });
+
+test('refusal diagnostics distinguish no refresh from a CORS-hidden response and ignore prior failures',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const observer=createTokenObserver(endpoint,async()=>{throw Error('No body expected');},{pause:async()=>{},maxPolls:1});
+  observer.beginRefusalObservation();
+  await assert.rejects(observer.nextRefusedRefresh(),/"attempts":0,"httpStatus":null,"failed":false,"cors":false/);
+  const request=id=>observer.observe({method:'Network.requestWillBeSent',params:{requestId:id,request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
+  request('previous');
+  observer.beginRefusalObservation();
+  observer.observe({method:'Network.loadingFailed',params:{requestId:'previous',blockedReason:'inspector'}});
+  request('current');
+  observer.observe({method:'Network.loadingFailed',params:{requestId:'current',corsErrorStatus:{corsError:'MissingAllowOriginHeader'}}});
+  observer.observe({method:'Network.responseReceivedExtraInfo',params:{requestId:'current',statusCode:400}});
+  await assert.rejects(observer.nextRefusedRefresh(),/"attempts":1,"httpStatus":400,"failed":true,"cors":true/);
+});
+test('refusal diagnostics do not replace the strict actual response body assertion',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const observer=createTokenObserver(endpoint,async()=>({body:JSON.stringify({error:'invalid_grant'})}),{pause:async()=>{},maxPolls:1});
+  observer.beginRefusalObservation();
+  observer.observe({method:'Network.requestWillBeSent',params:{requestId:'current',request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
+  observer.observe({method:'Network.responseReceived',params:{requestId:'current',response:{url:endpoint,status:400}}});
+  observer.observe({method:'Network.loadingFinished',params:{requestId:'current'}});
+  assert.deepEqual(await observer.nextRefusedRefresh(),{status:400,error:'invalid_grant'});
+  await assert.rejects(observer.nextRefusedRefresh(),/not observing revocation/);
+});
