@@ -355,6 +355,7 @@ jobs:
           set -euo pipefail
           node --test --experimental-test-coverage \
             --test-coverage-include=scripts/j242-expiry-refresh.mjs \
+            --test-coverage-include=apps/web/lib/session-refresh.ts \
             --test-coverage-lines=80 \
             --test-reporter=spec --test-reporter=lcov \
             --test-reporter-destination=stdout \
