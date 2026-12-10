@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {expiryOrigins,withExpiryFixture,restorationAttributes,restoredAttributesMatch,parseAccessToken,createTokenObserver,runExpiryRefresh} from './j242-expiry-refresh.mjs';
+import {expiryOrigins,withExpiryFixture,restorationAttributes,restoredAttributesMatch,parseAccessToken,createTokenObserver,runExpiryRefresh,runRefreshOutage,outagePassed} from './j242-expiry-refresh.mjs';
 
 const projectName='projet-indiv26-m6-ci',base='http://localhost:13001',gateway='http://127.0.0.1:13000',issuer='http://localhost:18081';
 const origins={projectName,base,gateway,issuer};
@@ -134,4 +134,55 @@ test('preserves original failure and both independent cleanup failures',async()=
     assert.match(error.errors[2].message,/PUT/);
     return true;
   });
+});
+
+test('observer recognizes a blocked refresh grant and ignores unrelated failures',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const observer=createTokenObserver(endpoint,async()=>{throw Error('No response body expected');});
+  observer.observe({method:'Network.loadingFailed',params:{requestId:'unrelated',blockedReason:'inspector'}});
+  observer.observe({method:'Network.requestWillBeSent',params:{requestId:'refresh',request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
+  observer.observe({method:'Network.loadingFailed',params:{requestId:'refresh',blockedReason:'inspector'}});
+  await observer.nextBlockedRefresh();
+  observer.observe({method:'Network.requestWillBeSent',params:{requestId:'other',request:{url:endpoint,method:'POST',postData:'grant_type=authorization_code'}}});
+  observer.observe({method:'Network.loadingFailed',params:{requestId:'other',blockedReason:'inspector'}});
+  await assert.rejects(observer.nextBlockedRefresh(),/Expected targeted blocked refresh grant/);
+});
+
+function outageActions({unhandled=0,cartRequests=0,safe=true,recovered=true,sameDocument=true,blockedFails=false,oldStatus=401}={}){
+  const events=[];
+  let clock=101;
+  return {events,args:{
+    fixture,old:token(100),now:()=>clock,pause:async()=>{},
+    apiStatus:async value=>{events.push('api');return events.filter(e=>e==='api').length===2?oldStatus:200;},
+    network:{block:async()=>events.push('block'),clear:async()=>events.push('clear')},
+    waitBlocked:async()=>{events.push('blocked');if(blockedFails)throw Error('no blocked refresh');clock=161;},
+    inspectFailure:async()=>({unhandledRejections:unhandled}),
+    readDuringOutage:async()=>({cartRequests,safe}),
+    recover:async()=>events.push('recover'),
+    nextToken:async grant=>{assert.equal(grant,'refresh_token');return token(161);},
+    inspectAfter:async()=>({recovered,sameDocument,unhandledRejections:unhandled}),
+  }};
+}
+test('outage requires expired 401, actual renewed access, safe UI and same-document recovery',async()=>{
+  const {args,events}=outageActions();
+  const report=await runRefreshOutage(args);
+  assert.equal(report.verdict,'PASS');
+  assert.ok(outagePassed(report));
+  assert.deepEqual(events,['api','block','blocked','api','clear','recover','api']);
+  assert.ok(!JSON.stringify(report).includes(token(100)));
+});
+test('recovery cannot hide unhandled rejection, protected request, false success or new document',async()=>{
+  for(const options of [{unhandled:1},{cartRequests:1},{safe:false},{recovered:false},{sameDocument:false}]){
+    const report=await runRefreshOutage(outageActions(options).args);
+    assert.equal(report.verdict,'FAIL');
+    assert.ok(!outagePassed(report));
+  }
+});
+test('outage cleanup is mandatory if blocked refresh or expired JWT check fails',async()=>{
+  for(const options of [{blockedFails:true},{oldStatus:200}]){
+    const {args,events}=outageActions(options);
+    await assert.rejects(runRefreshOutage(args));
+    assert.equal(events.at(-1),'clear');
+    assert.ok(!events.includes('recover'));
+  }
 });
