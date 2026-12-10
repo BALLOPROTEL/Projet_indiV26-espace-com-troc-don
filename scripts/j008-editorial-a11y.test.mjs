@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Script, runInNewContext } from 'node:vm';
-import {contrastRatio,verifyLayout,verifyFocus,runJ008EditorialA11y,createEditorialA11yActions,sampleLayout,sampleFocus,serializeA11yReport} from './j008-editorial-a11y.mjs';
+import {contrastRatio,verifyLayout,verifyFocus,runJ008EditorialA11y,createEditorialA11yActions,sampleLayout,sampleFocus,serializeA11yReport,withEditorialA11yFixtures} from './j008-editorial-a11y.mjs';
 
 const white=[255,255,255],ink=[51,65,85],green=[11,104,66];
 const layout=width=>({viewport:width,client:width,scroll:width,rootWidth:width-20,heading:true,samples:[{label:'field',visible:true,foreground:ink,background:white}],fields:[{label:'input',width:200,height:44,fontSize:16}]});
@@ -105,4 +105,46 @@ test('editorial feed waits for settled content and excludes API errors',async()=
       assert.equal(Boolean(runInNewContext(predicate,{document:{querySelector:()=>root}})),['cards','empty'].includes(state));
     }
   }
+});
+
+test('populated editorial fixtures are created and archived on success or failure',async()=>{
+  const config={projectName:'projet-indiv26-m6-ci',base:'http://localhost:13001',gateway:'http://127.0.0.1:13000',admin:{username:'demo-admin',sub:'admin',roles:['ADMIN']}};
+  const calls=[],rows=new Map();
+  const request=async(actor,path,status,body)=>{
+    assert.equal(actor,config.admin);calls.push(path);
+    if(body){
+      assert.equal(status,201);
+      const id=body.slug;rows.set(id,{...body,id,status:'DRAFT'});
+      return rows.get(id);
+    }
+    assert.equal(status,200);
+    const [,id,action]=path.split('/').slice(-3);
+    const row=rows.get(id);
+    assert.ok(row);
+    row.status=action==='publish'?'PUBLISHED':'ARCHIVED';
+    return row;
+  };
+  for(const fail of [false,true]){
+    const run=async titles=>{
+      assert.match(titles.fanzines,/^Recette accessibilité J008 /);
+      assert.match(titles.festival,/ festival$/);
+      if(fail)throw Error('layout failed');
+      return titles;
+    };
+    if(fail)await assert.rejects(withEditorialA11yFixtures({...config,request,run}),/layout failed/);
+    else assert.ok((await withEditorialA11yFixtures({...config,request,run})).fanzines);
+  }
+  assert.equal(calls.filter(p=>p.endsWith('/archive')).length,4);
+  assert.ok([...rows.values()].every(r=>r.status==='ARCHIVED'));
+  await assert.rejects(withEditorialA11yFixtures({...config,gateway:'https://example.com',request,run:async()=>{}}));
+});
+test('populated feed requires the exact published fixture title',async()=>{
+  let predicate;
+  const actions=createEditorialA11yActions({base:'http://localhost:13001',journeyOpen:async()=>{},waitUntil:async(_,p)=>{predicate=p;}});
+  await actions.open({id:'fanzines',route:'/fanzines',root:'section[aria-labelledby="fanzines-title"]',expectedTitle:'Synthetic exact title'});
+  const root={querySelector:()=>null,querySelectorAll:()=>[{textContent:'Another title'}]};
+  const doc={querySelector:()=>root};
+  assert.equal(Boolean(runInNewContext(predicate,{document:doc})),false);
+  root.querySelectorAll=()=>[{textContent:'Synthetic exact title'}];
+  assert.equal(Boolean(runInNewContext(predicate,{document:doc})),true);
 });
