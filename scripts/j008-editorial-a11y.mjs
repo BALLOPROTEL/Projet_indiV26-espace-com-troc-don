@@ -95,7 +95,7 @@ export function sampleLayout(rootSelector,sampleSelectors,doc,styleOf){
     const r=element.getBoundingClientRect();
     return {label:selector,visible:r.width>0&&r.height>0,foreground:parse(styleOf(element).color)?.rgb,background:background(element)};
   });
-  const fields=root?[...root.querySelectorAll('input:not([type=checkbox]):not([type=hidden]),select,textarea')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({label:e.getAttribute('aria-label')??e.tagName,width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height,fontSize:parseFloat(styleOf(e).fontSize)})):[];
+  const fields=root?[...root.querySelectorAll('input:not([type=checkbox]):not([type=hidden]),select,textarea')].filter(e=>e.getBoundingClientRect().width>0).map(e=>({label:e.getAttribute('aria-label')??e.tagName,width:e.getBoundingClientRect().width,height:e.getBoundingClientRect().height,fontSize:Number.parseFloat(styleOf(e).fontSize)})):[];
   const client=doc.documentElement.clientWidth;
   const overflow=[...doc.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.right>client+2;}).slice(0,8).map(e=>({tag:e.tagName,className:typeof e.className==='string'?e.className:'',right:Math.round(e.getBoundingClientRect().right)}));
   return {viewport:doc.defaultView.innerWidth,client,scroll:doc.documentElement.scrollWidth,overflow,rootWidth:root?.getBoundingClientRect().width??0,heading:!!doc.querySelector('h1,h2'),samples,fields};
@@ -111,7 +111,7 @@ export function sampleFocus(selector,doc,styleOf){
     if(value==='rgba(0, 0, 0, 0)')continue;
     background=rgb(value);break;
   }
-  return {matches:doc.activeElement===element,focusVisible:element.matches(':focus-visible'),width:parseFloat(css.outlineWidth),style:css.outlineStyle,foreground:rgb(css.outlineColor),background:background??[255,255,255]};
+  return {matches:doc.activeElement===element,focusVisible:element.matches(':focus-visible'),width:Number.parseFloat(css.outlineWidth),style:css.outlineStyle,foreground:rgb(css.outlineColor),background:background??[255,255,255]};
 }
 // The previous lifecycle tests archive their publications. Exercise populated
 // feeds using new synthetic rows, then archive only the rows created here.
