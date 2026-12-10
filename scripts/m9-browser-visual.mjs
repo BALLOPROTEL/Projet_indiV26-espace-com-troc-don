@@ -2759,15 +2759,21 @@ try {
               await response.body?.cancel();
               return response.status;
             };
-            tokenObserver.beginRefusalObservation();
+            await tokenObserver.beginRefusalObservation();
             const revoked=await runRevokedSession({
               fixture,old:latestToken,apiStatus,anonymousApiStatus:()=>status('/api/cart'),
               adminApiStatus:token=>status('/api/admin/products',token),
-              waitRefusal:()=>tokenObserver.nextRefusedRefresh(),nextToken,
+              waitRefusal:async()=>{
+                try{return await tokenObserver.nextRefusedRefresh();}
+                finally{await tokenObserver.endRefusalObservation();}
+              },nextToken,
               ...await createRevocationActions({base,evaluate,waitUntil,apiResponses,login:()=>submitFixtureLogin(fixture,'.pm-cart-empty button')}),
             });
             return {nominal,outage,revoked};
-          }finally{tokenObserver=undefined;outageCartCounter=undefined;}
+          }finally{
+            try{await tokenObserver.endRefusalObservation();}
+            finally{tokenObserver=undefined;outageCartCounter=undefined;}
+          }
         },
       });
       writeFileSync(join(output,'j242-expiry-refresh-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.nominal},null,2)+'\n');
