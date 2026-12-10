@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {expiryOrigins,withExpiryFixture,parseAccessToken,createTokenObserver,runExpiryRefresh} from './j242-expiry-refresh.mjs';
+
+const projectName='projet-indiv26-m6-ci',base='http://localhost:13001',gateway='http://127.0.0.1:13000',issuer='http://localhost:18081';
+const origins={projectName,base,gateway,issuer};
+const fixture={username:'demo-session-j242-unit',sub:'fixture-sub'};
+const token=(iat,overrides={})=>'header.'+Buffer.from(JSON.stringify({iat,exp:iat+60,sub:fixture.sub,preferred_username:fixture.username,realm_access:{roles:['USER']},...overrides})).toString('base64url')+'.signature';
+
+test('expiry target refuses remote origins, other project and ports',()=>{
+  assert.equal(expiryOrigins(projectName,base,gateway,issuer),issuer+'/realms/projet-indiv26/protocol/openid-connect/token');
+  assert.throws(()=>expiryOrigins('production',base,gateway,issuer));
+  assert.throws(()=>expiryOrigins(projectName,base,gateway,'https://remote.example'));
+  assert.throws(()=>expiryOrigins(projectName,base,gateway,'http://localhost:8081'));
+});
+
+test('accepts expected subject and duration only, no privileged role',()=>{
+  assert.deepEqual(parseAccessToken(token(100),fixture),{iat:100,exp:160});
+  assert.throws(()=>parseAccessToken('not-a-token',fixture));
+  assert.throws(()=>parseAccessToken(token(100,{sub:'other'}),fixture));
+  assert.throws(()=>parseAccessToken(token(100,{exp:159}),fixture));
+  assert.throws(()=>parseAccessToken(token(100,{realm_access:{roles:['USER','ADMIN']}}),fixture));
+});
+
+test('observer reads only complete matching endpoint responses',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer),calls=[];
+  const observer=createTokenObserver(endpoint,async(method,params)=>{calls.push({method,params});return {body:Buffer.from(JSON.stringify({access_token:token(100)})).toString('base64'),base64Encoded:true};});
+  const response=(id,url,status=200)=>observer.observe({method:'Network.responseReceived',params:{requestId:id,response:{url,status}}});
+  const complete=id=>observer.observe({method:'Network.loadingFinished',params:{requestId:id}});
+  response('other',issuer+'/unrelated');complete('other');
+  response('expected',endpoint);complete('expected');
+  assert.equal(await observer.next(),token(100));
+  assert.deepEqual(calls,[{method:'Network.getResponseBody',params:{requestId:'expected'}}]);
+  response('refused',endpoint,400);complete('refused');
+  await assert.rejects(observer.next(),/Unexpected token endpoint status/);
+  assert.equal(calls.length,1);
+});
+
+function actions({refreshed=token(160),oldStatus=401}={}){
+  const events=[],times=[100,161,161],tokens=[token(100),refreshed];
+  return {events,args:{fixture,login:async()=>events.push('login'),nextToken:async()=>tokens.shift(),apiStatus:async value=>{events.push('api');return events.filter(x=>x==='api').length===3?oldStatus:200;},assertAuthenticated:async()=>events.push('ui'),now:()=>times.shift()??161}};
+}
+test('real expiry orchestration requires new token, live API and expired 401',async()=>{
+  const {args,events}=actions();
+  const report=await runExpiryRefresh(args);
+  assert.equal(report.verdict,'PASS');
+  assert.equal(report.expiredApi,401);
+  assert.deepEqual(events,['login','api','ui','api','api','ui']);
+  assert.ok(!JSON.stringify(report).includes(token(100)));
+});
+test('rejects premature renewal, same token and accepted expired JWT',async()=>{
+  await assert.rejects(runExpiryRefresh(actions({refreshed:token(140)}).args),/natural expiry/);
+  await assert.rejects(runExpiryRefresh(actions({refreshed:token(100)}).args),/natural expiry/);
+  await assert.rejects(runExpiryRefresh(actions({oldStatus:200}).args),/Expired access token/);
+});
+
+function adminMock(){
+  const client={id:'11111111-1111-1111-1111-111111111111',clientId:'web',publicClient:true,attributes:{'pkce.code.challenge.method':'S256'}};
+  const userId='22222222-2222-2222-2222-222222222222';
+  const role={name:'USER',id:'role-user'};
+  let current=structuredClone(client),user=null;
+  const events=[];
+  const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
+  const empty=status=>new Response(null,{status});
+  const fetchImpl=async(url,options)=>{
+    const path=new URL(url).pathname,method=options.method;
+    if(path.includes('/realms/master/'))return json({access_token:'synthetic-admin-token'});
+    const p=path.replace('/admin/realms/projet-indiv26','');
+    if(p==='/clients')return json([client]);
+    if(p==='/clients/'+client.id){
+      if(method==='GET')return json(current);
+      current=JSON.parse(options.body);events.push('client-put');return empty(204);
+    }
+    if(p==='/users'&&method==='POST'){
+      user={...JSON.parse(options.body),id:userId};events.push('user-created');
+      return new Response(null,{status:201,headers:{location:issuer+'/admin/realms/projet-indiv26/users/'+userId}});
+    }
+    if(p==='/users/'+userId&&method==='GET')return json(user);
+    if(p==='/roles/USER')return json(role);
+    if(p.endsWith('/role-mappings/realm')){assert.deepEqual(JSON.parse(options.body),[role]);return empty(204);}
+    if(p==='/users/'+userId&&method==='DELETE'){user=null;events.push('user-deleted');return empty(204);}
+    throw Error('Unexpected mocked admin operation');
+  };
+  return {fetchImpl,exec:()=>({status:0,stdout:'synthetic-credential\n'}),events,get current(){return current;},get user(){return user;},original:client};
+}
+test('temporary fixture restores web client and deletes only dedicated user',async()=>{
+  const m=adminMock();
+  const result=await withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:async f=>{
+    assert.equal(m.current.attributes['access.token.lifespan'],'60');
+    assert.match(f.username,/^demo-session-j242-/);
+    assert.ok(f.credential.length>14);
+    return 'done';
+  }});
+  assert.equal(result,'done');
+  assert.deepEqual(m.current,m.original);
+  assert.equal(m.user,null);
+  assert.deepEqual(m.events,['client-put','user-created','user-deleted','client-put']);
+});
+test('restores isolated fixture even after test failure',async()=>{
+  const m=adminMock();
+  await assert.rejects(withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:async()=>{throw Error('test failed');}}),/test failed/);
+  assert.deepEqual(m.current,m.original);
+  assert.equal(m.user,null);
+});
