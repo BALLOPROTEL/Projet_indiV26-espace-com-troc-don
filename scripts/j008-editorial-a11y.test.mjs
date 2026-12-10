@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Script } from 'node:vm';
+import { Script, runInNewContext } from 'node:vm';
 import {contrastRatio,verifyLayout,verifyFocus,runJ008EditorialA11y,createEditorialA11yActions} from './j008-editorial-a11y.mjs';
 
 const white=[255,255,255],ink=[51,65,85],green=[11,104,66];
@@ -61,4 +61,19 @@ test('CDP adapter uses actual Tab and Shift+Tab, compiles browser expressions an
   assert.ok(calls.some(c=>Array.isArray(c)&&c[0]==='Input.dispatchKeyEvent'&&c[1].modifiers===8));
   assert.ok(calls.some(c=>Array.isArray(c)&&c[0]==='Input.dispatchKeyEvent'&&c[1].modifiers===0));
   assert.ok(calls.some(c=>Array.isArray(c)&&c[0]==='Emulation.setDeviceMetricsOverride'&&c[1].width===1440));
+});
+
+test('browser CSS inspection reads actual computed styles, ancestor backgrounds and focus',async()=>{
+  const root={getBoundingClientRect:()=>({width:300,height:200}),parentElement:null};
+  const field={tagName:'INPUT',parentElement:root,getBoundingClientRect:()=>({width:240,height:46}),getAttribute:()=>null,matches:()=>true};
+  root.querySelectorAll=()=>[field];
+  const document={documentElement:{clientWidth:320,scrollWidth:320},activeElement:field,querySelector:s=>s==='.root'?root:s==='input'?field:s==='h1,h2'?root:null};
+  const getComputedStyle=e=>e===root?{backgroundColor:'rgb(255, 255, 255)',backgroundImage:'none'}:{color:'rgb(51, 65, 85)',backgroundColor:'rgba(0, 0, 0, 0)',backgroundImage:'none',fontSize:'16px',outlineWidth:'3px',outlineStyle:'solid',outlineColor:'rgb(11, 104, 66)'};
+  const actions=createEditorialA11yActions({base:'http://localhost:13001',evaluate:async e=>runInNewContext(e,{document,getComputedStyle})});
+  const result=await actions.inspect({root:'.root',samples:['input']});
+  verifyLayout(result,320,'sample');
+  verifyFocus(await actions.focused('input'),'sample');
+  assert.equal(await actions.focused('missing'),null);
+  const missing=await actions.inspect({root:'.root',samples:['missing']});
+  assert.equal(missing.samples[0].visible,false);
 });
