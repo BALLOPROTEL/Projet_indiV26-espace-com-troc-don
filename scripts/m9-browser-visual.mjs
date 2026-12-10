@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
-import { readFileSync, mkdirSync, statSync, readdirSync, writeFileSync, mkdtempSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, mkdirSync, statSync, writeFileSync, mkdtempSync, existsSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -29,7 +29,7 @@ import { runJ007EditorialRbac, createEditorialRbacBrowserActions } from './j007-
 import { runJ007Fanzine, createFanzineBrowserActions } from './j007-fanzine-lifecycle.mjs';
 import { runJ007Festival, createFestivalBrowserActions } from './j007-festival-lifecycle.mjs';
 import { runJ007Contact, createContactBrowserActions } from './j007-contact-lifecycle.mjs';
-import { runJ007Export, createExportBrowserActions } from './j007-account-export.mjs';
+import { runJ007Export, createExportBrowserActions, readAccountExportFile } from './j007-account-export.mjs';
 let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -2497,12 +2497,8 @@ async function runAdminDashboardBrowser() {
       readDownload: async username=>{
         const dir=join(profileDir,'export-'+username);
         for(let attempt=0;attempt<120;attempt++){
-          const files=readdirSync(dir);
-          if(files.length===1&&/^petite-maison-mes-donnees-\\d{4}-\\d{2}-\\d{2}\\.json$/.test(files[0])){
-            const file=join(dir,files[0]);
-            assert.ok(statSync(file).size<=10*1024*1024,'Unexpected export size');
-            return {filename:files[0],payload:JSON.parse(readFileSync(file,'utf8'))};
-          }
+          const file=readAccountExportFile(dir);
+          if(file)return file;
           await sleep(250);
         }
         throw new Error('Expected exactly one completed account JSON download');
