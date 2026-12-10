@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import { assertShopTarget } from './j00-shop-catalog.mjs';
 import { accountMenuReady } from './m9-session-state.mjs';
 
@@ -39,13 +40,14 @@ export function verifyFocus(value,id){
   assert.ok(contrastRatio(value.foreground,value.background)>=3,'Insufficient focus-ring contrast: '+id);
 }
 
-export async function runJ008EditorialA11y({projectName,base,open,viewport,inspect,focus,tab,focused,screenshot,restore}){
+export async function runJ008EditorialA11y({projectName,base,open,viewport,inspect,focus,tab,focused,screenshot,restore,feedTitles={}}){
   assertShopTarget(projectName,base);
   const report=[];
   try{
     for(const width of widths){
       await viewport(width);
-      for(const screen of screens){
+      for(const config of screens){
+        const screen={...config,expectedTitle:feedTitles[config.id]};
         await open(screen);
         const layout=await inspect(screen);
         verifyLayout(layout,width,screen.id);
@@ -59,7 +61,7 @@ export async function runJ008EditorialA11y({projectName,base,open,viewport,inspe
           await tab(true);
           verifyFocus(await focused(keys.at(-2)),screen.id+' reverse');
         }
-        report.push({screen:screen.id,width,result:'PASS',contrastSamples:layout.samples.map(s=>({label:s.label,ratio:contrastRatio(s.foreground,s.background)}))});
+        report.push({screen:screen.id,width,clientWidth:layout.client,scrollWidth:layout.scroll,result:'PASS',...(screen.expectedTitle?{fixtureTitle:screen.expectedTitle}:{}),contrastSamples:layout.samples.map(s=>({label:s.label,ratio:contrastRatio(s.foreground,s.background)}))});
         await screenshot('j008-'+screen.id+'-'+width);
       }
     }
@@ -111,6 +113,45 @@ export function sampleFocus(selector,doc,styleOf){
   }
   return {matches:doc.activeElement===element,focusVisible:element.matches(':focus-visible'),width:parseFloat(css.outlineWidth),style:css.outlineStyle,foreground:rgb(css.outlineColor),background:background??[255,255,255]};
 }
+// The previous lifecycle tests archive their publications. Exercise populated
+// feeds using new synthetic rows, then archive only the rows created here.
+export async function withEditorialA11yFixtures({projectName,base,gateway,admin,request,run}){
+  for(const origin of [base,gateway])assertShopTarget(projectName,origin);
+  assert.equal(admin.username,'demo-admin');
+  assert.ok(admin.sub&&admin.roles.includes('ADMIN'));
+  const suffix=randomUUID().slice(0,8);
+  const title='Recette accessibilité J008 '+suffix;
+  const long='Texte synthétique de recette '+('motlong'.repeat(12));
+  const fixtures=[
+    {kind:'fanzines',body:{slug:'j008-fanzine-'+suffix,title:title+' fanzine',issueLabel:'Numéro J008',excerpt:long,body:long}},
+    {kind:'festival',body:{slug:'j008-festival-'+suffix,title:title+' festival',location:'Salle J008',startsAt:'2027-06-01T10:00:00.000Z',endsAt:'2027-06-01T12:00:00.000Z',summary:long,body:long}},
+  ];
+  const created=[];
+  const titles={};
+  try{
+    for(const fixture of fixtures){
+      const path='/api/admin/'+fixture.kind;
+      const row=await request(admin,path,201,fixture.body);
+      assert.match(row.id,/^[a-z0-9-]+$/i);
+      assert.equal(row.slug,fixture.body.slug);
+      created.push({path,id:row.id});
+      assert.equal(row.status,'DRAFT');
+      const published=await request(admin,path+'/'+row.id+'/publish',200);
+      assert.equal(published.id,row.id);
+      assert.equal(published.status,'PUBLISHED');
+      assert.equal(published.title,fixture.body.title);
+      titles[fixture.kind]=published.title;
+    }
+    return await run(titles);
+  }finally{
+    for(const row of created.reverse()){
+      const archived=await request(admin,row.path+'/'+row.id+'/archive',200);
+      assert.equal(archived.id,row.id);
+      assert.equal(archived.status,'ARCHIVED');
+    }
+  }
+}
+
 export function serializeA11yReport(sha,report){
   return JSON.stringify({sha,viewportProxy:true,report},null,2)+'\n';
 }
@@ -123,7 +164,11 @@ export function createEditorialA11yActions({base,command,evaluate,waitUntil,jour
       if(['privacy','settings','admin'].includes(screen.id))await waitUntil('J00.8 session '+screen.id,auth,120);
       if(['fanzines','festival'].includes(screen.id)){
         const root='document.querySelector('+JSON.stringify(screen.root)+')';
-        await waitUntil('J00.8 editorial feed settled '+screen.id,root+'&&!'+root+'.querySelector("[aria-busy=true]")&&!'+root+'.querySelector("[role=alert]")&&!!'+root+'.querySelector(".pm-editorial-real-card, .pm-prototype-empty[role=status]")',120);
+        const settled=root+'&&!'+root+'.querySelector("[aria-busy=true]")&&!'+root+'.querySelector("[role=alert]")';
+        const content=screen.expectedTitle
+          ? '[...'+root+'.querySelectorAll(".pm-editorial-real-card h3")].some(h=>h.textContent==='+JSON.stringify(screen.expectedTitle)+')'
+          : '!!'+root+'.querySelector(".pm-editorial-real-card, .pm-prototype-empty[role=status]")';
+        await waitUntil('J00.8 editorial feed settled '+screen.id,settled+'&&'+content,120);
       }
       if(screen.id==='admin')await waitUntil('J00.8 loaded inbox','!!document.querySelector(".pm-admin-contact-list select")&&!document.querySelector(".pm-admin-content .notice--error")',120);
     },
