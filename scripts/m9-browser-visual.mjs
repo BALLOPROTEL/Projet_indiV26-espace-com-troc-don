@@ -2721,7 +2721,7 @@ try {
           tokenObserver=createTokenObserver(endpoint,command);
           try{
             return await runExpiryRefresh({
-              fixture,nextToken:()=>tokenObserver.next(),
+              fixture,nextToken:grant=>tokenObserver.next(grant),
               login:async account=>{
                 await journeyOpen('/espace','.gate-card button','J242 isolated fixture sign-in');
                 assert.equal(await evaluate('(()=>{const b=document.querySelector(".gate-card button");if(!b)return false;b.click();return true;})()'),true);
