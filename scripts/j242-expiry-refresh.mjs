@@ -21,11 +21,15 @@ export async function withExpiryFixture({projectName,base,gateway,issuer,run,fet
   assert.equal(result.status,0,'Isolated Keycloak admin credential unavailable');
   const password=result.stdout.trim();
   assert.ok(password.length>0,'Missing isolated admin credential');
-  const login=await fetchImpl(issuer+'/realms/master/protocol/openid-connect/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password',client_id:'admin-cli',username:'admin',password})});
-  assert.equal(login.status,200,'Isolated realm admin login');
-  const admin=(await login.json()).access_token;
-  assert.ok(typeof admin==='string'&&admin.length>0,'Missing isolated admin token');
+  async function adminToken(){
+    const login=await fetchImpl(issuer+'/realms/master/protocol/openid-connect/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'password',client_id:'admin-cli',username:'admin',password})});
+    assert.equal(login.status,200,'Isolated realm admin login');
+    const admin=(await login.json()).access_token;
+    assert.ok(typeof admin==='string'&&admin.length>0,'Missing isolated admin token');
+    return admin;
+  }
   async function request(path,status,method='GET',body){
+    const admin=await adminToken();
     const response=await fetchImpl(issuer+'/admin/realms/projet-indiv26'+path,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{authorization:'Bearer '+admin,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
     assert.equal(response.status,status,'Isolated Keycloak admin operation '+method+' '+path);
     return response;
@@ -114,6 +118,8 @@ export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assert
   assert.ok(refreshed!==old&&renewed.exp>initial.exp&&renewed.iat>=initial.exp-2,'Expected natural expiry and a new access token');
   assert.ok(now()>=initial.exp-2,'Refresh happened before natural expiry');
   assert.equal(await apiStatus(refreshed),200,'Refreshed authenticated API access');
+  for(let i=0;i<8&&now()<=initial.exp;i++)await sleep(500);
+  assert.ok(now()>initial.exp,'Expired-token check must be after expiration');
   assert.equal(await apiStatus(old),401,'Expired access token must be rejected');
   await assertAuthenticated();
   return {initialLifespan:initial.exp-initial.iat,renewedLifespan:renewed.exp-renewed.iat,expiryReached:true,identityPreserved:true,initialApi:200,refreshedApi:200,expiredApi:401,verdict:'PASS'};
