@@ -87,7 +87,10 @@ export function createRecoveryActions({base,command,evaluate,waitUntil,journeyOp
   const auth=accountMenuReady(new URL(base).origin);
   const selector=value=>'document.querySelector('+JSON.stringify(value)+')';
   const successful=(start,path)=>apiResponses.slice(start).some(r=>r.path===path&&r.status>=200&&r.status<300);
-  const errorReady=root=>selector(root+' .notice--error')+'?.getAttribute("role")==="alert"&&'+selector(root+' .notice--error')+'?.textContent.trim().length>0&&!'+selector(root+' .notice--success');
+  const errorReady=(root,message)=>{
+    const notice=selector(root+' .notice--error');
+    return notice+'?.getAttribute("role")==="alert"&&'+notice+'?.textContent.trim()==='+JSON.stringify(message)+'&&getComputedStyle('+notice+').borderLeftColor==="rgb(190, 18, 60)"&&getComputedStyle('+notice+').color==="rgb(136, 19, 55)"&&!'+selector(root+' .notice--success');
+  };
   const enabled=button=>selector(button)+'?.disabled===false';
   const click=async button=>assert.equal(await evaluate('(()=>{const b='+selector(button)+';if(!b||b.disabled)return false;b.click();return true;})()'),true);
   const fields={name:'.pm-contact-form input[type=text]',email:'.pm-contact-form input[type=email]',message:'.pm-contact-form textarea'};
@@ -110,7 +113,7 @@ export function createRecoveryActions({base,command,evaluate,waitUntil,journeyOp
       fail:async config=>{
         const start=apiResponses.length;
         await journeyOpen(config.route,config.root,'J00.8-B editorial outage');
-        await waitUntil('J00.8-B editorial error '+config.id,errorReady(config.root)+'&&!'+selector(config.root+' [aria-busy=true]')+'&&!'+selector(config.root+' .pm-editorial-real-card')+'&&!'+selector(config.root+' .pm-prototype-empty'),120);
+        await waitUntil('J00.8-B editorial error '+config.id,errorReady(config.root,config.id==='fanzines'?'Impossible de charger les fanzines. Vérifiez votre connexion, puis rechargez la page.':'Impossible de charger le festival et les actualités. Vérifiez votre connexion, puis rechargez la page.')+'&&!'+selector(config.root+' [aria-busy=true]')+'&&!'+selector(config.root+' .pm-editorial-real-card')+'&&!'+selector(config.root+' .pm-prototype-empty'),120);
         assert.ok(!successful(start,config.api),'Unexpected successful blocked editorial request');
       },
       recover:async(config,titles)=>{
@@ -133,7 +136,7 @@ export function createRecoveryActions({base,command,evaluate,waitUntil,journeyOp
       fail:async draft=>{
         const start=apiResponses.length;
         await click(contactButton);
-        await waitUntil('J00.8-B contact failed with draft retained',errorReady('.pm-contact-form')+'&&'+preserved(draft)+'&&'+enabled(contactButton),120);
+        await waitUntil('J00.8-B contact failed with draft retained',errorReady('.pm-contact-form','Impossible de confirmer l’envoi de votre demande. Votre message est conservé. Vérifiez votre connexion avant de réessayer.')+'&&'+preserved(draft)+'&&'+enabled(contactButton),120);
         assert.ok(!successful(start,contactPath),'Unexpected successful blocked Contact POST');
       },
       recover:async()=>{
@@ -154,7 +157,7 @@ export function createRecoveryActions({base,command,evaluate,waitUntil,journeyOp
       fail:async()=>{
         const start=apiResponses.length;
         await click(exportButton);
-        await waitUntil('J00.8-B export failed',errorReady('.pm-privacy-rights')+'&&'+enabled(exportButton),120);
+        await waitUntil('J00.8-B export failed',errorReady('.pm-privacy-rights','Impossible de préparer votre export. Vérifiez votre connexion, puis réessayez.')+'&&'+enabled(exportButton),120);
         assert.ok(!successful(start,exportPath),'Unexpected successful blocked Orders request');
         assert.deepEqual(await downloadFiles(),[],'Partial export must not be downloaded');
       },
