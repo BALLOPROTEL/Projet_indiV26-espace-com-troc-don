@@ -29,7 +29,7 @@ import { runJ007EditorialRbac, createEditorialRbacBrowserActions } from './j007-
 import { runJ007Fanzine, createFanzineBrowserActions } from './j007-fanzine-lifecycle.mjs';
 import { runJ007Festival, createFestivalBrowserActions } from './j007-festival-lifecycle.mjs';
 import { runJ007Contact, createContactBrowserActions } from './j007-contact-lifecycle.mjs';
-import { runJ007Export, createExportBrowserActions, readAccountExportFile } from './j007-account-export.mjs';
+import { runJ007Export, createExportBrowserActions, readAccountExportFile, expectedExportIdentity } from './j007-account-export.mjs';
 let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
@@ -439,6 +439,7 @@ async function browserToken(username) {
     sub: claims.sub,
     username: claims.preferred_username,
     roles: claims.realm_access?.roles ?? [],
+    exportIdentity: expectedExportIdentity(claims),
   };
 }
 
