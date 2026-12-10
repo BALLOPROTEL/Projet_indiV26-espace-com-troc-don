@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {spawnSync} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {accountMenuReady} from './m9-session-state.mjs';
+import {accountMenuReady,anonymousHeaderReady} from './m9-session-state.mjs';
 import {assertShopTarget} from './j00-shop-catalog.mjs';
 
 export const lifespan=60;
@@ -77,7 +77,17 @@ export async function withExpiryFixture({projectName,base,gateway,issuer,run,fet
     const role=await (await request('/roles/USER',200)).json();
     assert.equal(role.name,'USER');
     await request(userPath+'/role-mappings/realm',204,'POST',[role]);
-    report=await run({username,credential,sub:id});
+    const revoke=async()=>{
+      const current=await (await request(userPath,200)).json();
+      assert.ok(current.id===id&&current.username===username,'Revocation must target the dedicated fixture');
+      const before=await (await request(userPath+'/sessions',200)).json();
+      assert.ok(Array.isArray(before)&&before.length===1,'Expected one dedicated active session');
+      await request(userPath+'/logout',204,'POST');
+      const after=await (await request(userPath+'/sessions',200)).json();
+      assert.ok(Array.isArray(after)&&after.length===0,'Dedicated session still active after revocation');
+      return {sessionsBefore:before.length,sessionsAfter:after.length};
+    };
+    report=await run({username,credential,sub:id,revoke});
   }catch(error){
     errors.push(error);
   }
@@ -137,20 +147,28 @@ export function createTokenObserver(endpoint,command){
       responses.delete(id);
     }
   }
-  async function next(expectedGrant){
+  async function nextResponse(expectedGrant,expectedStatus){
     for(let i=0;i<240;i++){
       const item=ready.shift();
       if(item){
-        assert.equal(item.status,200,'Unexpected token endpoint status');
+        assert.equal(item.status,expectedStatus,'Unexpected token endpoint status');
         assert.ok(item.grant===expectedGrant,'Unexpected Keycloak token grant type');
         const result=await command('Network.getResponseBody',{requestId:item.id});
-        const data=JSON.parse(result.base64Encoded?Buffer.from(result.body,'base64').toString('utf8'):result.body);
-        assert.ok(typeof data.access_token==='string','Missing access token in real response');
-        return data.access_token;
+        return JSON.parse(result.base64Encoded?Buffer.from(result.body,'base64').toString('utf8'):result.body);
       }
       await sleep(500);
     }
     throw new Error('Timed out waiting for real Keycloak token response');
+  }
+  async function next(expectedGrant){
+    const data=await nextResponse(expectedGrant,200);
+    assert.ok(typeof data.access_token==='string','Missing access token in real response');
+    return data.access_token;
+  }
+  async function nextRefusedRefresh(){
+    const data=await nextResponse('refresh_token',400);
+    assert.ok(data.error==='invalid_grant'&&!data.access_token&&!data.refresh_token,'Expected invalid_grant without issued tokens');
+    return {status:400,error:'invalid_grant'};
   }
   async function nextBlockedRefresh(){
     for(let i=0;i<240;i++){
@@ -163,7 +181,7 @@ export function createTokenObserver(endpoint,command){
     }
     throw new Error('Timed out waiting for blocked Keycloak refresh');
   }
-  return {observe,next,nextBlockedRefresh};
+  return {observe,next,nextBlockedRefresh,nextRefusedRefresh};
 }
 
 export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assertAuthenticated,now=()=>Math.floor(Date.now()/1000)}){
@@ -283,6 +301,71 @@ export async function createRefreshOutageActions({base,endpoint,command,evaluate
         cart200:apiResponses.slice(recoveryResponseStart).some(r=>r.path==='/api/cart'&&r.status===200),
         sameDocument:await evaluate(sameDocument),
         unhandledRejections:await evaluate('window.__j242Unhandled'),
+      };
+    },
+  };
+}
+
+/** Server-side revocation is distinct from a network failure. The old JWT
+ * is checked only after actual expiration, not at revocation time. */
+export async function runRevokedSession({fixture,old,apiStatus,anonymousApiStatus,adminApiStatus,waitRefusal,inspectRevoked,relogin,nextToken,inspectRelogin,now=()=>Math.floor(Date.now()/1000),pause=sleep}){
+  const initial=parseAccessToken(old,fixture);
+  assert.ok(initial.exp>now(),'C requires a valid initial access token');
+  assert.equal(await apiStatus(old),200,'C initial protected API access');
+  const revoked=await fixture.revoke();
+  assert.equal(revoked.sessionsBefore,1,'Expected dedicated active session');
+  assert.equal(revoked.sessionsAfter,0,'Expected server-side session removal');
+  const refusal=await waitRefusal();
+  assert.equal(refusal.status,400,'Expected actual refused refresh');
+  assert.equal(refusal.error,'invalid_grant','Expected server-side invalid_grant');
+  for(let i=0;i<8&&now()<=initial.exp;i++)await pause(500);
+  assert.ok(now()>initial.exp,'C must observe actual expiry');
+  assert.equal(await apiStatus(old),401,'C expired access token must be rejected');
+  assert.equal(await anonymousApiStatus(),401,'C anonymous API must be rejected');
+  const denied=await inspectRevoked();
+  await relogin();
+  const renewed=await nextToken('authorization_code');
+  const claims=parseAccessToken(renewed,fixture);
+  assert.ok(renewed!==old&&claims.exp>initial.exp,'C requires a new token from interactive login');
+  assert.equal(await apiStatus(renewed),200,'C reauthenticated protected API');
+  assert.equal(await adminApiStatus(renewed),403,'C USER must not acquire ADMIN privileges');
+  const after=await inspectRelogin();
+  const report={...revoked,refreshStatus:refusal.status,refreshError:refusal.error,expiredApi:401,anonymousApi:401,adminApi:403,reloginApi:200,identityPreserved:true,anonymousHeader:denied.anonymousHeader,protectedUiDenied:denied.protectedUiDenied,staleIdentityHidden:denied.staleIdentityHidden,unhandledRejections:denied.unhandledRejections,reloginUi:after.recovered,reloginCart200:after.cart200};
+  return {...report,verdict:revocationPassed(report)?'PASS':'FAIL'};
+}
+
+export function revocationPassed(report){
+  return report.anonymousHeader===true&&report.protectedUiDenied===true&&report.staleIdentityHidden===true&&report.unhandledRejections===0&&report.reloginUi===true&&report.reloginCart200===true;
+}
+
+export async function createRevocationActions({base,evaluate,waitUntil,apiResponses,login}){
+  const origin=new URL(base).origin;
+  const timeOrigin=await evaluate('performance.timeOrigin');
+  assert.ok(Number.isFinite(timeOrigin)&&timeOrigin>0,'Expected current document before revocation');
+  const sameDocument='performance.timeOrigin==='+timeOrigin;
+  const anonymous=anonymousHeaderReady(origin);
+  const gate='document.querySelector(".pm-cart-empty h1")?.textContent.includes("Connectez-vous")&&!!document.querySelector(".pm-cart-empty button")&&!document.querySelector(".pm-cart-empty h2")';
+  const empty='document.querySelector(".pm-cart-empty h2")?.textContent.trim()==="Votre panier est vide"';
+  let responseStart;
+  return {
+    inspectRevoked:async()=>{
+      await waitUntil('J242-C revoked session removed from current UI',sameDocument+'&&location.pathname==="/panier"&&'+anonymous+'&&'+gate,120);
+      return {
+        anonymousHeader:await evaluate(anonymous),
+        protectedUiDenied:await evaluate(gate),
+        staleIdentityHidden:await evaluate('!document.body.innerText.includes("Session Fixture")'),
+        unhandledRejections:await evaluate('window.__j242Unhandled'),
+      };
+    },
+    relogin:async()=>{
+      responseStart=apiResponses.length;
+      await login();
+    },
+    inspectRelogin:async()=>{
+      await waitUntil('J242-C fresh authenticated cart',accountMenuReady(origin)+'&&location.pathname==="/panier"&&'+empty,120);
+      return {
+        recovered:await evaluate('('+empty+')&&'+accountMenuReady(origin)),
+        cart200:apiResponses.slice(responseStart).some(r=>r.path==='/api/cart'&&r.status===200),
       };
     },
   };
