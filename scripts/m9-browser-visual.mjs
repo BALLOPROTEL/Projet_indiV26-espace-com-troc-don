@@ -2759,6 +2759,7 @@ try {
               await response.body?.cancel();
               return response.status;
             };
+            tokenObserver.beginRefusalObservation();
             const revoked=await runRevokedSession({
               fixture,old:latestToken,apiStatus,anonymousApiStatus:()=>status('/api/cart'),
               adminApiStatus:token=>status('/api/admin/products',token),
