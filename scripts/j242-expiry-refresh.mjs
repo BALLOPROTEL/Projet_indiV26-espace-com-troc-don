@@ -392,6 +392,7 @@ export async function runRevokedSession({fixture,old,apiStatus,anonymousApiStatu
   const refusal=await waitRefusal();
   assert.equal(refusal.status,400,'Expected actual refused refresh');
   assert.equal(refusal.error,'invalid_grant','Expected server-side invalid_grant');
+  console.log('[J242-C] Actual refused refresh: HTTP 400 invalid_grant, no issued tokens');
   for(let i=0;i<8&&now()<=initial.exp;i++)await pause(500);
   assert.ok(now()>initial.exp,'C must observe actual expiry');
   assert.equal(await apiStatus(old),401,'C expired access token must be rejected');
