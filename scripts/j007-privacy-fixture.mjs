@@ -6,6 +6,10 @@ import { assertShopTarget } from './j00-shop-catalog.mjs';
 export function createPrivacyFixture({projectName,base,gateway,issuer,member,other,png}){
   for(const origin of [base,gateway,issuer])assertShopTarget(projectName,origin);
   assert.equal(member.username,'demo-privacy-j007');
+  assert.match(member.sub,/^[0-9a-f-]{36}$/i);
+  assert.equal(new URL(base).port,'13001');
+  assert.equal(new URL(gateway).port,'13000');
+  assert.equal(new URL(issuer).port,'18081');
   assert.ok(member.sub&&other.sub&&member.sub!==other.sub&&member.roles.includes('USER')&&!member.roles.includes('ADMIN')&&!member.roles.includes('MODERATOR'));
   assert.equal(other.username,'demo-user');
   const prefix='j007-privacy-'+randomUUID();
@@ -40,7 +44,8 @@ export function createPrivacyFixture({projectName,base,gateway,issuer,member,oth
       return true;
     });
     exec('notification-service',async(p,x)=>{
-      await p.notificationEvent.createMany({data:[{eventId:x.event,event:{synthetic:true,userId:x.user},recipientIds:[x.user]},{eventId:x.controlEvent,event:{synthetic:true,userId:x.other},recipientIds:[x.other]}]});
+      const event=(id,recipient)=>({eventId:id,type:'proposal.created',version:1,occurredAt:new Date().toISOString(),source:'marketplace-service',data:{proposalId:x.proposal,targetListingId:x.control,requesterId:x.other,ownerId:recipient,proposalType:'DONATION_REQUEST',offeredListingId:null}});
+      await p.notificationEvent.createMany({data:[{eventId:x.event,event:event(x.event,x.user),recipientIds:[x.user]},{eventId:x.controlEvent,event:event(x.controlEvent,x.other),recipientIds:[x.other]}]});
       return true;
     });
   }
