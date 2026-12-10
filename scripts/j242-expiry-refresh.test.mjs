@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {expiryOrigins,withExpiryFixture,restorationAttributes,restoredAttributesMatch,parseAccessToken,createTokenObserver,runExpiryRefresh,runRefreshOutage,outagePassed,createCartRequestCounter,createRefreshOutageActions} from './j242-expiry-refresh.mjs';
+import {expiryOrigins,withExpiryFixture,restorationAttributes,restoredAttributesMatch,parseAccessToken,createTokenObserver,runExpiryRefresh,runRefreshOutage,outagePassed,createCartRequestCounter,createRefreshOutageActions,runRevokedSession,revocationPassed,createRevocationActions} from './j242-expiry-refresh.mjs';
 
 import {refreshExpiredSession} from '../apps/web/lib/session-refresh.ts';
 
@@ -57,7 +57,7 @@ test('rejects premature renewal, same token and accepted expired JWT',async()=>{
   await assert.rejects(runExpiryRefresh(actions({oldStatus:200}).args),/Expired access token/);
 });
 
-function adminMock({deleteFails=false,restoreFails=false}={}){
+function adminMock({deleteFails=false,restoreFails=false,sessions=1,staleSession=false,wrongIdentity=false}={}){
   const client={id:'11111111-1111-1111-1111-111111111111',clientId:'web',publicClient:true,attributes:{'pkce.code.challenge.method':'S256'}};
   const userId='22222222-2222-2222-2222-222222222222';
   const role={name:'USER',id:'role-user'};
@@ -81,7 +81,9 @@ function adminMock({deleteFails=false,restoreFails=false}={}){
       user={...JSON.parse(options.body),id:userId};events.push('user-created');
       return new Response(null,{status:201,headers:{location:issuer+'/admin/realms/projet-indiv26/users/'+userId}});
     }
-    if(p==='/users/'+userId&&method==='GET')return json(user);
+    if(p==='/users/'+userId&&method==='GET')return json(wrongIdentity?{...user,username:'other-user'}:user);
+    if(p==='/users/'+userId+'/sessions'&&method==='GET')return json(Array.from({length:sessions},(_,i)=>({id:'session-'+i})));
+    if(p==='/users/'+userId+'/logout'&&method==='POST'){events.push('dedicated-logout');if(!staleSession)sessions=0;return empty(204);}
     if(p==='/roles/USER')return json(role);
     if(p.endsWith('/role-mappings/realm')){assert.deepEqual(JSON.parse(options.body),[role]);return empty(204);}
     if(p==='/users/'+userId&&method==='DELETE'){if(deleteFails)return empty(500);user=null;events.push('user-deleted');return empty(204);}
@@ -243,4 +245,91 @@ test('outage adapters enforce exact endpoint, same-document navigation and authe
   count=-1;await assert.rejects(actions.inspectFailure(),/Missing J242 rejection counter/);
   clicked=false;await assert.rejects(actions.recover(),/expected header link/);
   document=0;await assert.rejects(make(),/Expected current browser document/);
+});
+
+test('revocation targets only the dedicated fixture and verifies server session removal',async()=>{
+  const m=adminMock();
+  const report=await withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:f=>f.revoke()});
+  assert.deepEqual(report,{sessionsBefore:1,sessionsAfter:0});
+  assert.deepEqual(m.events,['client-put','user-created','dedicated-logout','user-deleted','client-put']);
+});
+test('revocation refuses unexpected session count or identity and verifies cleanup',async()=>{
+  for(const options of [{sessions:2},{wrongIdentity:true},{staleSession:true}]){
+    const m=adminMock(options);
+    await assert.rejects(withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:f=>f.revoke()}));
+    assert.equal(m.events.includes('dedicated-logout'),Boolean(options.staleSession));
+    assert.equal(m.user,null);
+    assert.ok(restoredAttributesMatch(m.original.attributes,m.current.attributes));
+  }
+});
+test('token observer distinguishes HTTP 400 invalid_grant from other responses',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  let body={error:'invalid_grant',error_description:'synthetic only'};
+  const observer=createTokenObserver(endpoint,async()=>({body:JSON.stringify(body)}));
+  const queue=(id,status=400,grant='refresh_token')=>{
+    observer.observe({method:'Network.requestWillBeSent',params:{requestId:id,request:{url:endpoint,method:'POST',postData:'grant_type='+grant}}});
+    observer.observe({method:'Network.responseReceived',params:{requestId:id,response:{url:endpoint,status}}});
+    observer.observe({method:'Network.loadingFinished',params:{requestId:id}});
+  };
+  queue('refused');assert.deepEqual(await observer.nextRefusedRefresh(),{status:400,error:'invalid_grant'});
+  queue('wrong-status',200);await assert.rejects(observer.nextRefusedRefresh(),/Unexpected token endpoint status/);
+  queue('wrong-grant',400,'authorization_code');await assert.rejects(observer.nextRefusedRefresh(),/Unexpected Keycloak token grant type/);
+  body={error:'temporarily_unavailable'};queue('temporary');await assert.rejects(observer.nextRefusedRefresh(),/Expected invalid_grant/);
+  body={error:'invalid_grant',access_token:'unexpected'};queue('issued');await assert.rejects(observer.nextRefusedRefresh(),/Expected invalid_grant/);
+});
+function revokedActions({sessionsBefore=1,sessionsAfter=0,refreshStatus=400,refreshError='invalid_grant',expiredApi=401,anonymousApi=401,adminApi=403,reloginApi=200,anonymousHeader=true,protectedUiDenied=true,staleIdentityHidden=true,unhandledRejections=0,recovered=true,cart200=true,freshToken=token(161)}={}){
+  const events=[];
+  let clock=101;
+  let calls=0;
+  return {events,args:{
+    fixture:{...fixture,revoke:async()=>{events.push('revoke');return {sessionsBefore,sessionsAfter};}},
+    old:token(100),now:()=>clock,pause:async()=>{},
+    apiStatus:async()=>{events.push('api');return [200,expiredApi,reloginApi][calls++];},
+    anonymousApiStatus:async()=>anonymousApi,
+    adminApiStatus:async()=>adminApi,
+    waitRefusal:async()=>{events.push('refused');clock=161;return {status:refreshStatus,error:refreshError};},
+    inspectRevoked:async()=>({anonymousHeader,protectedUiDenied,staleIdentityHidden,unhandledRejections}),
+    relogin:async()=>events.push('interactive-login'),
+    nextToken:async grant=>{assert.equal(grant,'authorization_code');return freshToken;},
+    inspectRelogin:async()=>({recovered,cart200}),
+  }};
+}
+test('real revocation orchestration requires server refusal, API denial and a new interactive login',async()=>{
+  const {args,events}=revokedActions();
+  const report=await runRevokedSession(args);
+  assert.equal(report.verdict,'PASS');
+  assert.ok(revocationPassed(report));
+  assert.deepEqual(events,['api','revoke','refused','api','interactive-login','api']);
+  assert.ok(!JSON.stringify(report).includes(token(100)));
+});
+test('revocation rejects missing server revocation, invalid denial or privilege escalation',async()=>{
+  for(const options of [{sessionsBefore:2},{sessionsAfter:1},{refreshStatus:200},{refreshError:'temporarily_unavailable'},{expiredApi:200},{anonymousApi:200},{adminApi:200},{reloginApi:401},{freshToken:token(100)}]){
+    await assert.rejects(runRevokedSession(revokedActions(options).args));
+  }
+});
+test('revocation verdict rejects stale identity, unsafe UI, unhandled rejection or missing cart recovery',async()=>{
+  for(const options of [{anonymousHeader:false},{protectedUiDenied:false},{staleIdentityHidden:false},{unhandledRejections:1},{recovered:false},{cart200:false}]){
+    const report=await runRevokedSession(revokedActions(options).args);
+    assert.equal(report.verdict,'FAIL');
+    assert.ok(!revocationPassed(report));
+  }
+});
+test('revocation browser adapter checks same-document anonymous gate and fresh authenticated cart response',async()=>{
+  const expressions=[],waits=[],apiResponses=[{path:'/api/cart',status:200}];
+  let doc=12345,logins=0;
+  const make=()=>createRevocationActions({base,apiResponses,evaluate:async expression=>{
+    expressions.push(expression);
+    if(expression==='performance.timeOrigin')return doc;
+    if(expression==='window.__j242Unhandled')return 0;
+    return true;
+  },waitUntil:async(label,predicate,attempts)=>waits.push({label,predicate,attempts}),login:async()=>logins++});
+  const actions=await make();
+  assert.deepEqual(await actions.inspectRevoked(),{anonymousHeader:true,protectedUiDenied:true,staleIdentityHidden:true,unhandledRejections:0});
+  assert.ok(waits[0].predicate.includes('performance.timeOrigin===12345'));
+  assert.ok(waits[0].predicate.includes('.pm-header__login'));
+  assert.ok(expressions.some(e=>e.includes('!document.body.innerText.includes("Session Fixture")')));
+  await actions.relogin();assert.equal(logins,1);
+  assert.deepEqual(await actions.inspectRelogin(),{recovered:true,cart200:false});
+  apiResponses.push({path:'/api/cart',status:200});assert.equal((await actions.inspectRelogin()).cart200,true);
+  doc=0;await assert.rejects(make(),/Expected current document before revocation/);
 });
