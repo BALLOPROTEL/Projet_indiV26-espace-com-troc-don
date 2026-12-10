@@ -114,6 +114,7 @@ export function createTokenObserver(endpoint,command){
   const grants=new Map();
   const responses=new Map();
   const ready=[];
+  const failed=[];
   function observe(message){
     if(message.method==='Network.requestWillBeSent'&&message.params?.request?.url===endpoint&&message.params.request.method==='POST'){
       const grant=new URLSearchParams(message.params.request.postData??'').get('grant_type');
@@ -121,6 +122,12 @@ export function createTokenObserver(endpoint,command){
     }
     if(message.method==='Network.responseReceived'&&message.params?.response?.url===endpoint){
       responses.set(message.params.requestId,message.params.response.status);
+    }
+    if(message.method==='Network.loadingFailed'&&grants.has(message.params.requestId)){
+      const id=message.params.requestId;
+      failed.push({grant:grants.get(id),blocked:Boolean(message.params.blockedReason)});
+      grants.delete(id);
+      responses.delete(id);
     }
     if(message.method==='Network.loadingFinished'&&responses.has(message.params.requestId)){
       const id=message.params.requestId;
@@ -144,7 +151,18 @@ export function createTokenObserver(endpoint,command){
     }
     throw new Error('Timed out waiting for real Keycloak token response');
   }
-  return {observe,next};
+  async function nextBlockedRefresh(){
+    for(let i=0;i<240;i++){
+      const item=failed.shift();
+      if(item){
+        assert.ok(item.grant==='refresh_token'&&item.blocked,'Expected targeted blocked refresh grant');
+        return;
+      }
+      await sleep(500);
+    }
+    throw new Error('Timed out waiting for blocked Keycloak refresh');
+  }
+  return {observe,next,nextBlockedRefresh};
 }
 
 export async function runExpiryRefresh({fixture,login,nextToken,apiStatus,assertAuthenticated,now=()=>Math.floor(Date.now()/1000)}){
