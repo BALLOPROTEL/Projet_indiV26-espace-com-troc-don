@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {spawnSync} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {accountMenuReady} from './m9-session-state.mjs';
 import {assertShopTarget} from './j00-shop-catalog.mjs';
 
 export const lifespan=60;
@@ -218,4 +219,71 @@ export async function runRefreshOutage({fixture,old,apiStatus,network,waitBlocke
 
 export function outagePassed(report){
   return report.unhandledRejections===0&&report.totalUnhandledRejections===0&&report.blockedCartRequests===0&&report.blockedUiSafe===true&&report.recoveredUi===true&&report.recoveredCart200===true&&report.sameDocument===true;
+}
+
+// CDP requests are inspected only by method and exact known local URL.
+export function createCartRequestCounter(base,gateway){
+  const paths=[base,gateway].map(origin=>new URL('/api/cart',origin).href);
+  let count=null;
+  return {
+    start:()=>{count=0;},
+    stop:()=>{count=null;},
+    value:()=>count,
+    observe(message){
+      const request=message.params?.request;
+      if(count!==null&&message.method==='Network.requestWillBeSent'&&request?.method==='GET'&&paths.includes(request.url))count++;
+    },
+  };
+}
+
+export async function createRefreshOutageActions({base,endpoint,command,evaluate,waitUntil,apiResponses,counter,pause=sleep}){
+  const documentOrigin=await evaluate('performance.timeOrigin');
+  assert.ok(Number.isFinite(documentOrigin)&&documentOrigin>0,'Expected current browser document');
+  await evaluate('(()=>{window.__j242Unhandled=0;window.addEventListener("unhandledrejection",()=>{window.__j242Unhandled++;});return true;})()');
+  const sameDocument='performance.timeOrigin==='+documentOrigin;
+  const clickHeader=async selector=>{
+    assert.ok(await evaluate('(()=>{const a=document.querySelector('+JSON.stringify(selector)+');if(!a)return false;a.click();return true;})()'),'J242 expected header link');
+  };
+  const empty='document.querySelector(".pm-cart-empty h2")?.textContent.trim()==="Votre panier est vide"';
+  const blockedSafe='document.querySelector("[role=alert] h2")?.textContent.trim()==="Panier indisponible"||document.querySelector(".pm-cart-empty h1")?.textContent.includes("Connectez-vous")';
+  const settled=sameDocument+'&&location.pathname==="/panier"&&('+blockedSafe+'||'+empty+')';
+  let recoveryResponseStart;
+  return {
+    network:{
+      block:async()=>{counter.start();await command('Network.setBlockedURLs',{urls:[endpoint]});},
+      clear:async()=>{await command('Network.setBlockedURLs',{urls:[]});},
+    },
+    inspectFailure:async()=>{
+      await pause(500);
+      const count=await evaluate('window.__j242Unhandled');
+      assert.ok(Number.isInteger(count)&&count>=0,'Missing J242 rejection counter');
+      console.log('[J242-B] Natural blocked refresh, unhandled rejection count: '+count);
+      return {unhandledRejections:count};
+    },
+    readDuringOutage:async()=>{
+      await clickHeader('.pm-header a[href="/panier"]');
+      await waitUntil('J242 blocked cart settles',settled,120);
+      const safe=await evaluate('('+blockedSafe+')&&!('+empty+')');
+      const cartRequests=counter.value();
+      console.log('[J242-B] Outage cart safe='+safe+'; browser cart requests='+cartRequests);
+      return {safe,cartRequests};
+    },
+    recover:async()=>{
+      counter.stop();
+      await clickHeader('.pm-header .pm-brand');
+      await waitUntil('J242 home same document',sameDocument+'&&location.pathname==="/"',120);
+      recoveryResponseStart=apiResponses.length;
+      await clickHeader('.pm-header a[href="/panier"]');
+      await waitUntil('J242 recovered cart',settled,120);
+    },
+    inspectAfter:async()=>{
+      await waitUntil('J242 recovery UI settled',settled,120);
+      return {
+        recovered:await evaluate('('+empty+')&&'+accountMenuReady(new URL(base).origin)),
+        cart200:apiResponses.slice(recoveryResponseStart).some(r=>r.path==='/api/cart'&&r.status===200),
+        sameDocument:await evaluate(sameDocument),
+        unhandledRejections:await evaluate('window.__j242Unhandled'),
+      };
+    },
+  };
 }
