@@ -1,6 +1,6 @@
 # J00.9 — Bilan de recette V2 et décision de passage
 
-Date : 10 décembre 2026. Parent [#211](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/211). Périmètre CESI : version laboratoire, parcours réellement implémentés, fixtures synthétiques. Rapport de recette préparatoire : verdict final en réserve, ni homologation production, ni certification WCAG/RGPD exhaustive, ni autorisation de release.
+Date : 10 décembre 2026. Parent [#211](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/211). Périmètre CESI : version laboratoire, parcours réellement implémentés, fixtures synthétiques. Rapport de recette ciblée : validation finale du propriétaire et certification documentaire attendues, ni homologation production, ni certification WCAG/RGPD exhaustive, ni autorisation de release.
 
 ## 1. Baseline finale et traçabilité
 
@@ -64,12 +64,12 @@ Sauf indication, preuves observées dans le job intégration 149200959183 du run
 | J08-2 | Chrome, réseau ralenti | Slow 3G, galerie, reduced-motion, proxy zoom, récupération Catalog | F7 PASS | PASS UI, proxy uniquement |
 | J08-3 | Visiteur/USER, pannes CDP | Fanzines/Festival, Contact brouillon et une demande, export zéro fichier partiel, retry | J00.8-B 4/4 PASS, JSON et captures | PASS MIXTE |
 | J08-4 | Même stack | Messages FR exacts, palette rouge et alert | #273 Chrome + 4 crops, #271 CLOSED | PASS UI |
-| M1 | iPhone Safari physique, propriétaire | Nouveaux écrans et lecteur, clavier virtuel, menu | Résultat explicite du 10/12 : BLOCKED, conditions vides | BLOCKED |
+| M1 | iPhone Safari physique, propriétaire | Nouveaux écrans et lecteur, clavier virtuel, menu | Dernier résultat explicite du 10/12 : PASS | PASS déclaré |
 | M2 | Android Chrome physique, propriétaire | Menu, formulaire, clavier virtuel | Résultat explicite du 10/12 : PASS | PASS déclaré |
 | M3 | Desktop, propriétaire | Zoom réel 200 % nouveaux écrans | Résultat explicite du 10/12 : PASS | PASS déclaré |
 | M4 | Desktop, propriétaire | Clavier seul et contrastes | Résultat explicite du 10/12 : PASS | PASS déclaré |
 
-La déclaration initiale globale « RECETTE MANUELLE OK » est remplacée par les quatre résultats détaillés : M1 BLOCKED, M2–M4 PASS. Aucun modèle d'appareil, version OS/navigateur, SHA manuel ni capture n'a été fourni. La recette iPhone historique #71 du 18/11 reste PASS pour son périmètre, pas pour les nouveaux écrans. Ne pas traiter BLOCKED comme FAIL ni comme PASS. Le protocole est dans [docs/45](45-j008-accessibilite-robustesse-preuves.md).
+Les résultats détaillés du propriétaire du 10/12 sont M1–M4 PASS. Le dernier retour « M1 — iPhone / Safari : PASS » remplace le BLOCKED initial et la demande de report intermédiaire ; aucun report M1 maintenu. Aucun modèle d'appareil, version OS/navigateur, SHA manuel ni capture n'a été fourni. Les quatre PASS manuels sont déclaratifs, non indépendamment mesurés. La recette iPhone historique #71 du 18/11 reste une preuve distincte pour son périmètre. Le protocole est dans [docs/45](45-j008-accessibilite-robustesse-preuves.md).
 
 ## 3. Preuves pérennes
 
@@ -89,7 +89,7 @@ Conserver les archives privées, sans copier leurs captures ou rapports bruts da
 | Référence | État au 10/12 | Disposition |
 | --- | --- | --- |
 | #271 | CLOSED, correction #273 certifiée | Erreurs FR et palette vérifiées, reprise intacte |
-| M1 iPhone | BLOCKED | Réaliser sur appareil physique ou décision explicite de périmètre ; aucune dérogation implicite |
+| M1 iPhone | PASS déclaré | Dernière confirmation propriétaire du 10/12 ; report levé, détails techniques non fournis |
 | #242 | OPEN | Reproduire expiration et refus refresh après J00, avant J01 ; aucun risque accepté |
 | #163 | OPEN | Stripe test différé par propriétaire ; aucune preuve PAID réelle |
 | #252 | PR draft OPEN | UI Keycloak petite hauteur, différée ; ne pas assimiler recette M3 à validation de ce correctif |
@@ -103,4 +103,4 @@ Limites métier : concurrence non exhaustive, notifications/exports limités aux
 
 ## 5. Verdict et passage
 
-J00.0–J00.7 : PASS ciblé selon #211. J00.8 : technique PASS, M2–M4 PASS déclarés par le propriétaire, M1 BLOCKED ; 8/10 lots cochés. J00.9 : dossier de preuves préparé, verdict final en réserve ; attendre M1 PASS réel ou décision explicite documentée du propriétaire sur son report/exclusion, puis validation propriétaire du bilan. Le connecteur ne permet pas de lancer workflow_dispatch ; si une release est demandée ultérieurement, exécuter E2E/DAST sur le SHA main effectivement livré selon le gate existant, sans réutiliser artificiellement le SHA candidat. #242 doit ensuite être traité avant J01 conformément à la décision antérieure. Aucun passage J01, aucune release et aucune clôture du parent #211 sur ce seul rapport.
+J00.0–J00.8 : PASS ciblé selon #211, dont J00.8 technique PASS et M1–M4 PASS déclarés par le propriétaire ; 9/10 lots cochés. J00.9 : dossier de preuves préparé, validation documentaire (CI/Codex sur SHA exact), fusion explicite et approbation finale du propriétaire du bilan attendues. Le connecteur ne permet pas de lancer workflow_dispatch ; si une release est demandée ultérieurement, exécuter E2E/DAST sur le SHA main effectivement livré selon le gate existant, sans réutiliser artificiellement le SHA candidat. #242 doit ensuite être traité avant J01 conformément à la décision antérieure. Aucun passage J01, aucune release et aucune clôture du parent #211 sur ce seul rapport.
