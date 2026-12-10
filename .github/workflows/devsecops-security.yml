@@ -317,6 +317,17 @@ jobs:
             --test-reporter-destination=reports/sonar/j007-contact-lifecycle.lcov \
             scripts/j007-contact-lifecycle.test.mjs
           cat reports/sonar/j007-contact-lifecycle.lcov >> reports/sonar/tools.lcov
+      - name: Test account export browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j007-account-export.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j007-account-export.lcov \
+            scripts/j007-account-export.test.mjs
+          cat reports/sonar/j007-account-export.lcov >> reports/sonar/tools.lcov
       - name: Test release evidence gate and measure coverage
         run: |
           set -euo pipefail
