@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {expiryOrigins,withExpiryFixture,restorationAttributes,restoredAttributesMatch,parseAccessToken,createTokenObserver,runExpiryRefresh,runRefreshOutage,outagePassed,createCartRequestCounter,createRefreshOutageActions} from './j242-expiry-refresh.mjs';
+import {expiryOrigins,withExpiryFixture,restorationAttributes,restoredAttributesMatch,parseAccessToken,createTokenObserver,runExpiryRefresh,runRefreshOutage,outagePassed,createCartRequestCounter,createRefreshOutageActions,runRevokedSession,revocationPassed,createRevocationActions} from './j242-expiry-refresh.mjs';
 
 import {refreshExpiredSession} from '../apps/web/lib/session-refresh.ts';
 
@@ -57,11 +57,11 @@ test('rejects premature renewal, same token and accepted expired JWT',async()=>{
   await assert.rejects(runExpiryRefresh(actions({oldStatus:200}).args),/Expired access token/);
 });
 
-function adminMock({deleteFails=false,restoreFails=false}={}){
+function adminMock({deleteFails=false,restoreFails=false,sessions=1,staleSession=false,wrongIdentity=false}={}){
   const client={id:'11111111-1111-1111-1111-111111111111',clientId:'web',publicClient:true,attributes:{'pkce.code.challenge.method':'S256'}};
   const userId='22222222-2222-2222-2222-222222222222';
   const role={name:'USER',id:'role-user'};
-  let current=structuredClone(client),user=null;
+  let current=structuredClone(client),user=null,userReads=0;
   const events=[];
   const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json'}});
   const empty=status=>new Response(null,{status});
@@ -81,7 +81,12 @@ function adminMock({deleteFails=false,restoreFails=false}={}){
       user={...JSON.parse(options.body),id:userId};events.push('user-created');
       return new Response(null,{status:201,headers:{location:issuer+'/admin/realms/projet-indiv26/users/'+userId}});
     }
-    if(p==='/users/'+userId&&method==='GET')return json(user);
+    if(p==='/users/'+userId&&method==='GET'){
+      userReads++;
+      return json(wrongIdentity&&userReads>1?{...user,username:'other-user'}:user);
+    }
+    if(p==='/users/'+userId+'/sessions'&&method==='GET')return json(Array.from({length:sessions},(_,i)=>({id:'session-'+i})));
+    if(p==='/users/'+userId+'/logout'&&method==='POST'){events.push('dedicated-logout');if(!staleSession)sessions=0;return empty(204);}
     if(p==='/roles/USER')return json(role);
     if(p.endsWith('/role-mappings/realm')){assert.deepEqual(JSON.parse(options.body),[role]);return empty(204);}
     if(p==='/users/'+userId&&method==='DELETE'){if(deleteFails)return empty(500);user=null;events.push('user-deleted');return empty(204);}
@@ -243,4 +248,163 @@ test('outage adapters enforce exact endpoint, same-document navigation and authe
   count=-1;await assert.rejects(actions.inspectFailure(),/Missing J242 rejection counter/);
   clicked=false;await assert.rejects(actions.recover(),/expected header link/);
   document=0;await assert.rejects(make(),/Expected current browser document/);
+});
+
+test('revocation targets only the dedicated fixture and verifies server session removal',async()=>{
+  const m=adminMock();
+  const report=await withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:f=>f.revoke()});
+  assert.deepEqual(report,{sessionsBefore:1,sessionsAfter:0});
+  assert.deepEqual(m.events,['client-put','user-created','dedicated-logout','user-deleted','client-put']);
+});
+test('revocation refuses unexpected session count or identity and verifies cleanup',async()=>{
+  for(const options of [{sessions:2},{wrongIdentity:true},{staleSession:true}]){
+    const m=adminMock(options);
+    const expected=options.wrongIdentity?/Revocation must target the dedicated fixture/:options.staleSession?/Dedicated session still active/:/Expected one dedicated active session/;
+    await assert.rejects(withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:f=>f.revoke()}),expected);
+    assert.equal(m.events.includes('dedicated-logout'),Boolean(options.staleSession));
+    assert.equal(m.user,null);
+    assert.ok(restoredAttributesMatch(m.original.attributes,m.current.attributes));
+  }
+});
+test('response-stage capture verifies actual invalid_grant and resumes every original response unchanged',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const calls=[];
+  let body={error:'invalid_grant',error_description:'synthetic only'};
+  const observer=createTokenObserver(endpoint,async(method,params)=>{
+    calls.push({method,params});
+    if(method==='Fetch.getResponseBody')return {body:JSON.stringify(body)};
+    return {};
+  },{pause:()=>new Promise(setImmediate),maxPolls:4});
+  const queue=(id,status=400,grant='refresh_token')=>{
+    observer.observe({method:'Fetch.requestPaused',params:{requestId:id,responseStatusCode:status,request:{url:endpoint,method:'POST',postData:'grant_type='+grant}}});
+  };
+  await observer.beginRefusalObservation();
+  assert.deepEqual(calls[0],{method:'Fetch.enable',params:{patterns:[{urlPattern:endpoint,requestStage:'Response'}]}});
+  queue('refused');
+  assert.deepEqual(await observer.nextRefusedRefresh(),{status:400,error:'invalid_grant'});
+  await observer.endRefusalObservation();
+  assert.deepEqual(calls.slice(1).map(c=>c.method),['Fetch.getResponseBody','Fetch.continueResponse','Fetch.disable']);
+  assert.deepEqual(calls[2].params,{requestId:'refused'});
+  for(const entry of [{id:'wrong-status',status:200,match:/Unexpected refused refresh status/},{id:'wrong-grant',grant:'authorization_code',match:/Timed out/},{id:'temporary',body:{error:'temporarily_unavailable'},match:/Expected invalid_grant/},{id:'issued',body:{error:'invalid_grant',access_token:'unexpected'},match:/Expected invalid_grant/}]){
+    body=entry.body??{error:'invalid_grant'};
+    await observer.beginRefusalObservation();
+    queue(entry.id,entry.status??400,entry.grant??'refresh_token');
+    await assert.rejects(observer.nextRefusedRefresh(),entry.match);
+    await observer.endRefusalObservation();
+    assert.ok(calls.some(c=>c.method==='Fetch.continueResponse'&&c.params.requestId===entry.id));
+  }
+  assert.ok(calls.every(c=>!['Fetch.fulfillRequest','Fetch.failRequest'].includes(c.method)));
+});
+function revokedActions({sessionsBefore=1,sessionsAfter=0,refreshStatus=400,refreshError='invalid_grant',expiredApi=401,anonymousApi=401,adminApi=403,reloginApi=200,anonymousHeader=true,protectedUiDenied=true,staleIdentityHidden=true,unhandledRejections=0,recovered=true,cart200=true,freshToken=token(161)}={}){
+  const events=[];
+  let clock=101;
+  let calls=0;
+  return {events,args:{
+    fixture:{...fixture,revoke:async()=>{events.push('revoke');return {sessionsBefore,sessionsAfter};}},
+    old:token(100),now:()=>clock,pause:async()=>{},
+    apiStatus:async()=>{events.push('api');return [200,expiredApi,reloginApi][calls++];},
+    anonymousApiStatus:async()=>anonymousApi,
+    adminApiStatus:async()=>adminApi,
+    waitRefusal:async()=>{events.push('refused');clock=161;return {status:refreshStatus,error:refreshError};},
+    inspectRevoked:async()=>({anonymousHeader,protectedUiDenied,staleIdentityHidden,unhandledRejections}),
+    relogin:async()=>events.push('interactive-login'),
+    nextToken:async grant=>{assert.equal(grant,'authorization_code');return freshToken;},
+    inspectRelogin:async()=>({recovered,cart200}),
+  }};
+}
+test('real revocation orchestration requires server refusal, API denial and a new interactive login',async()=>{
+  const {args,events}=revokedActions();
+  const report=await runRevokedSession(args);
+  assert.equal(report.verdict,'PASS');
+  assert.ok(revocationPassed(report));
+  assert.deepEqual(events,['api','revoke','refused','api','interactive-login','api']);
+  assert.ok(!JSON.stringify(report).includes(token(100)));
+});
+test('revocation rejects missing server revocation, invalid denial or privilege escalation',async()=>{
+  for(const options of [{sessionsBefore:2},{sessionsAfter:1},{refreshStatus:200},{refreshError:'temporarily_unavailable'},{expiredApi:200},{anonymousApi:200},{adminApi:200},{reloginApi:401},{freshToken:token(100)}]){
+    await assert.rejects(runRevokedSession(revokedActions(options).args));
+  }
+});
+test('revocation verdict rejects stale identity, unsafe UI, unhandled rejection or missing cart recovery',async()=>{
+  for(const options of [{anonymousHeader:false},{protectedUiDenied:false},{staleIdentityHidden:false},{unhandledRejections:1},{recovered:false},{cart200:false}]){
+    const report=await runRevokedSession(revokedActions(options).args);
+    assert.equal(report.verdict,'FAIL');
+    assert.ok(!revocationPassed(report));
+  }
+});
+test('revocation browser adapter checks same-document anonymous gate and fresh authenticated cart response',async()=>{
+  const expressions=[],waits=[],apiResponses=[{path:'/api/cart',status:200}];
+  let doc=12345,logins=0;
+  const make=()=>createRevocationActions({base,apiResponses,evaluate:async expression=>{
+    expressions.push(expression);
+    if(expression==='performance.timeOrigin')return doc;
+    if(expression==='window.__j242Unhandled')return 0;
+    return true;
+  },waitUntil:async(label,predicate,attempts)=>waits.push({label,predicate,attempts}),login:async()=>logins++});
+  const actions=await make();
+  assert.deepEqual(await actions.inspectRevoked(),{anonymousHeader:true,protectedUiDenied:true,staleIdentityHidden:true,unhandledRejections:0});
+  assert.ok(waits[0].predicate.includes('performance.timeOrigin===12345'));
+  assert.ok(waits[0].predicate.includes('.pm-header__login'));
+  assert.ok(expressions.some(e=>e.includes('!document.body.innerText.includes("Session Fixture")')));
+  await actions.relogin();assert.equal(logins,1);
+  assert.deepEqual(await actions.inspectRelogin(),{recovered:true,cart200:false});
+  apiResponses.push({path:'/api/cart',status:200});assert.equal((await actions.inspectRelogin()).cart200,true);
+  doc=0;await assert.rejects(make(),/Expected current document before revocation/);
+});
+
+test('refusal diagnostics distinguish no refresh from a CORS-hidden response and ignore prior failures',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const observer=createTokenObserver(endpoint,async(method)=>{assert.notEqual(method,'Fetch.getResponseBody');return {};},{pause:async()=>{},maxPolls:1});
+  await observer.beginRefusalObservation();
+  await assert.rejects(observer.nextRefusedRefresh(),/"attempts":0,"httpStatus":null,"failed":false,"cors":false/);
+  const request=id=>observer.observe({method:'Network.requestWillBeSent',params:{requestId:id,request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
+  request('previous');
+  await observer.endRefusalObservation();
+  await observer.beginRefusalObservation();
+  observer.observe({method:'Network.loadingFailed',params:{requestId:'previous',blockedReason:'inspector'}});
+  request('current');
+  observer.observe({method:'Network.loadingFailed',params:{requestId:'current',corsErrorStatus:{corsError:'MissingAllowOriginHeader'}}});
+  observer.observe({method:'Network.responseReceivedExtraInfo',params:{requestId:'current',statusCode:400}});
+  await assert.rejects(observer.nextRefusedRefresh(),/"attempts":1,"httpStatus":400,"failed":true,"cors":true/);
+  await observer.endRefusalObservation();
+});
+test('refusal capture requires actual response body and excludes the refused Network response from next login',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const calls=[];
+  const observer=createTokenObserver(endpoint,async(method,params)=>{
+    calls.push({method,params});
+    if(method==='Fetch.getResponseBody')return {base64Encoded:true,body:Buffer.from(JSON.stringify({error:'invalid_grant'})).toString('base64')};
+    if(method==='Network.getResponseBody')return {body:JSON.stringify({access_token:'fresh-token'})};
+    return {};
+  },{pause:()=>new Promise(setImmediate),maxPolls:4});
+  await observer.beginRefusalObservation();
+  observer.observe({method:'Network.requestWillBeSent',params:{requestId:'current',request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
+  observer.observe({method:'Network.responseReceivedExtraInfo',params:{requestId:'current',statusCode:400}});
+  await assert.rejects(observer.nextRefusedRefresh(),/Timed out/);
+  observer.observe({method:'Fetch.requestPaused',params:{requestId:'paused',networkId:'current',responseStatusCode:400,request:{url:endpoint,method:'POST'}}});
+  assert.deepEqual(await observer.nextRefusedRefresh(),{status:400,error:'invalid_grant'});
+  await observer.endRefusalObservation();
+  observer.observe({method:'Network.responseReceived',params:{requestId:'current',response:{url:endpoint,status:400}}});
+  observer.observe({method:'Network.loadingFinished',params:{requestId:'current'}});
+  observer.observe({method:'Network.requestWillBeSent',params:{requestId:'login',request:{url:endpoint,method:'POST',postData:'grant_type=authorization_code'}}});
+  observer.observe({method:'Network.responseReceived',params:{requestId:'login',response:{url:endpoint,status:200}}});
+  observer.observe({method:'Network.loadingFinished',params:{requestId:'login'}});
+  assert.equal(await observer.next('authorization_code'),'fresh-token');
+  assert.equal(calls.find(c=>c.method==='Network.getResponseBody').params.requestId,'login');
+  await assert.rejects(observer.nextRefusedRefresh(),/Refusal capture must be armed/);
+});
+test('capture releases original response when reading fails and never exposes raw response data',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const calls=[];
+  const observer=createTokenObserver(endpoint,async(method,params)=>{
+    calls.push({method,params});
+    if(method==='Fetch.getResponseBody')throw Error('sensitive raw data');
+    return {};
+  },{pause:()=>new Promise(setImmediate),maxPolls:4});
+  await observer.beginRefusalObservation();
+  observer.observe({method:'Fetch.requestPaused',params:{requestId:'failed',responseStatusCode:400,request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
+  await assert.rejects(observer.nextRefusedRefresh(),error=>error.message==='Unable to read actual refused refresh response');
+  await observer.endRefusalObservation();
+  assert.ok(calls.some(c=>c.method==='Fetch.continueResponse'&&c.params.requestId==='failed'));
+  assert.equal(calls.at(-1).method,'Fetch.disable');
 });
