@@ -266,20 +266,34 @@ test('revocation refuses unexpected session count or identity and verifies clean
     assert.ok(restoredAttributesMatch(m.original.attributes,m.current.attributes));
   }
 });
-test('token observer distinguishes HTTP 400 invalid_grant from other responses',async()=>{
+test('response-stage capture verifies actual invalid_grant and resumes every original response unchanged',async()=>{
   const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const calls=[];
   let body={error:'invalid_grant',error_description:'synthetic only'};
-  const observer=createTokenObserver(endpoint,async()=>({body:JSON.stringify(body)}));
+  const observer=createTokenObserver(endpoint,async(method,params)=>{
+    calls.push({method,params});
+    if(method==='Fetch.getResponseBody')return {body:JSON.stringify(body)};
+    return {};
+  },{pause:()=>new Promise(setImmediate),maxPolls:4});
   const queue=(id,status=400,grant='refresh_token')=>{
-    observer.observe({method:'Network.requestWillBeSent',params:{requestId:id,request:{url:endpoint,method:'POST',postData:'grant_type='+grant}}});
-    observer.observe({method:'Network.responseReceived',params:{requestId:id,response:{url:endpoint,status}}});
-    observer.observe({method:'Network.loadingFinished',params:{requestId:id}});
+    observer.observe({method:'Fetch.requestPaused',params:{requestId:id,responseStatusCode:status,request:{url:endpoint,method:'POST',postData:'grant_type='+grant}}});
   };
-  queue('refused');assert.deepEqual(await observer.nextRefusedRefresh(),{status:400,error:'invalid_grant'});
-  queue('wrong-status',200);await assert.rejects(observer.nextRefusedRefresh(),/Unexpected token endpoint status/);
-  queue('wrong-grant',400,'authorization_code');await assert.rejects(observer.nextRefusedRefresh(),/Unexpected Keycloak token grant type/);
-  body={error:'temporarily_unavailable'};queue('temporary');await assert.rejects(observer.nextRefusedRefresh(),/Expected invalid_grant/);
-  body={error:'invalid_grant',access_token:'unexpected'};queue('issued');await assert.rejects(observer.nextRefusedRefresh(),/Expected invalid_grant/);
+  await observer.beginRefusalObservation();
+  assert.deepEqual(calls[0],{method:'Fetch.enable',params:{patterns:[{urlPattern:endpoint,requestStage:'Response'}]}});
+  queue('refused');
+  assert.deepEqual(await observer.nextRefusedRefresh(),{status:400,error:'invalid_grant'});
+  await observer.endRefusalObservation();
+  assert.deepEqual(calls.slice(1).map(c=>c.method),['Fetch.getResponseBody','Fetch.continueResponse','Fetch.disable']);
+  assert.deepEqual(calls[2].params,{requestId:'refused'});
+  for(const entry of [{id:'wrong-status',status:200,match:/Unexpected refused refresh status/},{id:'wrong-grant',grant:'authorization_code',match:/Timed out/},{id:'temporary',body:{error:'temporarily_unavailable'},match:/Expected invalid_grant/},{id:'issued',body:{error:'invalid_grant',access_token:'unexpected'},match:/Expected invalid_grant/}]){
+    body=entry.body??{error:'invalid_grant'};
+    await observer.beginRefusalObservation();
+    queue(entry.id,entry.status??400,entry.grant??'refresh_token');
+    await assert.rejects(observer.nextRefusedRefresh(),entry.match);
+    await observer.endRefusalObservation();
+    assert.ok(calls.some(c=>c.method==='Fetch.continueResponse'&&c.params.requestId===entry.id));
+  }
+  assert.ok(calls.every(c=>!['Fetch.fulfillRequest','Fetch.failRequest'].includes(c.method)));
 });
 function revokedActions({sessionsBefore=1,sessionsAfter=0,refreshStatus=400,refreshError='invalid_grant',expiredApi=401,anonymousApi=401,adminApi=403,reloginApi=200,anonymousHeader=true,protectedUiDenied=true,staleIdentityHidden=true,unhandledRejections=0,recovered=true,cart200=true,freshToken=token(161)}={}){
   const events=[];
@@ -340,25 +354,57 @@ test('revocation browser adapter checks same-document anonymous gate and fresh a
 
 test('refusal diagnostics distinguish no refresh from a CORS-hidden response and ignore prior failures',async()=>{
   const endpoint=expiryOrigins(projectName,base,gateway,issuer);
-  const observer=createTokenObserver(endpoint,async()=>{throw Error('No body expected');},{pause:async()=>{},maxPolls:1});
-  observer.beginRefusalObservation();
+  const observer=createTokenObserver(endpoint,async(method)=>{assert.notEqual(method,'Fetch.getResponseBody');return {};},{pause:async()=>{},maxPolls:1});
+  await observer.beginRefusalObservation();
   await assert.rejects(observer.nextRefusedRefresh(),/"attempts":0,"httpStatus":null,"failed":false,"cors":false/);
   const request=id=>observer.observe({method:'Network.requestWillBeSent',params:{requestId:id,request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
   request('previous');
-  observer.beginRefusalObservation();
+  await observer.endRefusalObservation();
+  await observer.beginRefusalObservation();
   observer.observe({method:'Network.loadingFailed',params:{requestId:'previous',blockedReason:'inspector'}});
   request('current');
   observer.observe({method:'Network.loadingFailed',params:{requestId:'current',corsErrorStatus:{corsError:'MissingAllowOriginHeader'}}});
   observer.observe({method:'Network.responseReceivedExtraInfo',params:{requestId:'current',statusCode:400}});
   await assert.rejects(observer.nextRefusedRefresh(),/"attempts":1,"httpStatus":400,"failed":true,"cors":true/);
+  await observer.endRefusalObservation();
 });
-test('refusal diagnostics do not replace the strict actual response body assertion',async()=>{
+test('refusal capture requires actual response body and excludes the refused Network response from next login',async()=>{
   const endpoint=expiryOrigins(projectName,base,gateway,issuer);
-  const observer=createTokenObserver(endpoint,async()=>({body:JSON.stringify({error:'invalid_grant'})}),{pause:async()=>{},maxPolls:1});
-  observer.beginRefusalObservation();
+  const calls=[];
+  const observer=createTokenObserver(endpoint,async(method,params)=>{
+    calls.push({method,params});
+    if(method==='Fetch.getResponseBody')return {base64Encoded:true,body:Buffer.from(JSON.stringify({error:'invalid_grant'})).toString('base64')};
+    if(method==='Network.getResponseBody')return {body:JSON.stringify({access_token:'fresh-token'})};
+    return {};
+  },{pause:()=>new Promise(setImmediate),maxPolls:4});
+  await observer.beginRefusalObservation();
   observer.observe({method:'Network.requestWillBeSent',params:{requestId:'current',request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
+  observer.observe({method:'Network.responseReceivedExtraInfo',params:{requestId:'current',statusCode:400}});
+  await assert.rejects(observer.nextRefusedRefresh(),/Timed out/);
+  observer.observe({method:'Fetch.requestPaused',params:{requestId:'paused',networkId:'current',responseStatusCode:400,request:{url:endpoint,method:'POST'}}});
+  assert.deepEqual(await observer.nextRefusedRefresh(),{status:400,error:'invalid_grant'});
+  await observer.endRefusalObservation();
   observer.observe({method:'Network.responseReceived',params:{requestId:'current',response:{url:endpoint,status:400}}});
   observer.observe({method:'Network.loadingFinished',params:{requestId:'current'}});
-  assert.deepEqual(await observer.nextRefusedRefresh(),{status:400,error:'invalid_grant'});
-  await assert.rejects(observer.nextRefusedRefresh(),/not observing revocation/);
+  observer.observe({method:'Network.requestWillBeSent',params:{requestId:'login',request:{url:endpoint,method:'POST',postData:'grant_type=authorization_code'}}});
+  observer.observe({method:'Network.responseReceived',params:{requestId:'login',response:{url:endpoint,status:200}}});
+  observer.observe({method:'Network.loadingFinished',params:{requestId:'login'}});
+  assert.equal(await observer.next('authorization_code'),'fresh-token');
+  assert.equal(calls.find(c=>c.method==='Network.getResponseBody').params.requestId,'login');
+  await assert.rejects(observer.nextRefusedRefresh(),/Refusal capture must be armed/);
+});
+test('capture releases original response when reading fails and never exposes raw response data',async()=>{
+  const endpoint=expiryOrigins(projectName,base,gateway,issuer);
+  const calls=[];
+  const observer=createTokenObserver(endpoint,async(method,params)=>{
+    calls.push({method,params});
+    if(method==='Fetch.getResponseBody')throw Error('sensitive raw data');
+    return {};
+  },{pause:()=>new Promise(setImmediate),maxPolls:4});
+  await observer.beginRefusalObservation();
+  observer.observe({method:'Fetch.requestPaused',params:{requestId:'failed',responseStatusCode:400,request:{url:endpoint,method:'POST',postData:'grant_type=refresh_token'}}});
+  await assert.rejects(observer.nextRefusedRefresh(),error=>error.message==='Unable to read actual refused refresh response');
+  await observer.endRefusalObservation();
+  assert.ok(calls.some(c=>c.method==='Fetch.continueResponse'&&c.params.requestId==='failed'));
+  assert.equal(calls.at(-1).method,'Fetch.disable');
 });
