@@ -778,6 +778,7 @@ async function journeySwitchUser(username) {
     'demo-requester': 'Demo Requester',
     'demo-moderator': 'Demo Moderator',
     'demo-admin': 'Demo Admin',
+    'demo-privacy-j007': 'Privacy Fixture',
   }[username];
   assert.ok(display, 'Unsupported synthetic Keycloak identity: ' + username);
   await waitUntil('authenticated dashboard for ' + username,
