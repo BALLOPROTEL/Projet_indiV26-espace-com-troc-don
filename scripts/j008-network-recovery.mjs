@@ -23,8 +23,8 @@ export async function runJ008Recovery({projectName,base,gateway,admin,member,fee
   assert.ok(admin.sub&&member.sub&&admin.sub!==member.sub&&admin.roles.includes('ADMIN')&&member.roles.includes('USER')&&!member.roles.includes('ADMIN'));
   assert.ok(feeds.every(f=>typeof feedTitles[f.id]==='string'&&feedTitles[f.id].startsWith('Recette accessibilité J008 ')));
   const report=[];
-  await network.start();
   try{
+    await network.start();
     for(const config of feeds){
       const expected=await readPublic(config.api);
       assert.ok(expected.some(row=>row.title===feedTitles[config.id]),'Missing populated editorial fixture');
@@ -83,7 +83,7 @@ export async function runJ008Recovery({projectName,base,gateway,admin,member,fee
   }
 }
 
-export function createRecoveryActions({base,gateway,command,evaluate,waitUntil,journeyOpen,apiResponses,prepareDownload,downloadFiles,readDownload}){
+export function createRecoveryActions({base,command,evaluate,waitUntil,journeyOpen,apiResponses,prepareDownload,downloadFiles,readDownload}){
   const auth=accountMenuReady(new URL(base).origin);
   const selector=value=>'document.querySelector('+JSON.stringify(value)+')';
   const successful=(start,path)=>apiResponses.slice(start).some(r=>r.path===path&&r.status>=200&&r.status<300);
@@ -96,7 +96,7 @@ export function createRecoveryActions({base,gateway,command,evaluate,waitUntil,j
     start:async()=>{await command('Network.enable');await command('Network.setCacheDisabled',{cacheDisabled:true});},
     block:async path=>{
       assert.ok(allowedPaths.includes(path),'Unexpected outage target');
-      await command('Network.setBlockedURLs',{urls:[new URL(path,gateway).href]});
+      await command('Network.setBlockedURLs',{urls:[new URL(path,base).href]});
     },
     clear:()=>command('Network.setBlockedURLs',{urls:[]}),
     stop:async()=>{
