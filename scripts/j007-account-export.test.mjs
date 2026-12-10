@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {runJ007Export,verifyAccountExport,createExportBrowserActions} from './j007-account-export.mjs';
+import { mkdtempSync, writeFileSync, rmSync, truncateSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {runJ007Export,verifyAccountExport,createExportBrowserActions,readAccountExportFile} from './j007-account-export.mjs';
 
 const actors=[{sub:'one',username:'demo-user',roles:['USER']},{sub:'two',username:'demo-requester',roles:['USER']}];
 const paths=['/api/listings/me','/api/favorites','/api/proposals/me','/api/proposals/received','/api/transactions/me','/api/notifications/me','/api/orders','/api/cart','/api/conversations'];
@@ -49,4 +52,37 @@ test('browser action rejects stale responses and unsuccessful click',async()=>{
   const args={base:'http://localhost:13001',apiResponses:responses,journeyOpen:async()=>{},waitUntil:async()=>{},prepareDownload:async()=>{},evaluate:async()=>true,readDownload:async()=>{throw Error('must not read');}};
   await assert.rejects(createExportBrowserActions(args)('demo-user',[]),/Missing fresh export/);
   await assert.rejects(createExportBrowserActions({...args,evaluate:async()=>false})('demo-user',[]));
+});
+
+test('actual file reader accepts a completed Chrome export and rejects incomplete or ambiguous names',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'j007-export-test-'));
+  const file=exported(actors[0]);
+  try{
+    assert.equal(readAccountExportFile(directory),null);
+    const pending=join(directory,file.filename+'.crdownload');
+    writeFileSync(pending,JSON.stringify(file.payload));
+    assert.equal(readAccountExportFile(directory),null);
+    rmSync(pending);
+    const completed=join(directory,file.filename);
+    writeFileSync(completed,JSON.stringify(file.payload));
+    assert.deepEqual(readAccountExportFile(directory),file);
+    const extra=join(directory,'extra.json');
+    writeFileSync(extra,'{}');
+    assert.equal(readAccountExportFile(directory),null);
+    rmSync(extra);
+    truncateSync(completed,10*1024*1024+1);
+    assert.throws(()=>readAccountExportFile(directory),/Unexpected export file type or size/);
+  }finally{
+    rmSync(directory,{recursive:true,force:true});
+  }
+});
+test('actual file reader rejects a symbolic link to an export',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'j007-export-link-'));
+  const file=exported(actors[0]);
+  try{
+    symlinkSync(join(directory,'missing.json'),join(directory,file.filename));
+    assert.throws(()=>readAccountExportFile(directory));
+  }finally{
+    rmSync(directory,{recursive:true,force:true});
+  }
 });
