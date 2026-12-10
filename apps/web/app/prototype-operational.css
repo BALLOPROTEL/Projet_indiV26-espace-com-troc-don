@@ -4418,6 +4418,37 @@ body {
 
 
 /* J00.8-A — scoped keyboard focus and narrow-screen editorial forms. */
+.pm-privacy-rights p {
+  color: #475569;
+}
+
+.pm-editorial-hero > div,
+.pm-festival-hero > div,
+.pm-editorial-real-card,
+.pm-reader-real__article,
+.pm-contact-form,
+.pm-contact-aside {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-contact-form :is(input, select, textarea) {
+  min-width: 0;
+}
+
+@media (max-width: 700px) {
+  .pm-editorial-hero,
+  .pm-festival-hero,
+  .pm-news-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .pm-contact-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .pm-contact-form input::placeholder,
 .pm-contact-form textarea::placeholder {
   color: #475569;
