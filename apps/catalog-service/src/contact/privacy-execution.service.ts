@@ -101,12 +101,6 @@ export class PrivacyExecutionService {
       };
     }
 
-    if (!request.userId && !execution?.originalUserId) {
-      throw new ConflictException(
-        'This request is not eligible for anonymization',
-      );
-    }
-
     const originalUserId =
       execution?.originalUserId ?? request.userId;
     if (!originalUserId) {
