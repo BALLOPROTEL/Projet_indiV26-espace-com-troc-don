@@ -61,7 +61,8 @@ export async function withExpiryFixture({projectName,base,gateway,issuer,run,fet
   const username='demo-session-j242-'+randomUUID();
   const credential='J242a!'+randomUUID();
   let userPath;
-  let scenarioError;
+  let report;
+  const errors=[];
   try{
     await request(path,204,'PUT',{...original,attributes});
     const updated=await (await request(path,200)).json();
@@ -75,23 +76,27 @@ export async function withExpiryFixture({projectName,base,gateway,issuer,run,fet
     const role=await (await request('/roles/USER',200)).json();
     assert.equal(role.name,'USER');
     await request(userPath+'/role-mappings/realm',204,'POST',[role]);
-    return await run({username,credential,sub:id});
+    report=await run({username,credential,sub:id});
   }catch(error){
-    scenarioError=error;
-    throw error;
-  }finally{
-    try{
-      try{if(userPath)await request(userPath,204,'DELETE');}
-      finally{
-        await request(path,204,'PUT',{...original,attributes:restorationAttributes(original.attributes)});
-        const restored=await (await request(path,200)).json();
-        assert.ok(restoredAttributesMatch(original.attributes,restored.attributes),'Original effective client attributes not restored');
-      }
-    }catch(cleanupError){
-      if(scenarioError)throw new AggregateError([scenarioError,cleanupError],'Keycloak scenario and cleanup both failed');
-      throw cleanupError;
-    }
+    errors.push(error);
   }
+  // Always attempt both cleanup operations, even when the scenario or the
+  // first cleanup fails. Propagate failures only after all attempts.
+  try{
+    if(userPath)await request(userPath,204,'DELETE');
+  }catch(error){
+    errors.push(error);
+  }
+  try{
+    await request(path,204,'PUT',{...original,attributes:restorationAttributes(original.attributes)});
+    const restored=await (await request(path,200)).json();
+    assert.ok(restoredAttributesMatch(original.attributes,restored.attributes),'Original effective client attributes not restored');
+  }catch(error){
+    errors.push(error);
+  }
+  if(errors.length>1)throw new AggregateError(errors,'Keycloak scenario or cleanup operations failed');
+  if(errors.length===1)throw errors[0];
+  return report;
 }
 
 export function parseAccessToken(token,fixture){
