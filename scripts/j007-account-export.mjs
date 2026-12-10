@@ -8,7 +8,7 @@ import { accountMenuReady } from './m9-session-state.mjs';
 const paths=['/api/listings/me','/api/favorites','/api/proposals/me','/api/proposals/received','/api/transactions/me','/api/notifications/me','/api/orders','/api/cart','/api/conversations'];
 const schema='petite-maison-account-export/v1';
 
-async function snapshot(actor,read){
+export async function snapshotAccountExport(actor,read){
   const [listings,favorites,proposalsSent,proposalsReceived,transactions,notifications,orders,cart,conversations]=await Promise.all(paths.map(path=>read(actor,path)));
   const threads=await Promise.all(conversations.map(async conversation=>{
     assert.match(conversation.id,/^[a-z0-9-]+$/i);
@@ -80,12 +80,12 @@ export async function runJ007Export({projectName,base,gateway,actors,read,switch
   const snapshots=[];
   for(const actor of actors){
     await switchUser(actor.username);
-    const expected=await snapshot(actor,read);
+    const expected=await snapshotAccountExport(actor,read);
     snapshots.push(expected);
     const started=Date.now();
     const file=await download(actor.username,expected.marketplace.conversations.map(c=>c.id));
     verifyAccountExport({...file,actor,expected,started,finished:Date.now()});
-    const after=await snapshot(actor,read);
+    const after=await snapshotAccountExport(actor,read);
     assert.ok(isDeepStrictEqual(after,expected),'Export must not change account data');
     await screenshot('j007-export-'+actor.username);
   }
