@@ -148,7 +148,7 @@ test('observer recognizes a blocked refresh grant and ignores unrelated failures
   await assert.rejects(observer.nextBlockedRefresh(),/Expected targeted blocked refresh grant/);
 });
 
-function outageActions({unhandled=0,cartRequests=0,safe=true,recovered=true,sameDocument=true,blockedFails=false,oldStatus=401}={}){
+function outageActions({unhandled=0,cartRequests=0,safe=true,recovered=true,cart200=true,sameDocument=true,blockedFails=false,oldStatus=401}={}){
   const events=[];
   let clock=101;
   return {events,args:{
@@ -160,7 +160,7 @@ function outageActions({unhandled=0,cartRequests=0,safe=true,recovered=true,same
     readDuringOutage:async()=>({cartRequests,safe}),
     recover:async()=>events.push('recover'),
     nextToken:async grant=>{assert.equal(grant,'refresh_token');return token(161);},
-    inspectAfter:async()=>({recovered,sameDocument,unhandledRejections:unhandled}),
+    inspectAfter:async()=>({recovered,cart200,sameDocument,unhandledRejections:unhandled}),
   }};
 }
 test('outage requires expired 401, actual renewed access, safe UI and same-document recovery',async()=>{
@@ -172,7 +172,7 @@ test('outage requires expired 401, actual renewed access, safe UI and same-docum
   assert.ok(!JSON.stringify(report).includes(token(100)));
 });
 test('recovery cannot hide unhandled rejection, protected request, false success or new document',async()=>{
-  for(const options of [{unhandled:1},{cartRequests:1},{safe:false},{recovered:false},{sameDocument:false}]){
+  for(const options of [{unhandled:1},{cartRequests:1},{safe:false},{recovered:false},{cart200:false},{sameDocument:false}]){
     const report=await runRefreshOutage(outageActions(options).args);
     assert.equal(report.verdict,'FAIL');
     assert.ok(!outagePassed(report));
