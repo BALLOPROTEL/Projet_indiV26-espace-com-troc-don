@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {expiryOrigins,withExpiryFixture,parseAccessToken,createTokenObserver,runExpiryRefresh} from './j242-expiry-refresh.mjs';
+import {expiryOrigins,withExpiryFixture,restorationAttributes,restoredAttributesMatch,parseAccessToken,createTokenObserver,runExpiryRefresh} from './j242-expiry-refresh.mjs';
 
 const projectName='projet-indiv26-m6-ci',base='http://localhost:13001',gateway='http://127.0.0.1:13000',issuer='http://localhost:18081';
 const origins={projectName,base,gateway,issuer};
@@ -70,7 +70,9 @@ function adminMock(){
     if(p==='/clients')return json([client]);
     if(p==='/clients/'+client.id){
       if(method==='GET')return json(current);
-      current=JSON.parse(options.body);events.push('client-put');return empty(204);
+      const update=JSON.parse(options.body);
+      current={...current,...update,attributes:{...current.attributes,...update.attributes}};
+      events.push('client-put');return empty(204);
     }
     if(p==='/users'&&method==='POST'){
       user={...JSON.parse(options.body),id:userId};events.push('user-created');
@@ -93,13 +95,24 @@ test('temporary fixture restores web client and deletes only dedicated user',asy
     return 'done';
   }});
   assert.equal(result,'done');
-  assert.deepEqual(m.current,m.original);
+  assert.ok(restoredAttributesMatch(m.original.attributes,m.current.attributes));
+  assert.equal(m.current.attributes['access.token.lifespan'],'');
   assert.equal(m.user,null);
   assert.deepEqual(m.events,['client-put','user-created','user-deleted','client-put']);
 });
 test('restores isolated fixture even after test failure',async()=>{
   const m=adminMock();
   await assert.rejects(withExpiryFixture({...origins,fetchImpl:m.fetchImpl,exec:m.exec,run:async()=>{throw Error('test failed');}}),/test failed/);
-  assert.deepEqual(m.current,m.original);
+  assert.ok(restoredAttributesMatch(m.original.attributes,m.current.attributes));
+  assert.equal(m.current.attributes['access.token.lifespan'],'');
   assert.equal(m.user,null);
+});
+
+test('restore explicit override and compare attributes independent of key order',()=>{
+  const original={'pkce.code.challenge.method':'S256','access.token.lifespan':'300'};
+  assert.deepEqual(restorationAttributes(original),original);
+  assert.ok(restoredAttributesMatch(original,{'access.token.lifespan':'300','pkce.code.challenge.method':'S256'}));
+  assert.ok(restoredAttributesMatch({'pkce.code.challenge.method':'S256'},{'access.token.lifespan':'','pkce.code.challenge.method':'S256'}));
+  assert.ok(!restoredAttributesMatch(original,{'access.token.lifespan':'60','pkce.code.challenge.method':'S256'}));
+  assert.ok(!restoredAttributesMatch(original,{'access.token.lifespan':'300','pkce.code.challenge.method':'plain'}));
 });
