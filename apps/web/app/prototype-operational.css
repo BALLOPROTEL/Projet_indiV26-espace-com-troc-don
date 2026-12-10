@@ -1899,7 +1899,7 @@ body {
   border: 1px solid #d8e1e8;
   border-radius: 9px;
   background: #f8fafb;
-  color: #8c97a4;
+  color: #334155;
   padding: 10px 12px;
   font: inherit;
   font-size: 16px;
@@ -4413,4 +4413,58 @@ body {
   height: 18px;
   margin-top: 2px;
   flex: 0 0 auto;
+}
+
+
+
+/* J00.8-A — scoped keyboard focus and narrow-screen editorial forms. */
+.pm-contact-form input::placeholder,
+.pm-contact-form textarea::placeholder {
+  color: #475569;
+  opacity: 1;
+}
+
+.pm-contact-form :is(input, select, textarea, button):focus-visible,
+.pm-privacy-rights :is(a, button, input):focus-visible,
+.pm-admin-content :is(input, select, textarea, button):focus-visible,
+.pm-editorial-real-card :is(a, summary):focus-visible {
+  outline: 3px solid #0b6842;
+  outline-offset: 3px;
+}
+
+.pm-admin-content__form :is(input, textarea),
+.pm-admin-contact-list select {
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.pm-admin-content__list button {
+  min-height: 44px;
+}
+
+.pm-admin-content__panel,
+.pm-admin-content__list article > div,
+.pm-admin-contact-list article > div,
+.pm-privacy-rights {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-admin-content__list article > div:last-child {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .pm-contact-form,
+  .pm-admin-content__panel,
+  .pm-privacy-rights {
+    padding: 14px;
+  }
+
+  .pm-privacy-rights .pm-button,
+  .pm-admin-content .pm-button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
