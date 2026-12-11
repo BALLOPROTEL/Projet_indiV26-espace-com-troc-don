@@ -532,9 +532,9 @@ describe('ListingsService', () => {
       },
     });
   });
-  it('rejects whitespace-only reasons before a database claim', async () => {
+  it.each(['   ', 'x'.repeat(501)])('rejects invalid trimmed reason lengths before a database claim', async (reason) => {
     await expect(service.reject('listing-1', {
-      reason: '   ', reviewedUpdatedAt: pendingListing.updatedAt.toISOString(),
+      reason, reviewedUpdatedAt: pendingListing.updatedAt.toISOString(),
     }, 'moderator-1')).rejects.toBeInstanceOf(BadRequestException);
     expect(listingApi.updateMany).not.toHaveBeenCalled();
     expect(auditApi.create).not.toHaveBeenCalled();

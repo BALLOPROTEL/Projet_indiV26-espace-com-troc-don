@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadGatewayException, ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   ContactStatus,
@@ -11,9 +11,23 @@ import type { ObjectStorageService } from '../storage/object-storage.service';
 import { PrivacyExecutionService } from './privacy-execution.service';
 
 describe('PrivacyExecutionService', () => {
+  const audit = { updateMany: jest.fn() };
+  const tx = {
+    listingImage: { deleteMany: jest.fn() },
+    listingTradeWish: { deleteMany: jest.fn() },
+    listing: { updateMany: jest.fn() },
+    listingFavorite: { deleteMany: jest.fn() },
+    moderationDecision: audit,
+    contactMessage: { updateMany: jest.fn() },
+    privacyExecution: { updateMany: jest.fn(), update: jest.fn() },
+    $queryRaw: jest.fn(), $executeRaw: jest.fn(),
+  };
   const prisma = {
+    $transaction: jest.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
     listing: {
       count: jest.fn(),
+      updateMany: jest.fn(),
+      findMany: jest.fn(),
     },
     contactMessage: {
       findUnique: jest.fn(),
@@ -155,4 +169,79 @@ describe('PrivacyExecutionService', () => {
     expect(prisma.listing.count).not.toHaveBeenCalled();
     expect(storage.deleteObjects).not.toHaveBeenCalled();
   });
+  describe('moderation audit in the complete privacy execution', () => {
+    const sourceId = 'user-sub-1';
+    const replacementId = 'anon-catalog-fixture';
+    const execution = {
+      id: 'privacy-audit-1', originalUserId: sourceId,
+      catalogReplacementId: replacementId,
+      marketplaceReplacementId: 'anon-marketplace-fixture',
+      commerceReplacementId: 'anon-commerce-fixture',
+      status: PrivacyExecutionStatus.PENDING,
+    };
+
+    beforeEach(() => {
+      (prisma.contactMessage.findUnique as jest.Mock).mockResolvedValue({
+        id: 'contact-audit', userId: sourceId, subject: ContactSubject.PRIVACY,
+        privacyAction: PrivacyAction.ANONYMIZE, status: ContactStatus.NEW,
+      });
+      (prisma.privacyExecution.findUnique as jest.Mock).mockResolvedValue(execution);
+      (prisma.listing.findMany as jest.Mock).mockResolvedValue([
+        { id: 'listing-owned', images: [{ objectKey: 'fixture/object.png' }] },
+      ]);
+      tx.$queryRaw.mockResolvedValue([{ present: true }]);
+      tx.$executeRaw.mockResolvedValue(1);
+      tx.listing.updateMany.mockResolvedValue({ count: 1 });
+      tx.listingFavorite.deleteMany.mockResolvedValue({ count: 1 });
+      tx.contactMessage.updateMany.mockResolvedValue({ count: 1 });
+      tx.privacyExecution.update.mockResolvedValue({ ...execution, status: PrivacyExecutionStatus.COMPLETED });
+      audit.updateMany.mockResolvedValue({ count: 1 });
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+        new Response(JSON.stringify(String(url).endsWith('/preflight') ? { canAnonymize: true } : {}), { status: 200 }),
+      );
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('redacts reasons and replaces the actor in the same Catalog transaction', async () => {
+      const result = await service.execute('contact-audit', sourceId);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(audit.updateMany).toHaveBeenNthCalledWith(1, {
+        where: { OR: [{ actorId: sourceId }, { listingId: { in: ['listing-owned'] } }] },
+        data: { reasonText: null },
+      });
+      expect(audit.updateMany).toHaveBeenNthCalledWith(2, {
+        where: { actorId: sourceId }, data: { actorId: replacementId },
+      });
+      expect(tx.privacyExecution.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: PrivacyExecutionStatus.COMPLETED, reviewerId: replacementId }),
+      }));
+      expect(storage.deleteObjects).toHaveBeenCalledWith(['fixture/object.png']);
+      expect(result.identityDeletionRequired).toBe(false);
+    });
+
+    it('marks execution failed rather than completed when audit redaction fails', async () => {
+      audit.updateMany.mockRejectedValueOnce(new Error('Audit redaction failed'));
+      await expect(service.execute('contact-audit', 'admin-sub')).rejects.toBeInstanceOf(BadGatewayException);
+      expect(tx.privacyExecution.update).not.toHaveBeenCalled();
+      expect(prisma.privacyExecution.update).toHaveBeenLastCalledWith({
+        where: { id: execution.id },
+        data: { status: PrivacyExecutionStatus.FAILED, lastError: 'Audit redaction failed' },
+      });
+    });
+
+    it('also redacts decisions made by a moderator with no owned listings', async () => {
+      (prisma.listing.findMany as jest.Mock).mockResolvedValue([]);
+      await service.execute('contact-audit', 'admin-sub');
+      expect(audit.updateMany).toHaveBeenNthCalledWith(1, {
+        where: { OR: [{ actorId: sourceId }, { listingId: { in: [] } }] },
+        data: { reasonText: null },
+      });
+      expect(audit.updateMany).toHaveBeenNthCalledWith(2, {
+        where: { actorId: sourceId }, data: { actorId: replacementId },
+      });
+      expect(tx.listingImage.deleteMany).not.toHaveBeenCalled();
+    });
+  });
+
 });

@@ -1,9 +1,10 @@
 import { UnauthorizedException } from '@nestjs/common';
+import { ListingStatus } from '../../generated/prisma';
 import type { ListingsService } from './listings.service';
 import { ModerationController } from './moderation.controller';
 
 describe('ModerationController actor', () => {
-  const listings = { approve: jest.fn(), reject: jest.fn() };
+  const listings = { approve: jest.fn(), reject: jest.fn(), findForModeration: jest.fn() };
   const controller = new ModerationController(listings as unknown as ListingsService);
   const reviewedUpdatedAt = '2026-12-11T00:00:00.000Z';
   const request = { headers: {}, user: { sub: 'jwt-sub', roles: ['MODERATOR'] } };
@@ -16,6 +17,13 @@ describe('ModerationController actor', () => {
     controller.reject('listing-1', rejection, request);
     expect(listings.approve).toHaveBeenCalledWith('listing-1', reviewedUpdatedAt, 'jwt-sub');
     expect(listings.reject).toHaveBeenCalledWith('listing-1', rejection, 'jwt-sub');
+  });
+
+  it('preserves the default and explicit moderation status filters', () => {
+    controller.findForModeration({});
+    controller.findForModeration({ status: ListingStatus.REJECTED });
+    expect(listings.findForModeration).toHaveBeenNthCalledWith(1, ListingStatus.PENDING);
+    expect(listings.findForModeration).toHaveBeenNthCalledWith(2, ListingStatus.REJECTED);
   });
 
   it('refuses missing authentication before invoking the service', () => {
