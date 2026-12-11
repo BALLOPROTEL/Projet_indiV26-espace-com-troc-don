@@ -61,7 +61,7 @@ export class ProposalsService {
       this.rules.assertCanOfferTrade(target, offered, requesterId);
     }
 
-    const created = await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const proposal = await tx.proposal.create({
         data: {
           targetListingId,
@@ -88,22 +88,24 @@ export class ProposalsService {
         },
       });
 
+      await tx.marketplaceOutboxEvent.create({
+        data: {
+          eventId: randomUUID(),
+          type: MARKETPLACE_EVENT_TYPES.PROPOSAL_CREATED,
+          payload: {
+            proposalId: proposal.id,
+            targetListingId,
+            requesterId,
+            ownerId: target.ownerId,
+            proposalType: type,
+            offeredListingId,
+          },
+          occurredAt: new Date(),
+        },
+      });
+
       return proposal;
     });
-
-    await this.events.publish(
-      MARKETPLACE_EVENT_TYPES.PROPOSAL_CREATED,
-      {
-        proposalId: created.id,
-        targetListingId,
-        requesterId,
-        ownerId: target.ownerId,
-        proposalType: type,
-        offeredListingId,
-      },
-    );
-
-    return created;
   }
 
   findMine(requesterId: string) {

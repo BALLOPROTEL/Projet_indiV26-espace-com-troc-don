@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { verifyBusinessRbac } from './simp-business-rbac.mjs';
 import { verifyCommerceCoherence } from './j006-commerce-coherence.mjs';
+import { createOutboxCreationChecks } from './j05-outbox-creation.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'M8 integration refuses to touch an unisolated Compose project');
@@ -670,11 +671,9 @@ async function run() {
   assert.equal(removedFavorite.favorited, false);
   info('Catalog favorites: JWT add/read/list/remove real persistence: PASS');
 
-  const proposal = await request(gateway, '/api/proposals', {
-    method: 'POST',
-    headers: { ...auth(requester), 'content-type': 'application/json' },
-    body: JSON.stringify({ targetListingId: listingId, type: 'DONATION_REQUEST' }),
-  }, 201);
+  const outboxChecks = createOutboxCreationChecks({ env: process.env, execFileSync, request, call, auth, delay, info, gateway, notification, listingId, transientId });
+  await outboxChecks.verifyCreationRollback(requester);
+  const proposal = await outboxChecks.createDuringBrokerOutage(requester, owner);
   assert.equal(proposal.targetListingId, listingId);
   assert.equal(proposal.requesterId, requester.subject);
   assert.equal(proposal.status, 'PENDING');
