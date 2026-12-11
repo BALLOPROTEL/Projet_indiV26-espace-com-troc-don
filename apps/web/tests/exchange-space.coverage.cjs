@@ -1,7 +1,6 @@
 // Unit-test the actual ExchangeSpace render tree and event callbacks.
 // React hooks are driven by a deterministic state harness; real Chrome remains
 // the independent browser/DOM proof in Integration & E2E.
-const React = require('react');
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useState: jest.fn(), useEffect: jest.fn(), useMemo: jest.fn(),
@@ -9,6 +8,7 @@ jest.mock('react', () => ({
 jest.mock('../lib/api', () => ({ listingsApi: { public: jest.fn() } }));
 jest.mock('next/link', () => ({ __esModule: true, default: () => null }));
 jest.mock('../components/exchange-listing-card', () => ({ ExchangeListingCard: () => null }));
+const React = require('react');
 const { ExchangeSpace } = require('../components/exchange-space');
 const { listingsApi } = require('../lib/api');
 
