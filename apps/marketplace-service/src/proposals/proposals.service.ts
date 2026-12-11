@@ -11,7 +11,6 @@ import { ProposalStatus, ProposalType } from '../../generated/prisma';
 import { randomUUID } from 'node:crypto';
 import { CatalogClientService } from '../catalog/catalog-client.service';
 import { MARKETPLACE_EVENT_TYPES } from '../events/event-contract';
-import { MarketplaceEventPublisher } from '../events/event-publisher.service';
 import { MarketplaceRulesService } from '../marketplace/marketplace-rules.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -28,7 +27,6 @@ export class ProposalsService {
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogClientService,
     private readonly rules: MarketplaceRulesService,
-    private readonly events: MarketplaceEventPublisher,
   ) {}
 
   async create(requesterId: string, input: CreateProposalInput) {
@@ -216,7 +214,7 @@ export class ProposalsService {
         offeredReserved = true;
       }
 
-      const transaction = await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx) => {
         const accepted = await tx.proposal.updateMany({
           where: {
             id: proposal.id,
@@ -270,7 +268,7 @@ export class ProposalsService {
           });
         }
 
-        return tx.marketplaceTransaction.create({
+        const transaction = await tx.marketplaceTransaction.create({
           data: {
             proposalId: proposal.id,
             targetListingId: proposal.targetListingId,
@@ -279,21 +277,24 @@ export class ProposalsService {
             requesterId: proposal.requesterId,
           },
         });
+        await tx.marketplaceOutboxEvent.create({
+          data: {
+            eventId: randomUUID(),
+            type: MARKETPLACE_EVENT_TYPES.PROPOSAL_ACCEPTED,
+            payload: {
+              proposalId: proposal.id,
+              transactionId: transaction.id,
+              targetListingId: proposal.targetListingId,
+              offeredListingId: proposal.offeredListingId,
+              ownerId,
+              requesterId: proposal.requesterId,
+            },
+            occurredAt: new Date(),
+          },
+        });
+
+        return transaction;
       });
-
-      await this.events.publish(
-        MARKETPLACE_EVENT_TYPES.PROPOSAL_ACCEPTED,
-        {
-          proposalId: proposal.id,
-          transactionId: transaction.id,
-          targetListingId: proposal.targetListingId,
-          offeredListingId: proposal.offeredListingId,
-          ownerId,
-          requesterId: proposal.requesterId,
-        },
-      );
-
-      return transaction;
     } catch (error) {
       if (offeredReserved && offered) {
         await this.safeRelease(offered.id);
