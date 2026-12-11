@@ -61,23 +61,13 @@ jobs:
           test -f README.md
           test -f CONTRIBUTING.md
           test -f SECURITY.md
-          test -f docs/00-cadrage-technique.md
           test -f docs/01-architecture.md
           test -f docs/02-quality-gates.md
-          test -f docs/05-lot1-base-technique.md
-          test -f docs/06-lot2-keycloak-rbac.md
-          test -f docs/07-lot3-listings-moderation.md
-          test -f docs/08-lot4-quality-gates.md
-          test -f docs/09-lot5-supply-chain.md
-          test -f docs/10-lot6-kubernetes.md
-          test -f docs/11-lot6b-frontend.md
-          test -f docs/12-lot7-observability.md
+          test -f docs/04-local-environment.md
+          test -f docs/43-devsecops-dast.md
+          test -f docs/releases/jury-final-2026-11-19.md
+          test -f docs/releases/v2.0.0.md
           test -f docs/13-lot8-performance.md
-          test -f docs/14-lot9-security-audit.md
-          test -f docs/15-lot9b-a-marketplace-domain.md
-          test -f docs/16-lot9b-b-object-storage.md
-          test -f docs/17-lot9b-c-enriched-publishing.md
-          test -f docs/18-microservices-migration.md
           test -f apps/catalog-service/package.json
           test -f apps/catalog-service/prisma/schema.prisma
           test -f apps/catalog-service/prisma/migrations/20261006_173500_init_catalog/migration.sql

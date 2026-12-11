@@ -42,6 +42,8 @@ Une Pull Request doit :
 5. joindre les preuves utiles lorsque la PR contribue à une compétence évaluée ;
 6. passer les contrôles CI applicables avant fusion.
 
+Les rapports, audits, preuves et supports CESI sont maintenus dans Drive PROJET_INDIV_M2. GitHub conserve les instructions d'exécution et les fichiers techniques nécessaires. Ne pas publier de lien Drive privé ni de données sensibles dans le dépôt public.
+
 ## Definition of Done
 
 Une fonctionnalité n'est terminée que si :
