@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { ListingStatus } from '../../generated/prisma';
 import type { ListingsService } from './listings.service';
 import { ModerationController } from './moderation.controller';
@@ -29,8 +29,18 @@ describe('ModerationController actor', () => {
   it('delegates read-only audit lookup with exact listing and limit', () => {
     const rows = [{ id: 'decision-1' }];
     listings.findModerationDecisions.mockReturnValue(rows);
-    expect(controller.findDecisions('listing-1', 10)).toEqual(rows);
+    expect(controller.findDecisions('listing-1', '10')).toEqual(rows);
     expect(listings.findModerationDecisions).toHaveBeenCalledWith('listing-1', 10);
+  });
+
+  it('uses the default only when the query parameter is absent', () => {
+    controller.findDecisions('listing-1', undefined);
+    expect(listings.findModerationDecisions).toHaveBeenCalledWith('listing-1', 50);
+  });
+
+  it.each(['invalid', '1.5', '', ' 1', '1e2', '0000', ['1', '2'], null, NaN])('rejects malformed raw audit limit %p', limit => {
+    expect(() => controller.findDecisions('listing-1', limit)).toThrow(BadRequestException);
+    expect(listings.findModerationDecisions).not.toHaveBeenCalled();
   });
 
   it('refuses missing authentication before invoking the service', () => {
