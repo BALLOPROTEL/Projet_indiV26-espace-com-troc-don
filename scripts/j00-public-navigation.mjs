@@ -217,3 +217,73 @@ export async function runJ00AdvancedExchangeFilters({ publicListings, fixtureIds
   }
   console.log('[J00.1 Chrome] Category, city, condition, combined filters and reset: PASS');
 }
+
+// Real browser checks; injected CDP actions permit unit tests of the orchestration.
+export async function runExchangePagination({ publicListings, evaluate, waitUntil, journeyScreenshot }) {
+  assert.ok(publicListings.length >= 7, 'Pagination requires at least seven real approved listings');
+  const exchangeLinkExpression = '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))';
+  const pageSelector = '.pm-exchange-pagination__nav';
+  const allLinks = publicListings.map(item => '/annonces/' + item.id);
+  const waitPage = async (label, links, page = 1) => {
+    const total = links.length;
+    const expected = links.slice((page - 1) * 6, page * 6);
+    await waitUntil(label,
+      'JSON.stringify(' + exchangeLinkExpression + ')===' + JSON.stringify(JSON.stringify(expected)), 120);
+    assert.deepEqual(await evaluate(exchangeLinkExpression), expected);
+    const status = total ? 'Annonces ' + ((page - 1) * 6 + 1) + '–' + Math.min(page * 6, total) + ' sur ' + total : '0 annonce';
+    assert.equal(await evaluate('document.querySelector(".pm-exchange-pagination__status")?.textContent.trim()'), status);
+    if (total > 6) {
+      assert.equal(await evaluate('document.querySelector(".pm-exchange-pagination__nav [aria-current=page]")?.textContent.trim()'), String(page));
+    }
+  };
+  const pageButton = async label => {
+    assert.equal(await evaluate('(() => {const button=[...document.querySelectorAll(' +
+      JSON.stringify(pageSelector + ' button') + ')].find(el=>(el.getAttribute("aria-label")||el.textContent.trim())===' +
+      JSON.stringify(label) + ');if(!button||button.disabled)return false;button.click();return true;})()'), true,
+      'Expected enabled pagination button: ' + label);
+  };
+  const isDisabled = label => evaluate('([...document.querySelectorAll(' +
+    JSON.stringify(pageSelector + ' button') + ')].find(el=>el.textContent.trim()===' +
+    JSON.stringify(label) + '))?.disabled===true');
+  await waitPage('Prototype 07 first page exact approved IDs', allLinks);
+  assert.equal(await isDisabled('Précédent'), true);
+  const totalPages = Math.ceil(allLinks.length / 6);
+  for (let page = 2; page <= totalPages; page++) {
+    await pageButton('Suivant');
+    await waitPage('Prototype 07 exact approved page ' + page, allLinks, page);
+  }
+  assert.equal(await isDisabled('Suivant'), true);
+  await journeyScreenshot('j02-exchange-last-page');
+  await pageButton('Précédent');
+  await waitPage('Prototype 07 previous page', allLinks, totalPages - 1);
+  await pageButton('Page 1');
+  await waitPage('Prototype 07 numbered first page', allLinks);
+  await pageButton('Page 2');
+  await waitPage('Prototype 07 second page before filter', allLinks, 2);
+  console.log('[J02.3 Chrome] Six listings/page, exact IDs across all pages, bounds and numbered navigation: PASS');
+
+  const filters = await evaluate(
+    '[...document.querySelectorAll(".pm-filter-pills button")].map(b=>b.textContent.trim())',
+  );
+  assert.equal(filters.length, 3,
+    'Prototype 07 must expose All / Trades / Donations filters');
+
+  // Real DON filter.
+  assert.equal(await evaluate('(() => {' +
+    'const button=[...document.querySelectorAll(".pm-filter-pills button")]' +
+    '.find(el=>el.textContent.includes("Dons"));if(!button)return false;button.click();return true;})()'),
+    true, 'Prototype 07 must expose a Donations filter');
+  const donationLinks = publicListings
+    .filter(item => item.operationType === 'DONATION')
+    .map(item => '/annonces/' + item.id);
+  await waitPage('Prototype 07 DON filter resets to page one', donationLinks);
+
+  // Return to All before visual/accessibility checks.
+  assert.equal(await evaluate('(() => {' +
+    'const button=[...document.querySelectorAll(".pm-filter-pills button")]' +
+    '.find(el=>el.textContent.includes("Toutes"));if(!button)return false;button.click();return true;})()'),
+    true, 'Prototype 07 must expose an All filter');
+  await waitPage('Prototype 07 all listings restored', allLinks);
+
+  return { waitPage, pageButton, allLinks };
+}
