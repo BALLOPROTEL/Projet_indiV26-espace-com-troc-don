@@ -94,6 +94,21 @@ test('normalizes actual Web TSX source paths and rejects coverage of test files'
   assert.throws(() => normalizeReports(root), /Web LCOV must reference production TypeScript/);
 });
 
+test('rejects Web test directories and spec files, but accepts similarly named production directories', t => {
+  const root = fixture(t);
+  for (const dir of ['test', 'tests', 'src/__tests__', 'src/contest']) {
+    mkdirSync(join(root, 'apps/web', dir), { recursive: true });
+    writeFileSync(join(root, 'apps/web', dir, 'sample.ts'), 'export const value = 1;\n');
+  }
+  writeFileSync(join(root, 'apps/web/src/sample.spec.ts'), 'export {};\n');
+  for (const source of ['test/sample.ts', 'tests/sample.ts', 'src/__tests__/sample.ts', 'src/sample.spec.ts']) {
+    report(root, 'web', 'SF:' + source + '\nDA:1,1\nend_of_record\n');
+    assert.throws(() => normalizeReports(root), /Web LCOV must reference production TypeScript/);
+  }
+  report(root, 'web', 'SF:src/contest/sample.ts\nDA:1,1\nend_of_record\n');
+  assert.doesNotThrow(() => normalizeReports(root));
+});
+
 test('rejects duplicate Web source coverage across the native report and tools', t => {
   const root = fixture(t);
   normalizeReports(root);
