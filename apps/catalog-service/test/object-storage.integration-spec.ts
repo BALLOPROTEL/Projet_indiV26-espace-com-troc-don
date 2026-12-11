@@ -3,8 +3,9 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { ListingOperationType, ListingStatus } from '../generated/prisma';
+import { ListingAvailabilityStatus, ListingOperationType, ListingReportReason, ListingReportStatus, ListingStatus } from '../generated/prisma';
 import { redactModerationDecisions } from '../src/contact/moderation-audit-privacy';
+import { ListingReportsService } from '../src/listings/listing-reports.service';
 import { ListingImagesService } from '../src/listings/listing-images.service';
 import { ListingsService } from '../src/listings/listings.service';
 import { UploadedImageFile } from '../src/listings/image-file.validator';
@@ -241,5 +242,52 @@ describe('Catalog PostgreSQL and MinIO storage integration', () => {
       expect(current.title).toBe(pending.title);
       expect(current.tradeWishes.map(wish => wish.label)).toEqual(pending.tradeWishes.map(wish => wish.label));
     }
+  }, 60_000);
+
+  it('records report decisions once and rolls back report and listing when audit insertion fails', async () => {
+    const reports = new ListingReportsService(prisma);
+    const target = await prisma.listing.create({
+      data: {
+        ownerId, title: 'Synthetic report fixture', description: 'Disposable audit fixture',
+        operationType: ListingOperationType.DONATION, status: ListingStatus.APPROVED,
+      },
+    });
+    const report = await prisma.listingReport.create({
+      data: { listingId: target.id, reporterId: 'reporter-' + ownerId, reason: ListingReportReason.SCAM },
+    });
+    const actor = 'report-moderator-' + ownerId;
+    await reports.review(report.id, actor, { status: ListingReportStatus.REVIEWED });
+    await reports.review(report.id, 'other-' + actor, { status: ListingReportStatus.REVIEWED });
+    await reports.review(report.id, actor, { status: ListingReportStatus.DISMISSED });
+    const before = await prisma.listingReport.findUniqueOrThrow({ where: { id: report.id } });
+    const beforeListing = await prisma.listing.findUniqueOrThrow({ where: { id: target.id } });
+    await prisma.$executeRaw`ALTER TABLE "ModerationDecision" ADD CONSTRAINT j05_test_report_audit CHECK ("action" <> 'REPORT_ACTIONED') NOT VALID`;
+    try {
+      await expect(reports.review(report.id, actor, { status: ListingReportStatus.ACTIONED })).rejects.toThrow();
+      expect(await prisma.listingReport.findUniqueOrThrow({ where: { id: report.id } })).toEqual(before);
+      expect(await prisma.listing.findUniqueOrThrow({ where: { id: target.id } })).toEqual(beforeListing);
+      expect(await prisma.moderationDecision.count({ where: { reportId: report.id } })).toBe(2);
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE "ModerationDecision" DROP CONSTRAINT j05_test_report_audit`;
+    }
+    await prisma.listing.update({ where: { id: target.id }, data: { availabilityStatus: ListingAvailabilityStatus.RESERVED } });
+    await expect(reports.review(report.id, actor, { status: ListingReportStatus.ACTIONED })).rejects.toThrow('A reserved or completed listing');
+    await prisma.listing.update({ where: { id: target.id }, data: { availabilityStatus: ListingAvailabilityStatus.AVAILABLE } });
+
+    const concurrent = await Promise.allSettled([
+      reports.review(report.id, actor, { status: ListingReportStatus.ACTIONED }),
+      reports.review(report.id, 'other-' + actor, { status: ListingReportStatus.ACTIONED }),
+    ]);
+    expect(concurrent.some(result => result.status === 'fulfilled')).toBe(true);
+    const audit = await prisma.moderationDecision.findMany({ where: { reportId: report.id } });
+    expect(audit).toHaveLength(3);
+    expect(audit.map(row => row.action)).toEqual(expect.arrayContaining(['REPORT_REVIEWED', 'REPORT_DISMISSED', 'REPORT_ACTIONED']));
+    expect(audit.find(row => row.action === 'REPORT_ACTIONED')).toMatchObject({
+      listingId: target.id, beforeState: 'DISMISSED', afterState: 'ACTIONED', reasonCode: 'SCAM', reasonText: null,
+    });
+    expect((await prisma.listing.findUniqueOrThrow({ where: { id: target.id } })).status).toBe(ListingStatus.REJECTED);
+    expect((await prisma.listingReport.findUniqueOrThrow({ where: { id: report.id } })).status).toBe(ListingReportStatus.ACTIONED);
+    await reports.review(report.id, actor, { status: ListingReportStatus.ACTIONED });
+    expect(await prisma.moderationDecision.count({ where: { reportId: report.id } })).toBe(3);
   }, 60_000);
 });
