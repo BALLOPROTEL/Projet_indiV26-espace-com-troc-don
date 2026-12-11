@@ -311,6 +311,28 @@ jobs:
             --test-reporter-destination=reports/sonar/j05-outbox-acceptance.lcov \
             scripts/j05-outbox-acceptance.test.mjs
           cat reports/sonar/j05-outbox-acceptance.lcov >> reports/sonar/tools.lcov
+      - name: Test outbox completion orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j05-outbox-completion.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j05-outbox-completion.lcov \
+            scripts/j05-outbox-completion.test.mjs
+          cat reports/sonar/j05-outbox-completion.lcov >> reports/sonar/tools.lcov
+      - name: Test shared outbox lab and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j05-outbox-lab.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j05-outbox-lab.lcov \
+            scripts/j05-outbox-creation.test.mjs scripts/j05-outbox-acceptance.test.mjs scripts/j05-outbox-completion.test.mjs
+          cat reports/sonar/j05-outbox-lab.lcov >> reports/sonar/tools.lcov
       - name: Test editorial RBAC browser orchestration and measure coverage
         run: |
           set -euo pipefail

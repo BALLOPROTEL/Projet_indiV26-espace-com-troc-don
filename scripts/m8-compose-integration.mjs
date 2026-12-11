@@ -9,6 +9,7 @@ import { verifyBusinessRbac } from './simp-business-rbac.mjs';
 import { verifyCommerceCoherence } from './j006-commerce-coherence.mjs';
 import { createOutboxCreationChecks } from './j05-outbox-creation.mjs';
 import { createOutboxAcceptanceChecks } from './j05-outbox-acceptance.mjs';
+import { createOutboxCompletionChecks } from './j05-outbox-completion.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'M8 integration refuses to touch an unisolated Compose project');
@@ -702,14 +703,11 @@ async function run() {
   });
   assert.equal(state.availabilityStatus, 'RESERVED');
 
-  const ownerConfirmed = await request(gateway, '/api/transactions/' + transaction.id + '/confirm', {
-    method: 'POST', headers: auth(owner),
-  }, 201);
-  assert.equal(ownerConfirmed.status, 'IN_PROGRESS');
-
-  const completed = await request(gateway, '/api/transactions/' + transaction.id + '/confirm', {
-    method: 'POST', headers: auth(requester),
-  }, 201);
+  const completionChecks = createOutboxCompletionChecks({
+    env: process.env, execFileSync, request, call, auth, delay, info,
+    gateway, catalog, notification, internalToken, listingId,
+  });
+  const completed = await completionChecks.complete(transaction, owner, requester);
   assert.equal(completed.status, 'COMPLETED');
 
   const completeState = await request(catalog, '/internal/listings/' + listingId, {
