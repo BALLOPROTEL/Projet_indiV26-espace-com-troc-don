@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { ListingOperationType, ListingStatus } from '../generated/prisma';
+import { redactModerationDecisions } from '../src/contact/moderation-audit-privacy';
 import { ListingImagesService } from '../src/listings/listing-images.service';
 import { ListingsService } from '../src/listings/listings.service';
 import { UploadedImageFile } from '../src/listings/image-file.validator';
@@ -135,10 +136,55 @@ describe('Catalog PostgreSQL and MinIO storage integration', () => {
       }
     }
 
-    const approved = await listings.approve(listingId, persisted.updatedAt.toISOString());
+    const moderatorId = 'moderator-' + ownerId;
+    const reason = 'Synthetic rejection before resubmission';
+    await listings.reject(listingId, { reviewedUpdatedAt: persisted.updatedAt.toISOString(), reason }, moderatorId);
+    const rejectedAudit = await prisma.moderationDecision.findMany({ where: { listingId } });
+    expect(rejectedAudit).toHaveLength(1);
+    expect(rejectedAudit[0]).toMatchObject({
+      actorId: moderatorId, action: 'REJECT', beforeState: 'PENDING',
+      afterState: 'REJECTED', reasonText: reason, reviewedUpdatedAt: persisted.updatedAt,
+    });
+    const resubmitted = await listings.updateOwned(listingId, ownerId, { title: 'Resubmitted storage fixture' });
+    expect(resubmitted.status).toBe(ListingStatus.PENDING);
+    expect(resubmitted.moderationReason).toBeNull();
+
+    // Fault injection is permitted only by the isolated fixture guard above.
+    await prisma.$executeRaw`ALTER TABLE "ModerationDecision" ADD CONSTRAINT j05_test_reject_approval CHECK ("action" <> 'APPROVE') NOT VALID`;
+    try {
+      await expect(listings.approve(listingId, resubmitted.updatedAt.toISOString(), moderatorId)).rejects.toThrow();
+      expect((await prisma.listing.findUniqueOrThrow({ where: { id: listingId } })).status).toBe(ListingStatus.PENDING);
+      expect(await prisma.moderationDecision.count({ where: { listingId } })).toBe(1);
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE "ModerationDecision" DROP CONSTRAINT j05_test_reject_approval`;
+    }
+
+    const outcomes = await Promise.allSettled([
+      listings.approve(listingId, resubmitted.updatedAt.toISOString(), moderatorId),
+      listings.approve(listingId, resubmitted.updatedAt.toISOString(), 'other-' + moderatorId),
+    ]);
+    const winners = outcomes.filter(result => result.status === 'fulfilled');
+    expect(winners).toHaveLength(1);
+    const approved = winners[0]?.value;
+    if (!approved) throw new Error('Expected exactly one successful moderation claim');
+    const history = await prisma.moderationDecision.findMany({ where: { listingId }, orderBy: { occurredAt: 'asc' } });
+    expect(history.map(row => row.action)).toEqual(['REJECT', 'APPROVE']);
+    expect(history[1]).toMatchObject({
+      beforeState: 'PENDING', afterState: 'APPROVED', reasonCode: 'PUBLICATION_VALIDATED',
+      reviewedUpdatedAt: resubmitted.updatedAt,
+    });
+    expect([moderatorId, 'other-' + moderatorId]).toContain(history[1]?.actorId);
+    await prisma.$transaction(tx => redactModerationDecisions(tx, moderatorId, 'anon-' + moderatorId, [listingId!]));
+    const redacted = await prisma.moderationDecision.findMany({ where: { listingId } });
+    expect(redacted).toHaveLength(2);
+    expect(redacted.every(row => row.actorId !== moderatorId && row.reasonText === null)).toBe(true);
+    expect(redacted.map(row => row.id).sort((left, right) => left.localeCompare(right)))
+      .toEqual(history.map(row => row.id).sort((left, right) => left.localeCompare(right)));
     expect(approved.status).toBe(ListingStatus.APPROVED);
     const publicListing = await listings.findPublicById(listingId);
     expect(publicListing.id).toBe(listingId);
+    expect(publicListing).not.toHaveProperty('actorId');
+    expect(publicListing).not.toHaveProperty('moderationDecisions');
     expect(publicListing.images).toHaveLength(5);
     expect(publicListing.tradeWishes).toHaveLength(5);
     const publicImages = await images.findPublicImages(listingId);

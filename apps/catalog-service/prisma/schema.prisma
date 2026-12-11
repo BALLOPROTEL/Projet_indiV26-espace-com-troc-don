@@ -76,6 +76,31 @@ model Listing {
   @@index([status, city, createdAt])
 }
 
+enum ModerationDecisionAction {
+  APPROVE
+  REJECT
+}
+
+// Historical decision IDs are retained independently of the listing lifecycle.
+// Free text and actor identity are subject to the privacy execution flow.
+model ModerationDecision {
+  id                String                   @id @default(cuid())
+  listingId         String
+  reportId          String?
+  actorId           String
+  occurredAt        DateTime                 @default(now())
+  action            ModerationDecisionAction
+  beforeState       String                   @db.VarChar(32)
+  afterState        String                   @db.VarChar(32)
+  reasonCode        String                   @db.VarChar(64)
+  reasonText        String?                  @db.VarChar(500)
+  reviewedUpdatedAt DateTime
+
+  @@index([listingId, occurredAt, id])
+  @@index([reportId, occurredAt])
+  @@index([actorId, occurredAt])
+}
+
 model ListingReport {
   id         String              @id @default(cuid())
   listingId  String
