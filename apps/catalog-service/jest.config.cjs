@@ -14,6 +14,7 @@ module.exports = {
   collectCoverageFrom: [
     'src/health/health.controller.ts',
     'src/listings/listings.service.ts',
+    'src/listings/listing-reports.service.ts',
     'src/listings/moderation.controller.ts',
     'src/contact/moderation-audit-privacy.ts',
     'src/contact/privacy-execution.service.ts',
