@@ -12,7 +12,6 @@ import {
   ListingOperationType,
   ListingStatus,
 } from '../catalog/catalog-contract';
-import { MarketplaceEventPublisher } from '../events/event-publisher.service';
 import { MarketplaceRulesService } from '../marketplace/marketplace-rules.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProposalsService } from './proposals.service';
@@ -56,14 +55,10 @@ describe('ProposalsService', () => {
     releaseListing: jest.fn(),
   } as unknown as CatalogClientService;
   const rules = new MarketplaceRulesService();
-  const events = {
-    publish: jest.fn(),
-  } as unknown as MarketplaceEventPublisher;
   const service = new ProposalsService(
     prisma,
     catalog,
     rules,
-    events,
   );
 
   const listing = (
@@ -111,7 +106,6 @@ describe('ProposalsService', () => {
     });
     (catalog.reserveListing as jest.Mock).mockResolvedValue({});
     (catalog.releaseListing as jest.Mock).mockResolvedValue({});
-    (events.publish as jest.Mock).mockResolvedValue(true);
   });
 
   it('creates a donation request after Catalog validation', async () => {
@@ -163,7 +157,6 @@ describe('ProposalsService', () => {
         },
       },
     });
-    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('rate-limits proposal creation per authenticated requester', async () => {
@@ -185,7 +178,6 @@ describe('ProposalsService', () => {
     expect(catalog.getListing).not.toHaveBeenCalled();
     expect(proposalApi.create).not.toHaveBeenCalled();
     expect(outboxApi.create).not.toHaveBeenCalled();
-    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('rejects an offered listing on donation requests', async () => {
@@ -243,7 +235,6 @@ describe('ProposalsService', () => {
         },
       },
     });
-    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('propagates a failed creation outbox insert without direct publishing', async () => {
@@ -259,7 +250,6 @@ describe('ProposalsService', () => {
     expect(proposalApi.create).toHaveBeenCalledTimes(1);
     expect(conversationApi.create).toHaveBeenCalledTimes(1);
     expect(outboxApi.create).toHaveBeenCalledTimes(1);
-    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('does not enqueue creation when conversation creation fails', async () => {
@@ -272,7 +262,6 @@ describe('ProposalsService', () => {
     })).rejects.toThrow('Conversation insert failed');
 
     expect(outboxApi.create).not.toHaveBeenCalled();
-    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('rejects an invalid proposal type before persistence', async () => {
@@ -346,7 +335,6 @@ describe('ProposalsService', () => {
         }),
       }),
     });
-    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('prevents non-owners from rejecting a proposal', async () => {
@@ -370,7 +358,6 @@ describe('ProposalsService', () => {
     (catalog.getListing as jest.Mock).mockResolvedValue(listing());
     await expect(service.reject('proposal-1', 'owner-1'))
       .rejects.toBeInstanceOf(ConflictException);
-    expect(events.publish).not.toHaveBeenCalled();
     expect(outboxApi.create).not.toHaveBeenCalled();
   });
 
@@ -380,7 +367,6 @@ describe('ProposalsService', () => {
     outboxApi.create.mockRejectedValueOnce(new Error('PostgreSQL outbox unavailable'));
     await expect(service.reject('proposal-1', 'owner-1'))
       .rejects.toThrow('PostgreSQL outbox unavailable');
-    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('accepts a donation proposal and creates a transaction', async () => {
@@ -401,15 +387,23 @@ describe('ProposalsService', () => {
     });
     expect(result.id).toBe('tx-1');
     expect(outboxApi.createMany).not.toHaveBeenCalled();
-    expect(events.publish).toHaveBeenCalledWith(
-      'proposal.accepted',
-      expect.objectContaining({
-        proposalId: 'proposal-1',
-        transactionId: 'tx-1',
-        ownerId: 'owner-1',
-        requesterId: 'requester-1',
-      }),
-    );
+    expect(outboxApi.create).toHaveBeenCalledTimes(1);
+    expect(outboxApi.create).toHaveBeenCalledWith({
+      data: {
+        eventId: expect.any(String),
+        type: 'proposal.accepted',
+        occurredAt: expect.any(Date),
+        payload: {
+          proposalId: 'proposal-1',
+          transactionId: 'tx-1',
+          targetListingId: 'target-1',
+          offeredListingId: null,
+          ownerId: 'owner-1',
+          requesterId: 'requester-1',
+        },
+      },
+    });
+    expect(catalog.releaseListing).not.toHaveBeenCalled();
   });
 
   it('atomically enqueues events for all proposals auto-rejected on acceptance', async () => {
@@ -450,6 +444,80 @@ describe('ProposalsService', () => {
       },
     }));
     expect(entries[1].eventId).not.toBe(entries[0].eventId);
+    expect(outboxApi.create).toHaveBeenCalledTimes(1);
+    const acceptedEvent = outboxApi.create.mock.calls[0][0].data;
+    expect(acceptedEvent.type).toBe('proposal.accepted');
+    expect(new Set([acceptedEvent.eventId, ...entries.map((item: { eventId: string }) => item.eventId)]).size).toBe(3);
+  });
+
+  it('enqueues acceptance with the offered listing for a trade', async () => {
+    proposalApi.findUnique.mockResolvedValue(proposal({
+      type: ProposalType.TRADE_OFFER, offeredListingId: 'offer-1',
+    }));
+    (catalog.getListing as jest.Mock)
+      .mockResolvedValueOnce(listing({ operationType: ListingOperationType.TRADE }))
+      .mockResolvedValueOnce(listing({
+        id: 'offer-1', ownerId: 'requester-1', operationType: ListingOperationType.TRADE,
+      }));
+
+    await service.accept('proposal-1', 'owner-1');
+
+    expect(catalog.reserveListing).toHaveBeenNthCalledWith(1, 'target-1');
+    expect(catalog.reserveListing).toHaveBeenNthCalledWith(2, 'offer-1');
+    expect(outboxApi.create).toHaveBeenCalledWith({
+      data: {
+        eventId: expect.any(String), type: 'proposal.accepted', occurredAt: expect.any(Date),
+        payload: {
+          proposalId: 'proposal-1', transactionId: 'tx-1', targetListingId: 'target-1',
+          offeredListingId: 'offer-1', ownerId: 'owner-1', requesterId: 'requester-1',
+        },
+      },
+    });
+    expect(catalog.releaseListing).not.toHaveBeenCalled();
+  });
+
+  it('propagates acceptance outbox failure and compensates both trade reservations', async () => {
+    proposalApi.findUnique.mockResolvedValue(proposal({
+      type: ProposalType.TRADE_OFFER, offeredListingId: 'offer-1',
+    }));
+    (catalog.getListing as jest.Mock)
+      .mockResolvedValueOnce(listing({ operationType: ListingOperationType.TRADE }))
+      .mockResolvedValueOnce(listing({
+        id: 'offer-1', ownerId: 'requester-1', operationType: ListingOperationType.TRADE,
+      }));
+    outboxApi.create.mockRejectedValueOnce(new Error('Acceptance outbox unavailable'));
+
+    await expect(service.accept('proposal-1', 'owner-1')).rejects.toThrow('Acceptance outbox unavailable');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(transactionApi.create).toHaveBeenCalledTimes(1);
+    expect(outboxApi.create).toHaveBeenCalledTimes(1);
+    expect(catalog.releaseListing).toHaveBeenNthCalledWith(1, 'offer-1');
+    expect(catalog.releaseListing).toHaveBeenNthCalledWith(2, 'target-1');
+  });
+
+  it('does not enqueue acceptance when the transaction insert fails', async () => {
+    proposalApi.findUnique.mockResolvedValue(proposal());
+    (catalog.getListing as jest.Mock).mockResolvedValue(listing());
+    transactionApi.create.mockRejectedValueOnce(new Error('Transaction insert failed'));
+
+    await expect(service.accept('proposal-1', 'owner-1')).rejects.toThrow('Transaction insert failed');
+
+    expect(outboxApi.create).not.toHaveBeenCalled();
+    expect(catalog.releaseListing).toHaveBeenCalledWith('target-1');
+  });
+
+  it('does not enqueue acceptance or automatic rejection after a lost proposal claim', async () => {
+    proposalApi.findUnique.mockResolvedValue(proposal());
+    (catalog.getListing as jest.Mock).mockResolvedValue(listing());
+    proposalApi.updateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(service.accept('proposal-1', 'owner-1')).rejects.toBeInstanceOf(ConflictException);
+
+    expect(transactionApi.create).not.toHaveBeenCalled();
+    expect(outboxApi.create).not.toHaveBeenCalled();
+    expect(outboxApi.createMany).not.toHaveBeenCalled();
+    expect(catalog.releaseListing).toHaveBeenCalledWith('target-1');
   });
 
   it('prevents a non-owner from accepting a proposal', async () => {

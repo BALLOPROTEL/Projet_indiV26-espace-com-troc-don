@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { verifyBusinessRbac } from './simp-business-rbac.mjs';
 import { verifyCommerceCoherence } from './j006-commerce-coherence.mjs';
 import { createOutboxCreationChecks } from './j05-outbox-creation.mjs';
+import { createOutboxAcceptanceChecks } from './j05-outbox-acceptance.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'M8 integration refuses to touch an unisolated Compose project');
@@ -683,9 +684,15 @@ async function run() {
     method: 'POST', headers: auth(requester),
   }, 403);
 
-  const transaction = await request(gateway, '/api/proposals/' + proposal.id + '/accept', {
-    method: 'POST', headers: auth(owner),
+  const competitor = await request(gateway, '/api/proposals', {
+    method: 'POST', headers: { ...auth(admin), 'content-type': 'application/json' },
+    body: JSON.stringify({ targetListingId: listingId, type: 'DONATION_REQUEST' }),
   }, 201);
+  const acceptanceChecks = createOutboxAcceptanceChecks({
+    env: process.env, execFileSync, request, call, auth, delay, info,
+    gateway, catalog, notification, internalToken, listingId,
+  });
+  const transaction = await acceptanceChecks.accept(proposal, competitor, owner);
   assert.equal(transaction.ownerId, owner.subject);
   assert.equal(transaction.requesterId, requester.subject);
   assert.equal(transaction.status, 'IN_PROGRESS');
@@ -711,7 +718,7 @@ async function run() {
   assert.equal(completeState.availabilityStatus, 'COMPLETED');
   info('Marketplace -> Catalog reservation + two JWT confirmations + completion: PASS');
 
-  const required = ['proposal.created', 'proposal.accepted', 'transaction.completed'];
+  const required = ['proposal.created', 'proposal.accepted', 'proposal.rejected', 'transaction.completed'];
   let events = [];
   for (let attempt = 0; attempt < 50; attempt++) {
     const received = await request(notification, '/notifications/recent', {}, 200);
@@ -754,6 +761,11 @@ async function run() {
     requesterTypes,
     new Set(['proposal.accepted', 'transaction.completed']),
     'Requester inbox must contain only requester-targeted events',
+  );
+  const competitorInbox = await request(gateway, '/api/notifications/me', { headers: auth(admin) }, 200);
+  assert.deepEqual(
+    competitorInbox.filter(item => item.event?.data?.targetListingId === listingId).map(item => item.event.type),
+    ['proposal.rejected'],
   );
   info('Gateway -> Notification JWT user inbox isolation: PASS');
   info('Marketplace -> RabbitMQ -> Notification real event delivery: PASS (' + events.length + ' unique events)');
