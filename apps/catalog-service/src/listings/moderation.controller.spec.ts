@@ -4,7 +4,7 @@ import type { ListingsService } from './listings.service';
 import { ModerationController } from './moderation.controller';
 
 describe('ModerationController actor', () => {
-  const listings = { approve: jest.fn(), reject: jest.fn(), findForModeration: jest.fn() };
+  const listings = { approve: jest.fn(), reject: jest.fn(), findForModeration: jest.fn(), findModerationDecisions: jest.fn() };
   const controller = new ModerationController(listings as unknown as ListingsService);
   const reviewedUpdatedAt = '2026-12-11T00:00:00.000Z';
   const request = { headers: {}, user: { sub: 'jwt-sub', roles: ['MODERATOR'] } };
@@ -24,6 +24,13 @@ describe('ModerationController actor', () => {
     controller.findForModeration({ status: ListingStatus.REJECTED });
     expect(listings.findForModeration).toHaveBeenNthCalledWith(1, ListingStatus.PENDING);
     expect(listings.findForModeration).toHaveBeenNthCalledWith(2, ListingStatus.REJECTED);
+  });
+
+  it('delegates read-only audit lookup with exact listing and limit', () => {
+    const rows = [{ id: 'decision-1' }];
+    listings.findModerationDecisions.mockReturnValue(rows);
+    expect(controller.findDecisions('listing-1', 10)).toEqual(rows);
+    expect(listings.findModerationDecisions).toHaveBeenCalledWith('listing-1', 10);
   });
 
   it('refuses missing authentication before invoking the service', () => {
