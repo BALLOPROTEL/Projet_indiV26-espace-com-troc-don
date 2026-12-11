@@ -40,8 +40,9 @@ export function normalizeReports(root) {
         throw new Error('Gateway LCOV must reference TypeScript sources: ' + source);
       }
       const appRelative = relative(app, file).split(sep).join('/');
-      if (service === 'web' && (!/\.tsx?$/.test(appRelative) ||
-        /(?:^|\/)(?:test|tests|__tests__)(?:\/|$)|\.(?:test|spec)\.tsx?$/.test(appRelative))) {
+      const testPath = appRelative.split('/').some(part => ['test', 'tests', '__tests__'].includes(part));
+      if (service === 'web' && (!/\.tsx?$/.test(appRelative) || testPath ||
+        /\.(?:test|spec)\.tsx?$/.test(appRelative))) {
         throw new Error('Web LCOV must reference production TypeScript sources: ' + source);
       }
       sources++;
