@@ -160,3 +160,13 @@ test('routes editorial and contact contracts explicitly to Catalog', () => {
   });
   assert.equal(resolveGatewayRoute('/api/admin/content-internal'), null);
 });
+
+test('strips only the leading API prefix for allowed routes and preserves the query', () => {
+  assert.deepEqual(resolveGatewayRoute('/api/listings/api/item%20name?q=a%2Fb&limit=6'), {
+    target: 'catalog',
+    upstreamPath: '/listings/api/item%20name?q=a%2Fb&limit=6',
+  });
+  for (const route of ['/api', '/api/', '/apiary/listings', '/api/internal/listings', '/api/listings-extra']) {
+    assert.equal(resolveGatewayRoute(route), null, route);
+  }
+});

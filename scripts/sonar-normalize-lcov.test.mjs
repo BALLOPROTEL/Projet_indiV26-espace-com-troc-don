@@ -63,3 +63,20 @@ test('rejects Gateway coverage attributed to compiled JavaScript', t => {
   report(root, 'gateway', 'SF:dist/sample.js\nDA:1,1\nend_of_record\n');
   assert.throws(() => normalizeReports(root), /Gateway LCOV must reference TypeScript sources/);
 });
+
+test('rejects undefined or out-of-range LCOV source coordinates without rewriting counters', t => {
+  const root = fixture(t);
+  for (const invalid of ['FN:undefined,stripApiPrefix', 'BRDA:undefined,1,0,26', 'DA:2,1', 'DA:0,1']) {
+    report(root, 'gateway', 'SF:src/sample.ts\nDA:1,1\n' + invalid + '\nend_of_record\n');
+    assert.throws(() => normalizeReports(root), /Invalid LCOV (DA|FN|BRDA) line/);
+  }
+});
+
+test('accepts valid branch and function coordinates and preserves reporter summaries', t => {
+  const root = fixture(t);
+  const counters = 'FN:1,value\nBRDA:1,0,0,1\nDA:1,1\nLF:2\nLH:2\nend_of_record\n';
+  report(root, 'gateway', 'SF:src/sample.ts\n' + counters);
+  normalizeReports(root);
+  assert.equal(readFileSync(join(root, 'reports/sonar/gateway.lcov'), 'utf8'),
+    'SF:apps/gateway/src/sample.ts\n' + counters);
+});
