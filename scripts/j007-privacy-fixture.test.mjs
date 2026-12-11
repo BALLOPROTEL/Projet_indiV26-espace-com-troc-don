@@ -56,3 +56,34 @@ test('failed local command is fatal and prevents subsequent mutations',()=>{
   assert.throws(()=>fixture.seed(),/Isolated privacy fixture operation failed: catalog-service/);
   assert.equal(count,1);
 });
+
+
+test('historical replay uses only the isolated event and requires consumer acknowledgement and an absent row',async()=>{
+  let eventId;
+  let mode='ok';
+  let calls=0;
+  const runCommand=(command,args,options)=>{
+    assert.equal(command,'/usr/bin/docker');
+    assert.equal(args[4],config.projectName);
+    assert.equal(options.env.DOCKER_HOST,'unix:///var/run/docker.sock');
+    calls++;
+    if(args[7]==='logs'){
+      assert.equal(args.at(-1),'notification-service');
+      return {status:0,stdout:'Duplicate RabbitMQ event ignored: '+eventId};
+    }
+    assert.equal(args[9],'notification-service');
+    assert.doesNotThrow(()=>new Script(options.input));
+    if(options.input.includes('createConfirmChannel'))return {status:0,stdout:'true'};
+    return {status:0,stdout:mode==='ok'?'null':'{"eventId":"unexpected"}'};
+  };
+  const fixture=createPrivacyFixture({...config,runCommand});
+  eventId=fixture.listing.replace(/-listing$/,'-event');
+  const event={eventId,data:{ownerId:member.sub}};
+  await assert.rejects(fixture.replayAfterPurge({...event,eventId:'unrelated'}));
+  await assert.rejects(fixture.replayAfterPurge({...event,data:{ownerId:other.sub}}));
+  assert.equal(calls,0);
+  await fixture.replayAfterPurge(event);
+  assert.equal(calls,3);
+  mode='bad';
+  await assert.rejects(fixture.replayAfterPurge(event),/Purged notification returned/);
+});
