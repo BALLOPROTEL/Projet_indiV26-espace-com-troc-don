@@ -16,6 +16,7 @@ import {
 } from '../../generated/prisma';
 import { PrismaService } from '../prisma/prisma.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
+import { redactModerationDecisions } from './moderation-audit-privacy';
 
 type PrivacyTarget = {
   replacementId?: string;
@@ -375,6 +376,8 @@ export class PrivacyExecutionService {
             WHERE "reviewerId" = ${originalUserId}`,
         );
       }
+
+      await redactModerationDecisions(tx, originalUserId, replacementId, listingIds);
 
       const contactMessages = await tx.contactMessage.updateMany({
         where: { userId: originalUserId },

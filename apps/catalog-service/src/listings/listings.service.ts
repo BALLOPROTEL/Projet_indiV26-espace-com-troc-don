@@ -13,6 +13,7 @@ import {
   ListingOperationType,
   ListingStatus,
   ListingTradeWish,
+  ModerationDecisionAction,
 } from '../../generated/prisma';
 import { MarketplaceRulesService } from '../marketplace/marketplace-rules.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -350,6 +351,7 @@ export class ListingsService {
   async approve(
     id: string,
     reviewedUpdatedAt: string,
+    actorId: string,
   ): Promise<ListingView> {
     const listing = await this.requirePendingListing(id);
 
@@ -365,31 +367,18 @@ export class ListingsService {
       listing.tradeWishes.map((wish) => wish.label),
     );
 
-    const claim = await this.prisma.listing.updateMany({
-      where: {
-        id,
-        status: ListingStatus.PENDING,
-        updatedAt: listing.updatedAt,
-      },
-      data: {
-        status: ListingStatus.APPROVED,
-        moderationReason: null,
-      },
-    });
-
-    if (claim.count !== 1) {
-      throw new ConflictException(
-        'Listing changed while approval was being processed; retry',
-      );
-    }
-
-    return this.toView(await this.requireListing(id));
+    return this.applyModeration(listing, actorId, ModerationDecisionAction.APPROVE, null);
   }
 
   async reject(
     id: string,
     input: RejectListingDto,
+    actorId: string,
   ): Promise<ListingView> {
+    const reason = input.reason.trim();
+    if (reason.length < 3 || reason.length > 500) {
+      throw new BadRequestException('Moderation reason must contain 3 to 500 characters');
+    }
     const listing = await this.requirePendingListing(id);
 
     if (
@@ -400,25 +389,54 @@ export class ListingsService {
       );
     }
 
-    const claim = await this.prisma.listing.updateMany({
-      where: {
-        id,
-        status: ListingStatus.PENDING,
-        updatedAt: listing.updatedAt,
-      },
-      data: {
-        status: ListingStatus.REJECTED,
-        moderationReason: input.reason,
-      },
+    return this.applyModeration(listing, actorId, ModerationDecisionAction.REJECT, reason);
+  }
+
+  private applyModeration(
+    listing: ListingWithAssets,
+    actorId: string,
+    action: ModerationDecisionAction,
+    reason: string | null,
+  ): Promise<ListingView> {
+    const approval = action === ModerationDecisionAction.APPROVE;
+    const status = approval ? ListingStatus.APPROVED : ListingStatus.REJECTED;
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await tx.listing.updateMany({
+        where: {
+          id: listing.id,
+          status: ListingStatus.PENDING,
+          updatedAt: listing.updatedAt,
+        },
+        data: { status, moderationReason: reason },
+      });
+
+      if (claim.count !== 1) {
+        throw new ConflictException(
+          approval
+            ? 'Listing changed while approval was being processed; retry'
+            : 'Listing changed while rejection was being processed; retry',
+        );
+      }
+
+      await tx.moderationDecision.create({
+        data: {
+          listingId: listing.id,
+          actorId,
+          action,
+          beforeState: ListingStatus.PENDING,
+          afterState: status,
+          reasonCode: approval ? 'PUBLICATION_VALIDATED' : 'MODERATOR_REJECTION',
+          reasonText: reason,
+          reviewedUpdatedAt: listing.updatedAt,
+        },
+      });
+
+      const current = await tx.listing.findUnique({
+        where: { id: listing.id }, include: assetInclude,
+      });
+      if (!current) throw new NotFoundException('Listing not found');
+      return this.toView(current);
     });
-
-    if (claim.count !== 1) {
-      throw new ConflictException(
-        'Listing changed while rejection was being processed; retry',
-      );
-    }
-
-    return this.toView(await this.requireListing(id));
   }
 
   private async assertWithinCreationRateLimit(

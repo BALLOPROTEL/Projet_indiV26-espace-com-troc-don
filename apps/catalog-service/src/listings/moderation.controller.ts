@@ -7,6 +7,8 @@ import {
   Param,
   Post,
   Query,
+  Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -16,6 +18,7 @@ import {
 } from '@nestjs/swagger';
 import { ListingStatus } from '../../generated/prisma';
 import { AppRole } from '../auth/app-role.enum';
+import { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
@@ -48,11 +51,9 @@ export class ModerationController {
   approve(
     @Param('id') id: string,
     @Body() input: ApproveListingDto,
+    @Req() request: AuthenticatedRequest,
   ) {
-    return this.listings.approve(
-      id,
-      input.reviewedUpdatedAt,
-    );
+    return this.listings.approve(id, input.reviewedUpdatedAt, this.actor(request));
   }
 
   @Post(':id/reject')
@@ -61,7 +62,15 @@ export class ModerationController {
   reject(
     @Param('id') id: string,
     @Body() input: RejectListingDto,
+    @Req() request: AuthenticatedRequest,
   ) {
-    return this.listings.reject(id, input);
+    return this.listings.reject(id, input, this.actor(request));
+  }
+
+  private actor(request: AuthenticatedRequest): string {
+    if (!request.user?.sub) {
+      throw new UnauthorizedException('Authenticated moderator is missing');
+    }
+    return request.user.sub;
   }
 }
