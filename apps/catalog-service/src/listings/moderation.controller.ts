@@ -1,10 +1,13 @@
 import {
   Body,
   Controller,
+  DefaultValuePipe,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
+  ParseIntPipe,
   Post,
   Query,
   Req,
@@ -43,6 +46,16 @@ export class ModerationController {
     return this.listings.findForModeration(
       query.status ?? ListingStatus.PENDING,
     );
+  }
+
+  @Get(':id/decisions')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Consulter les décisions de modération d’une annonce' })
+  findDecisions(
+    @Param('id') id: string,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+  ) {
+    return this.listings.findModerationDecisions(id, limit);
   }
 
   @Post(':id/approve')
