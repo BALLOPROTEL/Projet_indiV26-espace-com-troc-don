@@ -40,6 +40,11 @@ jobs:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Generate real Web coverage
+        run: |
+          set -euo pipefail
+          pnpm --filter web test:coverage
+          test -s coverage/web/lcov.info
       - name: Generate real backend coverage
         run: |
           set -euo pipefail
@@ -412,6 +417,8 @@ jobs:
           "$python" -m coverage run --include='*/scripts/sec06-report.py' -m unittest discover -s tests/dast -p 'test_*.py' -v
           "$python" -m coverage report --fail-under=80
           "$python" -m coverage xml -o reports/sonar/dast-policy.xml
+      - name: Check Web coverage source overlap
+        run: node scripts/sonar-normalize-lcov.mjs --check-web-overlap
       - name: Upload coverage evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
