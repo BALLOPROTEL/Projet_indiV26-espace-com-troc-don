@@ -139,8 +139,11 @@ export async function runJ00ExchangeSearch({ publicListings, evaluate, waitUntil
       JSON.stringify(label)+'));if(!b)return false;b.click();return true;})()'), true, 'Missing operation filter');
   };
   const waitLinks = async (label, expected) => {
-    await waitUntil(label, 'JSON.stringify('+links+')==='+JSON.stringify(JSON.stringify(expected)), 120);
-    assert.deepEqual(await evaluate(links), expected);
+    const visible = expected.slice(0, 6);
+    await waitUntil(label, 'JSON.stringify('+links+')==='+JSON.stringify(JSON.stringify(visible)), 120);
+    assert.deepEqual(await evaluate(links), visible);
+    assert.equal(await evaluate('document.querySelector(".pm-exchange-pagination__status")?.textContent.trim()'),
+      expected.length ? 'Annonces 1–' + visible.length + ' sur ' + expected.length : '0 annonce');
   };
   const search = async value => {
     assert.equal(await evaluate('(() => {const el=document.querySelector(".pm-exchange-advanced-filters input[type=search]");'+
@@ -174,9 +177,11 @@ export async function runJ00AdvancedExchangeFilters({ publicListings, fixtureIds
   const links = '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))';
   const expected = items => items.map(item => '/annonces/' + item.id);
   const waitLinks = async (label, items) => {
-    const ids = expected(items);
+    const ids = expected(items).slice(0, 6);
     await waitUntil(label, 'JSON.stringify('+links+')==='+JSON.stringify(JSON.stringify(ids)), 120);
     assert.deepEqual(await evaluate(links), ids);
+    assert.equal(await evaluate('document.querySelector(".pm-exchange-pagination__status")?.textContent.trim()'),
+      items.length ? 'Annonces 1–' + ids.length + ' sur ' + items.length : '0 annonce');
   };
   const subset = (items, field) => items.filter(item => item[field] === target[field]);
   const select = async (index, value) => {

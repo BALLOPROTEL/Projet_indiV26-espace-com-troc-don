@@ -1868,17 +1868,46 @@ async function runFrontV2HomeJourney() {
 
   // Screen 07 — real donation/trade catalogue lives here, not on Accueil.
   await journeyOpen('/echanges', '.pm-exchange-hero', 'Prototype 07 Exchanges');
-  await waitUntil('Prototype 07 real Catalog cards',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card").length>=' +
-      publicListings.length, 120);
-  let exchangeLinks = await evaluate(
-    '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))',
-  );
-  assert.deepEqual(
-    exchangeLinks,
-    publicListings.map(item => '/annonces/' + item.id),
-    'Exchanges page must render the real approved Catalog ordering',
-  );
+  const exchangeLinkExpression = '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))';
+  const pageSelector = '.pm-exchange-pagination__nav';
+  const allLinks = publicListings.map(item => '/annonces/' + item.id);
+  const waitPage = async (label, links, page = 1) => {
+    const total = links.length;
+    const expected = links.slice((page - 1) * 6, page * 6);
+    await waitUntil(label,
+      'JSON.stringify(' + exchangeLinkExpression + ')===' + JSON.stringify(JSON.stringify(expected)), 120);
+    assert.deepEqual(await evaluate(exchangeLinkExpression), expected);
+    const status = total ? 'Annonces ' + ((page - 1) * 6 + 1) + '–' + Math.min(page * 6, total) + ' sur ' + total : '0 annonce';
+    assert.equal(await evaluate('document.querySelector(".pm-exchange-pagination__status")?.textContent.trim()'), status);
+    if (total > 6) {
+      assert.equal(await evaluate('document.querySelector(".pm-exchange-pagination__nav [aria-current=page]")?.textContent.trim()'), String(page));
+    }
+  };
+  const pageButton = async label => {
+    assert.equal(await evaluate('(() => {const button=[...document.querySelectorAll(' +
+      JSON.stringify(pageSelector + ' button') + ')].find(el=>(el.getAttribute("aria-label")||el.textContent.trim())===' +
+      JSON.stringify(label) + ');if(!button||button.disabled)return false;button.click();return true;})()'), true,
+      'Expected enabled pagination button: ' + label);
+  };
+  const isDisabled = label => evaluate('([...document.querySelectorAll(' +
+    JSON.stringify(pageSelector + ' button') + ')].find(el=>el.textContent.trim()===' +
+    JSON.stringify(label) + '))?.disabled===true');
+  await waitPage('Prototype 07 first page exact approved IDs', allLinks);
+  assert.equal(await isDisabled('Précédent'), true);
+  const totalPages = Math.ceil(allLinks.length / 6);
+  for (let page = 2; page <= totalPages; page++) {
+    await pageButton('Suivant');
+    await waitPage('Prototype 07 exact approved page ' + page, allLinks, page);
+  }
+  assert.equal(await isDisabled('Suivant'), true);
+  await journeyScreenshot('j02-exchange-last-page');
+  await pageButton('Précédent');
+  await waitPage('Prototype 07 previous page', allLinks, totalPages - 1);
+  await pageButton('Page 1');
+  await waitPage('Prototype 07 numbered first page', allLinks);
+  await pageButton('Page 2');
+  await waitPage('Prototype 07 second page before filter', allLinks, 2);
+  console.log('[J02.3 Chrome] Six listings/page, exact IDs across all pages, bounds and numbered navigation: PASS');
 
   const filters = await evaluate(
     '[...document.querySelectorAll(".pm-filter-pills button")].map(b=>b.textContent.trim())',
@@ -1894,22 +1923,14 @@ async function runFrontV2HomeJourney() {
   const donationLinks = publicListings
     .filter(item => item.operationType === 'DONATION')
     .map(item => '/annonces/' + item.id);
-  await waitUntil('Prototype 07 DON filter',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link").length===' + donationLinks.length,
-    120);
-  exchangeLinks = await evaluate(
-    '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))',
-  );
-  assert.deepEqual(exchangeLinks, donationLinks,
-    'DON filter must show only real donation listings');
+  await waitPage('Prototype 07 DON filter resets to page one', donationLinks);
 
   // Return to All before visual/accessibility checks.
   assert.equal(await evaluate('(() => {' +
     'const button=[...document.querySelectorAll(".pm-filter-pills button")]' +
     '.find(el=>el.textContent.includes("Toutes"));if(!button)return false;button.click();return true;})()'),
     true, 'Prototype 07 must expose an All filter');
-  await waitUntil('Prototype 07 all listings restored',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card").length===' + publicListings.length, 120);
+  await waitPage('Prototype 07 all listings restored', allLinks);
 
   await runJ00ExchangeSearch({ publicListings, evaluate, waitUntil, journeyScreenshot });
   await runJ00AdvancedExchangeFilters({
@@ -1921,6 +1942,11 @@ async function runFrontV2HomeJourney() {
   const noPhoto = publicListings.find(item =>
     item.status === 'APPROVED' && item.images.length === 0);
   assert.ok(noPhoto, 'F7 #81 requires an approved no-photo Catalog fixture');
+  const noPhotoPage = Math.floor(publicListings.indexOf(noPhoto) / 6) + 1;
+  for (let page = 2; page <= noPhotoPage; page++) {
+    await pageButton('Suivant');
+    await waitPage('F7 no-photo target page ' + page, allLinks, page);
+  }
   const missingImage = await evaluate('(() => {' +
     'const link=document.querySelector(' +
       JSON.stringify('.pm-exchange-grid .pm-exchange-card__link[href="/annonces/' + noPhoto.id + '"]') + ');' +
