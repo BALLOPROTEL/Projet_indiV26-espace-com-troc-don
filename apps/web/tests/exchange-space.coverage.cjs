@@ -8,9 +8,9 @@ jest.mock('react', () => ({
 jest.mock('../lib/api', () => ({ listingsApi: { public: jest.fn() } }));
 jest.mock('next/link', () => ({ __esModule: true, default: () => null }));
 jest.mock('../components/exchange-listing-card', () => ({ ExchangeListingCard: () => null }));
-const React = require('react');
-const { ExchangeSpace } = require('../components/exchange-space');
-const { listingsApi } = require('../lib/api');
+const React = jest.requireMock('react');
+const { ExchangeSpace } = jest.requireActual('../components/exchange-space');
+const { listingsApi } = jest.requireMock('../lib/api');
 
 const fixtures = Array.from({length:13}, (_,i)=>({
   id: String(i+1), title: 'Objet '+(i+1), description: 'fixture',
