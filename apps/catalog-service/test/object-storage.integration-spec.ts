@@ -145,6 +145,21 @@ describe('Catalog PostgreSQL and MinIO storage integration', () => {
       actorId: moderatorId, action: 'REJECT', beforeState: 'PENDING',
       afterState: 'REJECTED', reasonText: reason, reviewedUpdatedAt: persisted.updatedAt,
     });
+    const beforeEdit = await prisma.listing.findUniqueOrThrow({
+      where: { id: listingId }, include: { tradeWishes: { orderBy: { position: 'asc' } } },
+    });
+    await prisma.$executeRaw`ALTER TABLE "ListingTradeWish" ADD CONSTRAINT j05_test_reject_wish CHECK ("label" <> 'J05_BLOCKED_WISH') NOT VALID`;
+    try {
+      await expect(listings.updateOwned(listingId, ownerId, {
+        title: 'Must roll back', tradeWishes: ['J05_BLOCKED_WISH', 'A', 'B', 'C', 'D'],
+      })).rejects.toThrow();
+      expect(await prisma.listing.findUniqueOrThrow({
+        where: { id: listingId }, include: { tradeWishes: { orderBy: { position: 'asc' } } },
+      })).toEqual(beforeEdit);
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE "ListingTradeWish" DROP CONSTRAINT j05_test_reject_wish`;
+    }
+
     const resubmitted = await listings.updateOwned(listingId, ownerId, { title: 'Resubmitted storage fixture' });
     expect(resubmitted.status).toBe(ListingStatus.PENDING);
     expect(resubmitted.moderationReason).toBeNull();
@@ -196,6 +211,35 @@ describe('Catalog PostgreSQL and MinIO storage integration', () => {
       expect(read.contentType).toBe(files[position]!.mimetype);
       expect(read.contentLength).toBe(files[position]!.buffer.length);
       expect(read.body).toEqual(files[position]!.buffer);
+    }
+  }, 60_000);
+
+  it('prevents a stale owner edit from overwriting an approval or a stale approval from validating edited content', async () => {
+    if (!listingId) throw new Error('Expected the synthetic storage fixture');
+    const id = listingId;
+    // Reset only this synthetic row in the isolated fixture, retaining assets.
+    const pending = await prisma.listing.update({
+      where: { id }, data: { status: ListingStatus.PENDING, moderationReason: null },
+      include: { tradeWishes: { orderBy: { position: 'asc' } } },
+    });
+    const newWishes = ['Livre', 'Chaise', 'Lampe', 'Disque', 'Vélo'];
+    const results = await Promise.allSettled([
+      listings.updateOwned(id, ownerId, { title: 'Concurrent owner edit', tradeWishes: newWishes }),
+      listings.approve(id, pending.updatedAt.toISOString(), 'moderator-race-' + ownerId),
+    ]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    const current = await prisma.listing.findUniqueOrThrow({
+      where: { id }, include: { tradeWishes: { orderBy: { position: 'asc' } } },
+    });
+    if (results[0]?.status === 'fulfilled') {
+      expect(current.status).toBe(ListingStatus.PENDING);
+      expect(current.title).toBe('Concurrent owner edit');
+      expect(current.tradeWishes.map(wish => wish.label)).toEqual(newWishes);
+      expect(current.updatedAt.getTime()).toBeGreaterThan(pending.updatedAt.getTime());
+    } else {
+      expect(current.status).toBe(ListingStatus.APPROVED);
+      expect(current.title).toBe(pending.title);
+      expect(current.tradeWishes.map(wish => wish.label)).toEqual(pending.tradeWishes.map(wish => wish.label));
     }
   }, 60_000);
 });

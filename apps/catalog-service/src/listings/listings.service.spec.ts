@@ -299,6 +299,11 @@ describe('ListingsService', () => {
     );
 
     expect(result.title).toBe('Titre modifié');
+    expect(listingApi.updateMany).toHaveBeenCalledWith({
+      where: { id: 'listing-1', ownerId: 'owner-1', status: ListingStatus.PENDING, updatedAt: pendingListing.updatedAt },
+      data: { updatedAt: expect.any(Date) },
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(listingApi.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'listing-1' },
@@ -316,6 +321,25 @@ describe('ListingsService', () => {
         }),
       }),
     );
+  });
+
+  it('rejects a stale owner claim before changing fields or wishes', async () => {
+    listingApi.findUnique.mockResolvedValue(richListing());
+    listingApi.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.updateOwned('listing-1', 'owner-1', {
+      title: 'Stale edit', tradeWishes: wishes,
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(listingApi.update).not.toHaveBeenCalled();
+    expect(auditApi.create).not.toHaveBeenCalled();
+  });
+
+  it('propagates a nested edit failure inside the owner claim transaction', async () => {
+    listingApi.findUnique.mockResolvedValue(richListing());
+    listingApi.update.mockRejectedValueOnce(new Error('Nested wishes failed'));
+    await expect(service.updateOwned('listing-1', 'owner-1', { tradeWishes: wishes }))
+      .rejects.toThrow('Nested wishes failed');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(listingApi.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it('clears trade wishes when switching to DONATION', async () => {
