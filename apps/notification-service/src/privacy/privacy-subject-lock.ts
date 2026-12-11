@@ -11,7 +11,7 @@ export async function lockPrivacySubjects(
   tx: Prisma.TransactionClient,
   subjects: string[],
 ): Promise<string[]> {
-  const keys = [...new Set(subjects.map(privacySubjectKey))].sort();
+  const keys = [...new Set(subjects.map(privacySubjectKey))].sort((left, right) => left.localeCompare(right));
   // Identical lock order for all events prevents a reversed actor pair from
   // deadlocking. Locks release automatically on transaction commit/rollback.
   for (const key of keys) {
