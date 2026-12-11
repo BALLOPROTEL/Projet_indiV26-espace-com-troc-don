@@ -297,39 +297,51 @@ export class ListingsService {
         )
       : currentWishes;
 
-    const updated = await this.prisma.listing.update({
-      where: { id },
-      data: {
-        title: input.title,
-        description: input.description,
-        operationType: input.operationType,
-        category:
-          input.category === undefined
-            ? undefined
-            : input.category.trim() || null,
-        city:
-          input.city === undefined
-            ? undefined
-            : input.city.trim() || null,
-        condition: input.condition,
-        status: ListingStatus.PENDING,
-        moderationReason: null,
-        tradeWishes: shouldReplaceWishes
-          ? {
-              deleteMany: {},
-              create: normalizedWishes.map(
-                (label, position) => ({
-                  label,
-                  position,
-                }),
-              ),
-            }
-          : undefined,
-      },
-      include: assetInclude,
-    });
+    const nextRevision = new Date(Math.max(Date.now(), listing.updatedAt.getTime() + 1));
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await tx.listing.updateMany({
+        where: { id, ownerId, status: listing.status, updatedAt: listing.updatedAt },
+        data: { updatedAt: nextRevision },
+      });
+      if (claim.count !== 1) {
+        throw new ConflictException('Listing changed while it was being edited; reload and retry');
+      }
 
-    return this.toView(updated);
+      const updated = await tx.listing.update({
+        where: { id },
+        data: {
+          title: input.title,
+          description: input.description,
+          operationType: input.operationType,
+          category:
+            input.category === undefined
+              ? undefined
+              : input.category.trim() || null,
+          city:
+            input.city === undefined
+              ? undefined
+              : input.city.trim() || null,
+          condition: input.condition,
+          status: ListingStatus.PENDING,
+          moderationReason: null,
+          updatedAt: nextRevision,
+          tradeWishes: shouldReplaceWishes
+            ? {
+                deleteMany: {},
+                create: normalizedWishes.map(
+                  (label, position) => ({
+                    label,
+                    position,
+                  }),
+                ),
+              }
+            : undefined,
+        },
+        include: assetInclude,
+      });
+
+      return this.toView(updated);
+    });
   }
 
   async findForModeration(
