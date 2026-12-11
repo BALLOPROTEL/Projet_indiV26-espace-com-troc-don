@@ -61,7 +61,7 @@ test('six real approved cards per page, next/previous, page number and clamping'
   button(tree,'Précédent').props.onClick();expect(current(h.render())).toBe(2);
   h.state[3]=999;expect(current(h.render())).toBe(3);
   const large=harness({0:Array.from({length:60},(_,i)=>({...fixtures[0],id:String(i)})),3:5});
-  expect(walk(large.render(),x=>x.props['aria-hidden']===true&&x.props.children==='…').length).toBe(2);
+  expect(walk(large.render(),x=>String(x.props['aria-hidden'])==='true'&&x.props.children==='…').length).toBe(2);
 });
 
 test.each([
