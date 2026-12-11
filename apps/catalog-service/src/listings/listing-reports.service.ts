@@ -127,6 +127,7 @@ export class ListingReportsService {
     reviewerId: string,
     input: ReviewListingReportDto,
   ) {
+    const status = input.status;
     const report = await this.prisma.listingReport.findUnique({
       where: { id },
       include: {
@@ -148,12 +149,12 @@ export class ListingReportsService {
 
     const include = { listing: { select: { id: true, title: true, status: true } } } as const;
     // A replay of an already recorded state is a read, not another decision.
-    if (report.status === input.status) {
+    if (report.status === status) {
       const current = await this.prisma.listingReport.findUnique({
         where: { id },
         include,
       });
-      if (!current || current.status !== input.status) {
+      if (!current || current.status !== status) {
         throw new ConflictException('Report changed; reload and retry');
       }
       return current;
@@ -164,14 +165,14 @@ export class ListingReportsService {
       [ListingReportStatus.DISMISSED]: ModerationDecisionAction.REPORT_DISMISSED,
       [ListingReportStatus.ACTIONED]: ModerationDecisionAction.REPORT_ACTIONED,
     } as const;
-    if (input.status === ListingReportStatus.OPEN) {
+    if (status === ListingReportStatus.OPEN) {
       throw new ConflictException('A moderation decision cannot reopen a report');
     }
     const now = new Date();
     const nextRevision = new Date(Math.max(now.getTime(), report.updatedAt.getTime() + 1));
 
     return this.prisma.$transaction(async (tx) => {
-      if (input.status === ListingReportStatus.ACTIONED) {
+      if (status === ListingReportStatus.ACTIONED) {
         if (report.listing.availabilityStatus !== ListingAvailabilityStatus.AVAILABLE) {
           throw new ConflictException(
             'A reserved or completed listing cannot be removed through report moderation',
@@ -203,7 +204,7 @@ export class ListingReportsService {
 
       const claim = await tx.listingReport.updateMany({
         where: { id, status: report.status, updatedAt: report.updatedAt },
-        data: { status: input.status, reviewerId, reviewedAt: now, updatedAt: nextRevision },
+        data: { status: status, reviewerId, reviewedAt: now, updatedAt: nextRevision },
       });
       if (claim.count !== 1) {
         throw new ConflictException('Report changed; reload and retry');
@@ -213,9 +214,9 @@ export class ListingReportsService {
           listingId: report.listingId,
           reportId: id,
           actorId: reviewerId,
-          action: actions[input.status],
+          action: actions[status],
           beforeState: report.status,
-          afterState: input.status,
+          afterState: status,
           reasonCode: report.reason,
           reviewedUpdatedAt: report.updatedAt,
         },
