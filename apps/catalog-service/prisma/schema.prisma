@@ -79,6 +79,9 @@ model Listing {
 enum ModerationDecisionAction {
   APPROVE
   REJECT
+  REPORT_REVIEWED
+  REPORT_DISMISSED
+  REPORT_ACTIONED
 }
 
 // Historical decision IDs are retained independently of the listing lifecycle.
