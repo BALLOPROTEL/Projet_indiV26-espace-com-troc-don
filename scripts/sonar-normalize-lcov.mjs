@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const services = ['catalog-service', 'marketplace-service', 'notification-service', 'commerce-service', 'gateway'];
+const services = ['catalog-service', 'marketplace-service', 'notification-service', 'commerce-service', 'gateway', 'web'];
 
 function validateCoordinates(root, report) {
   for (const record of report.split('end_of_record')) {
@@ -39,6 +39,12 @@ export function normalizeReports(root) {
       if (service === 'gateway' && (!relative(app, file).startsWith('src' + sep) || !file.endsWith('.ts'))) {
         throw new Error('Gateway LCOV must reference TypeScript sources: ' + source);
       }
+      const appRelative = relative(app, file).split(sep).join('/');
+      const testPath = appRelative.split('/').some(part => ['test', 'tests', '__tests__'].includes(part));
+      if (service === 'web' && (!/\.tsx?$/.test(appRelative) || testPath ||
+        /\.(?:test|spec)\.tsx?$/.test(appRelative))) {
+        throw new Error('Web LCOV must reference production TypeScript sources: ' + source);
+      }
       sources++;
       return 'SF:' + relative(root, file).split(sep).join('/');
     });
@@ -49,6 +55,19 @@ export function normalizeReports(root) {
   }
 }
 
+export function assertDisjointWebCoverage(root) {
+  const sources = name => new Set(
+    [...readFileSync(resolve(root, 'reports/sonar', name + '.lcov'), 'utf8')
+      .matchAll(/^SF:(.+)$/gm)].map(match => match[1].trim())
+  );
+  const web = sources('web');
+  const tools = sources('tools');
+  if (!web.size || !tools.size) throw new Error('Missing LCOV source records for overlap check');
+  const duplicates = [...web].filter(source => tools.has(source));
+  if (duplicates.length) throw new Error('Duplicate Web LCOV source: ' + duplicates.join(', '));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  normalizeReports(process.cwd());
+  if (process.argv[2] === '--check-web-overlap') assertDisjointWebCoverage(process.cwd());
+  else normalizeReports(process.cwd());
 }

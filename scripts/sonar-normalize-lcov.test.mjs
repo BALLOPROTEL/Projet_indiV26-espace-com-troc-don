@@ -3,9 +3,9 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { normalizeReports } from './sonar-normalize-lcov.mjs';
+import { assertDisjointWebCoverage, normalizeReports } from './sonar-normalize-lcov.mjs';
 
-const services = ['catalog-service', 'marketplace-service', 'notification-service', 'commerce-service', 'gateway'];
+const services = ['catalog-service', 'marketplace-service', 'notification-service', 'commerce-service', 'gateway', 'web'];
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'sonar-lcov-'));
@@ -79,4 +79,44 @@ test('accepts valid branch and function coordinates and preserves reporter summa
   normalizeReports(root);
   assert.equal(readFileSync(join(root, 'reports/sonar/gateway.lcov'), 'utf8'),
     'SF:apps/gateway/src/sample.ts\n' + counters);
+});
+
+test('normalizes actual Web TSX source paths and rejects coverage of test files', t => {
+  const root = fixture(t);
+  mkdirSync(join(root, 'apps/web/components'));
+  writeFileSync(join(root, 'apps/web/components/card.tsx'), 'export const Card = () => null;\n');
+  report(root, 'web', 'SF:components/card.tsx\nDA:1,1\nend_of_record\n');
+  normalizeReports(root);
+  assert.match(readFileSync(join(root, 'reports/sonar/web.lcov'), 'utf8'),
+    /^SF:apps\/web\/components\/card\.tsx$/m);
+  writeFileSync(join(root, 'apps/web/components/card.test.tsx'), 'export {};\n');
+  report(root, 'web', 'SF:components/card.test.tsx\nDA:1,1\nend_of_record\n');
+  assert.throws(() => normalizeReports(root), /Web LCOV must reference production TypeScript/);
+});
+
+test('rejects Web test directories and spec files, but accepts similarly named production directories', t => {
+  const root = fixture(t);
+  for (const dir of ['test', 'tests', 'src/__tests__', 'src/contest']) {
+    mkdirSync(join(root, 'apps/web', dir), { recursive: true });
+    writeFileSync(join(root, 'apps/web', dir, 'sample.ts'), 'export const value = 1;\n');
+  }
+  writeFileSync(join(root, 'apps/web/src/sample.spec.ts'), 'export {};\n');
+  for (const source of ['test/sample.ts', 'tests/sample.ts', 'src/__tests__/sample.ts', 'src/sample.spec.ts']) {
+    report(root, 'web', 'SF:' + source + '\nDA:1,1\nend_of_record\n');
+    assert.throws(() => normalizeReports(root), /Web LCOV must reference production TypeScript/);
+  }
+  report(root, 'web', 'SF:src/contest/sample.ts\nDA:1,1\nend_of_record\n');
+  assert.doesNotThrow(() => normalizeReports(root));
+});
+
+test('rejects duplicate Web source coverage across the native report and tools', t => {
+  const root = fixture(t);
+  normalizeReports(root);
+  const path = join(root, 'reports/sonar/tools.lcov');
+  writeFileSync(path, 'SF:scripts/example.mjs\nend_of_record\n');
+  assert.doesNotThrow(() => assertDisjointWebCoverage(root));
+  writeFileSync(path, 'SF:apps/web/src/sample.ts\nend_of_record\n');
+  assert.throws(() => assertDisjointWebCoverage(root), /Duplicate Web LCOV source/);
+  writeFileSync(path, 'TN:\n');
+  assert.throws(() => assertDisjointWebCoverage(root), /Missing LCOV source records/);
 });
