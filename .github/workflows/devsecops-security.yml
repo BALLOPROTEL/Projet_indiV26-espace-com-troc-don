@@ -60,6 +60,14 @@ jobs:
             --test-reporter-destination=stdout \
             --test-reporter-destination=reports/sonar/tools.lcov \
             scripts/sonar-normalize-lcov.test.mjs
+      - name: Test exchange pagination component and collect real Web coverage
+        run: |
+          set -euo pipefail
+          pnpm --filter catalog-service exec jest --config ../../tests/web/jest-exchange.config.cjs --runInBand --coverage
+          test -s reports/sonar/web-exchange/lcov.info
+          grep -Fx 'SF:apps/web/components/exchange-space.tsx' reports/sonar/web-exchange/lcov.info
+          cp reports/sonar/web-exchange/lcov.info reports/sonar/web-exchange.lcov
+          cat reports/sonar/web-exchange.lcov >> reports/sonar/tools.lcov
       - name: Test local storage isolation and measure coverage
         run: |
           set -euo pipefail

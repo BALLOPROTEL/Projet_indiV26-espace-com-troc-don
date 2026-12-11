@@ -320,6 +320,58 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.pm-exchange-pagination {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.pm-exchange-pagination__status {
+  margin: 0;
+  color: var(--pm-navy);
+  font-size: .875rem;
+}
+
+.pm-exchange-pagination__nav,
+.pm-exchange-pagination__number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pm-exchange-pagination__nav button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #687786;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--pm-navy);
+  cursor: pointer;
+  font: inherit;
+  font-size: .875rem;
+}
+
+.pm-exchange-pagination__nav button[aria-current="page"] {
+  border-color: var(--pm-navy);
+  background: var(--pm-navy);
+  color: #fff;
+  font-weight: 700;
+}
+
+.pm-exchange-pagination__nav button:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.pm-exchange-pagination__nav button:focus-visible {
+  outline: 3px solid var(--pm-navy);
+  outline-offset: 3px;
+}
+
 .pm-exchange-note {
   margin: 22px 0 0;
   border-radius: 10px;

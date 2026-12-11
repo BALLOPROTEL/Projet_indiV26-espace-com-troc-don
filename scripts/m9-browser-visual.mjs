@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
-import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters } from './j00-public-navigation.mjs';
+import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters, runExchangePagination } from './j00-public-navigation.mjs';
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
 import { verifyCompletedTrade, verifyCompletedReloads } from './simp-trade-relations.mjs';
@@ -1868,48 +1868,7 @@ async function runFrontV2HomeJourney() {
 
   // Screen 07 — real donation/trade catalogue lives here, not on Accueil.
   await journeyOpen('/echanges', '.pm-exchange-hero', 'Prototype 07 Exchanges');
-  await waitUntil('Prototype 07 real Catalog cards',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card").length>=' +
-      publicListings.length, 120);
-  let exchangeLinks = await evaluate(
-    '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))',
-  );
-  assert.deepEqual(
-    exchangeLinks,
-    publicListings.map(item => '/annonces/' + item.id),
-    'Exchanges page must render the real approved Catalog ordering',
-  );
-
-  const filters = await evaluate(
-    '[...document.querySelectorAll(".pm-filter-pills button")].map(b=>b.textContent.trim())',
-  );
-  assert.equal(filters.length, 3,
-    'Prototype 07 must expose All / Trades / Donations filters');
-
-  // Real DON filter.
-  assert.equal(await evaluate('(() => {' +
-    'const button=[...document.querySelectorAll(".pm-filter-pills button")]' +
-    '.find(el=>el.textContent.includes("Dons"));if(!button)return false;button.click();return true;})()'),
-    true, 'Prototype 07 must expose a Donations filter');
-  const donationLinks = publicListings
-    .filter(item => item.operationType === 'DONATION')
-    .map(item => '/annonces/' + item.id);
-  await waitUntil('Prototype 07 DON filter',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link").length===' + donationLinks.length,
-    120);
-  exchangeLinks = await evaluate(
-    '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))',
-  );
-  assert.deepEqual(exchangeLinks, donationLinks,
-    'DON filter must show only real donation listings');
-
-  // Return to All before visual/accessibility checks.
-  assert.equal(await evaluate('(() => {' +
-    'const button=[...document.querySelectorAll(".pm-filter-pills button")]' +
-    '.find(el=>el.textContent.includes("Toutes"));if(!button)return false;button.click();return true;})()'),
-    true, 'Prototype 07 must expose an All filter');
-  await waitUntil('Prototype 07 all listings restored',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card").length===' + publicListings.length, 120);
+  const { waitPage, pageButton, allLinks } = await runExchangePagination({ publicListings, evaluate, waitUntil, journeyScreenshot });
 
   await runJ00ExchangeSearch({ publicListings, evaluate, waitUntil, journeyScreenshot });
   await runJ00AdvancedExchangeFilters({
@@ -1921,6 +1880,11 @@ async function runFrontV2HomeJourney() {
   const noPhoto = publicListings.find(item =>
     item.status === 'APPROVED' && item.images.length === 0);
   assert.ok(noPhoto, 'F7 #81 requires an approved no-photo Catalog fixture');
+  const noPhotoPage = Math.floor(publicListings.indexOf(noPhoto) / 6) + 1;
+  for (let page = 2; page <= noPhotoPage; page++) {
+    await pageButton('Suivant');
+    await waitPage('F7 no-photo target page ' + page, allLinks, page);
+  }
   const missingImage = await evaluate('(() => {' +
     'const link=document.querySelector(' +
       JSON.stringify('.pm-exchange-grid .pm-exchange-card__link[href="/annonces/' + noPhoto.id + '"]') + ');' +
