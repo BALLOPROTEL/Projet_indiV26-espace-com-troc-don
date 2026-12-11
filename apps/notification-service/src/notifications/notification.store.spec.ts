@@ -1,3 +1,4 @@
+import { privacySubjectKey } from '../privacy/privacy-subject-lock';
 import type { MarketplaceEventEnvelope } from './event-contract';
 import {
   NotificationStore,
@@ -14,8 +15,9 @@ type Row = {
 
 function fakeSharedDatabase() {
   const rows = new Map<string, Row>();
-  const client = {
-    checkReady: jest.fn().mockResolvedValue(undefined),
+  const tx = {
+    $queryRaw: jest.fn().mockResolvedValue([{ locked: 1 }]),
+    notificationPrivacyCutoff: { findFirst: jest.fn().mockResolvedValue(null) },
     notificationEvent: {
       createMany: jest.fn().mockImplementation(async ({
         data,
@@ -45,7 +47,13 @@ function fakeSharedDatabase() {
       }),
     },
   };
+  const client = {
+    ...tx,
+    checkReady: jest.fn().mockResolvedValue(undefined),
+    $transaction: jest.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
+  };
   return {
+    tx,
     client: client as unknown as NotificationPrismaService,
     rows,
   };
@@ -144,6 +152,51 @@ describe('NotificationStore durable PostgreSQL inbox', () => {
       replicaB.record(envelope),
     ]);
     expect([one, two].sort()).toEqual([false, true]);
+  });
+
+  it('suppresses an old event identifying a purged nonrecipient', async () => {
+    const db = fakeSharedDatabase();
+    const store = new NotificationStore(db.client);
+    db.tx.notificationPrivacyCutoff.findFirst.mockResolvedValue({ subjectKey: privacySubjectKey('requester-1') });
+    const envelope: MarketplaceEventEnvelope = {
+      eventId: 'old-created', type: 'proposal.created', version: 1,
+      source: 'marketplace-service', occurredAt: '2026-10-07T17:01:00.000Z',
+      data: { proposalId: 'p', targetListingId: 'l', ownerId: 'owner-1', requesterId: 'requester-1', proposalType: 'DONATION_REQUEST', offeredListingId: null },
+    };
+    expect(notificationRecipients(envelope)).toEqual(['owner-1']);
+    expect(await store.record(envelope)).toBe(false);
+    expect(db.tx.notificationPrivacyCutoff.findFirst).toHaveBeenCalledWith({
+      where: {
+        subjectKey: { in: [privacySubjectKey('owner-1'), privacySubjectKey('requester-1')].sort((a, b) => a.localeCompare(b)) },
+        cutoff: { gte: new Date(envelope.occurredAt) },
+      },
+      select: { subjectKey: true },
+    });
+    expect(db.tx.notificationEvent.createMany).not.toHaveBeenCalled();
+    expect(db.tx.$queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it('locks a repeated actor only once and ignores a null owner', async () => {
+    const db = fakeSharedDatabase();
+    const store = new NotificationStore(db.client);
+    const envelope = event('same');
+    await store.record({ ...envelope, data: { ...envelope.data, ownerId: 'requester-1' } } as MarketplaceEventEnvelope);
+    expect(db.tx.$queryRaw).toHaveBeenCalledTimes(1);
+    db.tx.$queryRaw.mockClear();
+    await store.record({
+      eventId: 'no-owner', type: 'proposal.created', version: 1,
+      occurredAt: envelope.occurredAt, source: 'marketplace-service',
+      data: { proposalId: 'p', targetListingId: 'l', requesterId: 'requester-1', ownerId: null, proposalType: 'DONATION_REQUEST', offeredListingId: null },
+    });
+    expect(db.tx.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not acknowledge an event if the privacy cutoff lookup fails', async () => {
+    const db = fakeSharedDatabase();
+    const store = new NotificationStore(db.client);
+    db.tx.notificationPrivacyCutoff.findFirst.mockRejectedValueOnce(new Error('cutoff unavailable'));
+    await expect(store.record(event('retry'))).rejects.toThrow('cutoff unavailable');
+    expect(db.tx.notificationEvent.createMany).not.toHaveBeenCalled();
   });
 
   it('does not silently acknowledge database errors', async () => {
