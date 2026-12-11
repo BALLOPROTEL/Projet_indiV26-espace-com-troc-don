@@ -183,6 +183,60 @@ async function verifyCreationRollback(requester) {
   info('J05.2 proposal.created: real PostgreSQL outbox insert failure rolls back creation: PASS');
 }
 
+// Simulate replay after a delivery whose publishedAt marker was lost.
+// Only the exact synthetic creation event is made pending again.
+async function verifyCreationReplay(event) {
+  assertOutboxLab();
+  const published = creationSnapshot(listingId).events[0];
+  assert.equal(published.eventId, event.eventId);
+  assert.ok(published.publishedAt);
+  execFileSync('/usr/bin/docker', [
+    'compose', '--project-name', 'projet-indiv26-m6-ci', '-f', 'compose.yaml',
+    'exec', '-T', 'marketplace-service', 'node', '-e', `
+      const { readFileSync } = require('node:fs');
+      const { PrismaClient } = require('./generated/prisma');
+      const { eventId, targetId } = JSON.parse(readFileSync(0, 'utf8'));
+      if (typeof eventId !== 'string' || !/^[0-9a-f-]{36}$/i.test(eventId) ||
+          typeof targetId !== 'string' || !/^m8-[0-9a-f-]{36}$/i.test(targetId)) {
+        throw new Error('Invalid isolated replay IDs');
+      }
+      const prisma = new PrismaClient();
+      (async () => {
+        try {
+          const result = await prisma.marketplaceOutboxEvent.updateMany({
+            where: { eventId, type: 'proposal.created', publishedAt: { not: null },
+              payload: { path: ['targetListingId'], equals: targetId } },
+            data: { publishedAt: null },
+          });
+          if (result.count !== 1) throw new Error('Expected exactly one isolated replay row');
+        } finally {
+          await prisma.$disconnect();
+        }
+      })().catch(() => { process.stderr.write('Isolated replay failed\\n'); process.exitCode = 1; });
+    `,
+  ], { input: JSON.stringify({ eventId: event.eventId, targetId: listingId }),
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: 60000 });
+
+  let duplicateObserved = false;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const row = creationSnapshot(listingId).events[0];
+    const logs = execFileSync('/usr/bin/docker', [
+      'compose', '--project-name', 'projet-indiv26-m6-ci', '-f', 'compose.yaml',
+      'logs', '--no-color', '--tail=200', 'notification-service',
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 60000 });
+    if (row?.publishedAt && row.attempts > published.attempts &&
+        logs.includes('Duplicate RabbitMQ event ignored: ' + event.eventId)) {
+      duplicateObserved = true;
+      break;
+    }
+    await delay(500);
+  }
+  assert.ok(duplicateObserved, 'Consumer must actually receive and ignore the replay');
+  const inbox = await request(notification, '/notifications/recent', {}, 200);
+  assert.equal(inbox.filter(item => item.event?.eventId === event.eventId).length, 1);
+  info('J05.2 proposal.created: real outbox replay and inbox deduplication: PASS');
+}
+
 async function createDuringBrokerOutage(requester, owner) {
   assertOutboxLab();
   let proposal;
@@ -239,6 +293,7 @@ async function createDuringBrokerOutage(requester, owner) {
   }
   assert.ok(recovered, 'Committed proposal.created must recover after broker restart');
   info('J05.2 proposal.created: real broker outage, pending outbox, stable ID and eventual inbox: PASS');
+  await verifyCreationReplay(event);
   return proposal;
 }
 
