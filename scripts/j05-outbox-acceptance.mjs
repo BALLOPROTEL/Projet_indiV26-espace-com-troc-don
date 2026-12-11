@@ -134,11 +134,12 @@ export function createOutboxAcceptanceChecks({
     try {
       docker(['stop', 'rabbitmq'], { stdio: 'inherit' });
       const outcomes = await Promise.all([call(gateway, route, options), call(gateway, route, options)]);
-      assert.deepEqual(outcomes.map(result => result.status).sort(), [201, 409]);
+      assert.deepEqual(outcomes.map(result => result.status).sort((left, right) => left - right), [201, 409]);
       transaction = outcomes.find(result => result.status === 201).body;
       const saved = snapshot();
-      assert.deepEqual(saved.proposals.map(item => [item.id, item.status]).sort(),
-        [[proposal.id, 'ACCEPTED'], [competitor.id, 'REJECTED']].sort());
+      assert.equal(saved.proposals.length, 2);
+      assert.deepEqual(Object.fromEntries(saved.proposals.map(item => [item.id, item.status])),
+        { [proposal.id]: 'ACCEPTED', [competitor.id]: 'REJECTED' });
       assert.equal(saved.transactions.length, 1);
       assert.equal(saved.transactions[0].id, transaction.id);
       assert.equal(saved.transactions[0].proposalId, proposal.id);
