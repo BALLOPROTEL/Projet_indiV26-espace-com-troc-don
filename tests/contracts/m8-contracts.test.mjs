@@ -13,6 +13,7 @@ const contracts = [
   ['/api/listings/me', 'catalog', '/listings/me'],
   ['/api/listings/abc-123/images', 'catalog', '/listings/abc-123/images'],
   ['/api/moderation/listings/abc-123/approve', 'catalog', '/moderation/listings/abc-123/approve'],
+  ['/api/moderation/listings/abc-123/decisions', 'catalog', '/moderation/listings/abc-123/decisions'],
   ['/api/proposals', 'marketplace', '/proposals'],
   ['/api/proposals/me', 'marketplace', '/proposals/me'],
   ['/api/proposals/abc-123/accept', 'marketplace', '/proposals/abc-123/accept'],
