@@ -1,13 +1,12 @@
 import {
+  BadRequestException,
   Body,
   Controller,
-  DefaultValuePipe,
   Get,
   Header,
   HttpCode,
   HttpStatus,
   Param,
-  ParseIntPipe,
   Post,
   Query,
   Req,
@@ -53,9 +52,17 @@ export class ModerationController {
   @ApiOperation({ summary: 'Consulter les décisions de modération d’une annonce' })
   findDecisions(
     @Param('id') id: string,
-    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @Query('limit') limit: unknown,
   ) {
-    return this.listings.findModerationDecisions(id, limit);
+    // Keep the raw query value: global numeric transformation can turn invalid
+    // input into NaN before a default pipe sees it. Only absence gets a default.
+    if (limit === undefined) {
+      return this.listings.findModerationDecisions(id, 50);
+    }
+    if (typeof limit !== 'string' || !/^[0-9]{1,3}$/.test(limit)) {
+      throw new BadRequestException('Audit limit must be an integer between 1 and 100');
+    }
+    return this.listings.findModerationDecisions(id, Number(limit));
   }
 
   @Post(':id/approve')
