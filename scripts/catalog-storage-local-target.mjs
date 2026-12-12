@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 const projectPattern = /^simp03-storage-[a-f0-9]{24}$/;
 const databaseUrl = 'postgresql://app:app_local_change_me@127.0.0.1:55443/simp03_storage_local?schema=catalog';
 const targets = [
-  { service: 'postgres', image: 'postgres:16-alpine', port: '5432/tcp', hostPort: '55443', mount: '/var/lib/postgresql/data', volume: 'projet_indiv26_pgdata' },
+  { service: 'postgres', image: 'projet-indiv26-postgres:sec03-local', port: '5432/tcp', hostPort: '55443', mount: '/var/lib/postgresql/data', volume: 'projet_indiv26_pgdata' },
   { service: 'minio', image: 'projet-indiv26-minio:lot9b-local', port: '9000/tcp', hostPort: '19100', mount: '/data', volume: 'projet_indiv26_minio_data' },
 ];
 

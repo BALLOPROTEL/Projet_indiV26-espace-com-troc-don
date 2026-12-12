@@ -68,6 +68,7 @@ build_image projet-indiv26-web:m7-local \
   --build-arg API_INTERNAL_URL=http://gateway:3000 \
   -f apps/web/Dockerfile
 
+build_image projet-indiv26-postgres:sec03-local -f infra/postgres/Dockerfile
 build_image projet-indiv26-rabbitmq:sec03-local -f infra/rabbitmq/Dockerfile
 build_image projet-indiv26-keycloak:m7-local -f infra/keycloak/Dockerfile.k8s
 build_image projet-indiv26-minio:lot9b-local -f infra/minio/Dockerfile.server

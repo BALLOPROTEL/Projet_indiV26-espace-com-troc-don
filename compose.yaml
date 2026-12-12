@@ -1,6 +1,9 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    build:
+      context: .
+      dockerfile: infra/postgres/Dockerfile
+    image: projet-indiv26-postgres:sec03-local
     restart: unless-stopped
     environment:
       POSTGRES_DB: projet_indiv26

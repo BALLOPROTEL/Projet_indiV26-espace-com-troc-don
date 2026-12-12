@@ -10,7 +10,7 @@ mkdir -p "$out"
 ref="sec03-ci:${MATRIX_NAME}"
 if [[ -n "${DOCKERFILE:-}" && -z "${UPSTREAM_IMAGE:-}" ]]; then
   case "$DOCKERFILE" in
-    infra/rabbitmq/Dockerfile|infra/keycloak/Dockerfile.k8s|infra/minio/Dockerfile.server|infra/minio/Dockerfile.mc-bootstrap|tests/load/Dockerfile.jmeter) ;;
+    infra/postgres/Dockerfile|infra/rabbitmq/Dockerfile|infra/keycloak/Dockerfile.k8s|infra/minio/Dockerfile.server|infra/minio/Dockerfile.mc-bootstrap|tests/load/Dockerfile.jmeter) ;;
     *) echo "[FAIL] Unexpected infrastructure build recipe" >&2; exit 1;;
   esac
   docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" -f "$DOCKERFILE" -t "$ref" .
