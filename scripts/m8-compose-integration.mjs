@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { verifyBusinessRbac } from './simp-business-rbac.mjs';
+import { verifyBusinessRbac, verifyModerationAuditRbac } from './simp-business-rbac.mjs';
 import { verifyCommerceCoherence } from './j006-commerce-coherence.mjs';
 import { createOutboxCreationChecks } from './j05-outbox-creation.mjs';
 import { createOutboxAcceptanceChecks } from './j05-outbox-acceptance.mjs';
@@ -623,6 +623,8 @@ async function run() {
   info('Two approved donation listings seeded in isolated Catalog DB');
   await verifyBusinessRbac({ request: request.bind(null, gateway), requester, owner, admin, seededIds: [listingId, transientId] });
   info('SIMP-01 business RBAC: HTTP 401/403/200 and seeded listing ownership: PASS');
+  await verifyModerationAuditRbac({ request: request.bind(null, gateway), requester, owner, admin, seededIds: [listingId, transientId], suffix: listingId });
+  info('J05.3 real JWT moderation audit: forged actor and blank reason refused, exact JWT sub, ADMIN/MODERATOR and object isolation: PASS');
 
   const unauth = await request(catalog, '/internal/listings/' + listingId, {}, 401);
   assert.ok(unauth);
