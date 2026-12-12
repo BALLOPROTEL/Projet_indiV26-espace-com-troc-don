@@ -33,7 +33,7 @@ cleanup() {
       docker inspect --format '{{.Name}} state={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} {{if .State.Health}}health={{.State.Health.Status}}{{end}}' "$container_id" || true
     done < <(docker compose -f compose.yaml ps -aq 2>/dev/null || true)
     echo "[DIAG] Gateway health HTTP status (no response body)"
-    curl --silent --output /dev/null --max-time 5 --write-out '%{http_code}\n' "http://127.0.0.1:${GATEWAY_HOST_PORT}/health" || true
+    curl --silent --output /dev/null --max-time 5 --write-out '%{http_code}\n' "http://127.0.0.1:${GATEWAY_HOST_PORT}/api/health/ready" || true
   fi
   docker compose -f compose.yaml down -v --remove-orphans >/dev/null 2>&1 || true
   if [[ -n "${requester_realm}" ]]; then
