@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
-import { verifyListingRejections } from './simp-listing-rejections.mjs';
+import { verifyListingRejections, verifyPublicationBoundaries } from './simp-listing-rejections.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'Never run the media test outside disposable CI Compose');
@@ -203,6 +203,8 @@ async function run() {
   console.log('[LOT9B-F] PART A: 3 enriched listings, 15 PNGs, 5 trade wishes, RBAC: PASS');
   await verifyListingRejections({ http, owner: requester, moderator, picture, suffix: randomUUID() });
   console.log('[SIMP-03] Listing HTTP 401/400/409 and persisted private rejection: PASS');
+  await verifyPublicationBoundaries({ http, owner: requester, moderator, picture, suffix: randomUUID() });
+  console.log('[J05.4] DON/TROC 5–8 images, TROC 5–10 wishes, invalid bounds and ownership, unchanged metadata/bytes and private/public publication: PASS');
   console.log('[LOT9B-F] Full Chrome create/upload/moderate workflow remains to certify');
 }
 
