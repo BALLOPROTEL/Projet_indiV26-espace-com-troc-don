@@ -31,6 +31,14 @@ export function verifyPrivacyResult(before,after,member,admin,contactId){
   same(c.favorites,[],'Favorites remain');
   assert.equal(c.objectExists,false);
   same(c.control,before.catalog.control,'Unrelated listing changed');
+  assert.equal(before.catalog.decisions.length,3,'Expected three synthetic audit decisions');
+  assert.equal(c.decisions.length,3,'Audit history must survive anonymization');
+  for(const previous of before.catalog.decisions){
+    const affectedActor=previous.actorId===member.sub;
+    const affectedListing=previous.listingId===before.catalog.listing.id;
+    const expected={...previous,actorId:affectedActor?ledger.catalogReplacementId:previous.actorId,reasonText:affectedActor||affectedListing?null:previous.reasonText};
+    same(c.decisions.find(row=>row.id===previous.id),expected,'Audit redaction or unrelated history mismatch: '+previous.id);
+  }
   assert.equal(m.proposal.requesterId,ledger.marketplaceReplacementId);
   assert.equal(m.proposal.message,null);
   assert.equal(m.transaction.requesterId,ledger.marketplaceReplacementId);
@@ -97,6 +105,7 @@ export async function runJ007Privacy({projectName,base,gateway,member,admin,othe
   await execute(row);
   const after=fixture.snapshot();
   verifyPrivacyResult(before,after,member,admin,row.id);
+  console.log('[J05.3] Real privacy execution redacts audit actor and owned listing reasons, preserves decision history and unrelated audit: PASS');
   await fixture.replayAfterPurge(before.notification.target.event);
   const finalContacts=await read(admin,path);
   const closed=finalContacts.find(c=>c.id===row.id);
