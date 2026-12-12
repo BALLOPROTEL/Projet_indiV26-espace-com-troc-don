@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runKeycloakDesktopChecks } from './m9-keycloak-desktop.mjs';
+import { serializeJuryReport } from './jury-report.mjs';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
 import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters, runExchangePagination } from './j00-public-navigation.mjs';
@@ -1685,7 +1686,7 @@ async function runJuryFinalBrowserJourneys() {
     true, 'USER must be denied from the ADMIN dashboard');
   await journeyScreenshot('jury-user-admin-denied');
 
-  const report = {
+  const report = serializeJuryReport({
     sha: process.env.GITHUB_SHA ?? null,
     readiness: manifest.readiness,
     listings: {
@@ -1699,16 +1700,8 @@ async function runJuryFinalBrowserJourneys() {
       donationAccepted: browserFindProposal(outgoing, shelf.id, 'ACCEPTED').id,
       tradeAccepted: browserFindProposal(outgoing, bag.id, 'ACCEPTED').id,
     },
-    outcomes: {
-      donationRejected: 'REJECTED',
-      donationAccepted: 'COMPLETED',
-      trade: 'COMPLETED',
-      adminRbac: 'PASS',
-      media: '20/20 byte-identical after browser upload',
-      notificationRejectedUnique: 'PASS',
-    },
-  };
-  writeFileSync(join(output, 'jury-final-report.json'), JSON.stringify(report, null, 2) + '\n');
+  });
+  writeFileSync(join(output, 'jury-final-report.json'), report);
   console.log('[JURY FINAL] Real Chrome: 4 listings, 20 authorized media, DON reject, DON complete, TROC complete, ADMIN/USER RBAC: PASS');
 }
 

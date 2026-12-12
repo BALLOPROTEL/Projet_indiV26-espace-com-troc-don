@@ -139,6 +139,17 @@ jobs:
             --test-reporter-destination=reports/sonar/m9-keycloak-desktop.lcov \
             scripts/m9-keycloak-desktop.test.mjs
           cat reports/sonar/m9-keycloak-desktop.lcov >> reports/sonar/tools.lcov
+      - name: Test jury evidence contract and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/jury-report.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/jury-report.lcov \
+            scripts/jury-report.test.mjs
+          cat reports/sonar/jury-report.lcov >> reports/sonar/tools.lcov
       - name: Test J00 browser orchestration and measure tooling coverage
         run: |
           set -euo pipefail
