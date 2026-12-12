@@ -25,10 +25,11 @@ describe('ListingsService', () => {
     updateMany: jest.fn(),
   };
 
-  const auditApi = { create: jest.fn() };
+  const auditApi = { create: jest.fn(), findMany: jest.fn() };
   const tx = { listing: listingApi, moderationDecision: auditApi };
   const prisma = {
     listing: listingApi,
+    moderationDecision: auditApi,
     $transaction: jest.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
   } as unknown as PrismaService;
 
@@ -89,6 +90,31 @@ describe('ListingsService', () => {
     listingApi.updateMany.mockResolvedValue({
       count: 1,
     });
+  });
+
+  it('reads only the requested listing audit with a bounded stable descending order', async () => {
+    const decisions = [{ id: 'decision-1', listingId: 'listing-1' }];
+    auditApi.findMany.mockResolvedValue(decisions);
+    await expect(service.findModerationDecisions('listing-1')).resolves.toEqual(decisions);
+    expect(auditApi.findMany).toHaveBeenCalledWith({
+      where: { listingId: 'listing-1' },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: {
+        id: true, listingId: true, reportId: true, actorId: true,
+        occurredAt: true, action: true, beforeState: true, afterState: true,
+        reasonCode: true, reasonText: true, reviewedUpdatedAt: true,
+      },
+    });
+    service.findModerationDecisions('listing-2', 100);
+    expect(auditApi.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { listingId: 'listing-2' }, take: 100,
+    }));
+  });
+
+  it.each([0, -1, 101, 2.5, Number.NaN])('rejects invalid audit limit %s before DB access', limit => {
+    expect(() => service.findModerationDecisions('listing-1', limit)).toThrow(BadRequestException);
+    expect(auditApi.findMany).not.toHaveBeenCalled();
   });
 
   it('creates a TRADE listing with normalized wishes as PENDING', async () => {
