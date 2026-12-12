@@ -42,6 +42,23 @@ export async function verifyHistoricalNotificationReplay(p,x,load){
   return true;
 }
 
+// Synthetic historical decisions: the subject may have had a former
+// moderation role. No real account history is created or inferred.
+export async function seedAuditPrivacy(p,x){
+  const revision=new Date('2026-01-01T00:00:00.000Z');
+  const common={action:'REJECT',beforeState:'PENDING',afterState:'REJECTED',reasonCode:'MODERATOR_REJECTION',reviewedUpdatedAt:revision};
+  await p.moderationDecision.createMany({data:[
+    {...common,id:x.listing+'-audit-owner',listingId:x.listing,actorId:x.other,reasonText:'Synthetic owned listing reason'},
+    {...common,id:x.listing+'-audit-actor',listingId:x.control,actorId:x.user,reasonText:'Synthetic former actor reason'},
+    {...common,id:x.listing+'-audit-control',listingId:x.control,actorId:x.other,reasonText:'Preserve unrelated audit reason'},
+  ]});
+  return true;
+}
+
+export async function readAuditPrivacy(p,x){
+  return p.moderationDecision.findMany({where:{id:{in:[x.listing+'-audit-owner',x.listing+'-audit-actor',x.listing+'-audit-control']}},orderBy:{id:'asc'}});
+}
+
 export function createPrivacyFixture({projectName,base,gateway,issuer,member,other,png,runCommand=spawnSync}){
   for(const origin of [base,gateway,issuer])assertShopTarget(projectName,origin);
   assert.equal(member.username,'demo-privacy-j007');
@@ -71,6 +88,7 @@ export function createPrivacyFixture({projectName,base,gateway,issuer,member,oth
       await p.listingFavorite.createMany({data:[{userId:x.user,listingId:x.control},{userId:x.other,listingId:x.listing}]});
       return true;
     });
+    exec('catalog-service',seedAuditPrivacy);
     exec('marketplace-service',async(p,x)=>{
       await p.proposal.create({data:{id:x.proposal,targetListingId:x.control,requesterId:x.user,type:'DONATION_REQUEST',status:'ACCEPTED',message:'Synthetic private proposal'}});
       await p.marketplaceTransaction.create({data:{id:x.transaction,proposalId:x.proposal,targetListingId:x.control,ownerId:x.other,requesterId:x.user,status:'COMPLETED'}});
@@ -99,7 +117,8 @@ export function createPrivacyFixture({projectName,base,gateway,issuer,member,oth
     const marketplace=exec('marketplace-service',async(p,x)=>({proposal:await p.proposal.findUnique({where:{id:x.proposal}}),transaction:await p.marketplaceTransaction.findUnique({where:{id:x.transaction}}),conversation:await p.conversation.findUnique({where:{id:x.conversation},include:{messages:{orderBy:{id:'asc'}}}})}));
     const commerce=exec('commerce-service',async(p,x)=>({cart:await p.cart.findUnique({where:{id:x.cart},include:{items:true}}),order:await p.order.findUnique({where:{id:x.order},include:{items:true}})}));
     const notification=exec('notification-service',async(p,x)=>({target:await p.notificationEvent.findUnique({where:{eventId:x.event}}),control:await p.notificationEvent.findUnique({where:{eventId:x.controlEvent}})}));
-    return {catalog,marketplace,commerce,notification};
+    const decisions=exec('catalog-service',readAuditPrivacy);
+    return {catalog:{...catalog,decisions},marketplace,commerce,notification};
   }
   function guard(stage){
     if(stage==='marketplace'){
