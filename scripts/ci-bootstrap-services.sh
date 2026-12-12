@@ -25,12 +25,14 @@ docker run --detach --rm --name bootstrap-ci-postgres \
   --health-interval 5s --health-timeout 3s --health-retries 10 \
   postgres:16-alpine
 
+docker build --pull -f infra/rabbitmq/Dockerfile -t projet-indiv26-rabbitmq:sec03-local .
+
 docker run --detach --rm --name bootstrap-ci-rabbitmq \
   --publish 127.0.0.1:5672:5672 \
   --publish 127.0.0.1:15672:15672 \
   --health-cmd 'rabbitmq-diagnostics -q ping' \
   --health-interval 5s --health-timeout 5s --health-retries 20 \
-  rabbitmq:4.1-management-alpine
+  projet-indiv26-rabbitmq:sec03-local
 
 for name in bootstrap-ci-postgres bootstrap-ci-rabbitmq; do
   ready=false

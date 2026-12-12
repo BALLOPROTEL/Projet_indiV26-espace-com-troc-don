@@ -13,6 +13,7 @@ M7_APPLICATION_IMAGES=(
   projet-indiv26-web:m7-local
 )
 M7_INFRASTRUCTURE_IMAGES=(
+  projet-indiv26-rabbitmq:sec03-local
   projet-indiv26-keycloak:m7-local
   projet-indiv26-minio:lot9b-local
   projet-indiv26-minio-bootstrap:lot9b-local

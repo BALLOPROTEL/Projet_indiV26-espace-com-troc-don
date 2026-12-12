@@ -17,7 +17,10 @@ services:
       retries: 20
 
   rabbitmq:
-    image: rabbitmq:4.1-management-alpine
+    build:
+      context: .
+      dockerfile: infra/rabbitmq/Dockerfile
+    image: projet-indiv26-rabbitmq:sec03-local
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: app
