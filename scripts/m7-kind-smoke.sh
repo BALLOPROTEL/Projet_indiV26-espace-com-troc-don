@@ -137,6 +137,12 @@ kubectl -n projet-indiv26 create secret generic rabbitmq-credentials \
 
 M7_SKIP_OBSERVABILITY=true bash scripts/m7-k8s-apply.sh
 
+# A fresh PVC must be usable by the upstream entrypoint, and PostgreSQL PID 1
+# must be non-root after initialization. This does not mutate any existing PVC.
+postgres_uid="$(kubectl -n projet-indiv26 exec deployment/postgres -- awk '/^Uid:/ {print $2}' /proc/1/status)"
+test "${postgres_uid}" = 70
+echo "SEC-03 Kind PostgreSQL fresh PVC and non-root PID 1: PASS"
+
 legacy_resources="$(kubectl -n projet-indiv26 get deployment/legacy-api service/legacy-api job/legacy-migrate --ignore-not-found -o name)"
 test -z "${legacy_resources}"
 echo "SIMP-02 Kind: no Legacy workload or migration job: PASS"

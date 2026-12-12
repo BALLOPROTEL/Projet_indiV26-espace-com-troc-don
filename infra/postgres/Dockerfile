@@ -21,4 +21,5 @@ RUN gosu --version \
 # PostgreSQL Alpine uses UID/GID 70; keep the existing PGDATA and named-volume layout.
 RUN test "$(id -u postgres):$(id -g postgres)" = 70:70 \
     && test "$(stat -c '%u:%g' "$PGDATA")" = 70:70
-USER 70:70
+# Retain the upstream default entrypoint user: it prepares a fresh mounted
+# PGDATA directory, then execs gosu postgres. The database itself runs as 70:70.
