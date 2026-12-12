@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Script } from 'node:vm';
-import { createPrivacyFixture, verifyHistoricalNotificationReplay } from './j007-privacy-fixture.mjs';
+import { createPrivacyFixture, verifyHistoricalNotificationReplay, seedAuditPrivacy, readAuditPrivacy } from './j007-privacy-fixture.mjs';
 
 const member={sub:'00000000-0000-4000-8000-000000000001',username:'demo-privacy-j007',roles:['USER']};
 const other={sub:'00000000-0000-4000-8000-000000000002',username:'demo-user',roles:['USER']};
@@ -37,17 +37,17 @@ test('fixture commands remain local, isolated and scoped to their generated iden
   assert.throws(()=>fixture.bindContact('bad/id'));
   fixture.bindContact('synthetic-contact');
   fixture.seed();
-  assert.deepEqual(calls.map(c=>c.service),['catalog-service','marketplace-service','commerce-service','notification-service']);
+  assert.deepEqual(calls.map(c=>c.service),['catalog-service','catalog-service','marketplace-service','commerce-service','notification-service']);
   assert.ok(calls.every(c=>c.source.includes(fixture.listing)&&c.source.includes(fixture.image)));
   assert.ok(calls[0].source.includes('PutObjectCommand'));
   const snapshot=fixture.snapshot();
-  assert.deepEqual(snapshot,{catalog:{service:'catalog-service'},marketplace:{service:'marketplace-service'},commerce:{service:'commerce-service'},notification:{service:'notification-service'}});
-  assert.ok(calls[4].source.includes('HeadObjectCommand')&&calls[4].source.includes('synthetic-contact'));
+  assert.deepEqual(snapshot,{catalog:{service:'catalog-service',decisions:{service:'catalog-service'}},marketplace:{service:'marketplace-service'},commerce:{service:'commerce-service'},notification:{service:'notification-service'}});
+  assert.ok(calls[5].source.includes('HeadObjectCommand')&&calls[5].source.includes('synthetic-contact'));
   fixture.guard('marketplace');
   fixture.guard('commerce');
   fixture.guard('ready');
-  assert.deepEqual(calls.slice(8).map(c=>c.service),['catalog-service','marketplace-service','marketplace-service','commerce-service','commerce-service']);
-  assert.ok(calls[9].source.includes('IN_PROGRESS')&&calls[11].source.includes('AWAITING_PAYMENT')&&calls[12].source.includes('CANCELLED'));
+  assert.deepEqual(calls.slice(10).map(c=>c.service),['catalog-service','marketplace-service','marketplace-service','commerce-service','commerce-service']);
+  assert.ok(calls[11].source.includes('IN_PROGRESS')&&calls[13].source.includes('AWAITING_PAYMENT')&&calls[14].source.includes('CANCELLED'));
   assert.throws(()=>fixture.guard('unknown'));
 });
 test('failed local command is fatal and prevents subsequent mutations',()=>{
@@ -154,4 +154,21 @@ test('the replay operation fails on a restored historic identity and closes both
   const failed=historicalReplayDoubles({publishFailure:true});
   await assert.rejects(verifyHistoricalNotificationReplay(failed.p,failed.x,failed.load),/broker failed/);
   assert.deepEqual(failed.calls.slice(-2),[['channel close'],['connection close']]);
+});
+
+test('audit fixture inserts three synthetic scoped records and reads exactly their IDs',async()=>{
+  const x={listing:'fixture-owned',control:'fixture-control',user:member.sub,other:other.sub};
+  let rows;
+  const p={moderationDecision:{
+    createMany:async({data})=>{rows=data;},
+    findMany:async({where,orderBy})=>{
+      assert.deepEqual(orderBy,{id:'asc'});
+      assert.deepEqual(where.id.in,['fixture-owned-audit-owner','fixture-owned-audit-actor','fixture-owned-audit-control']);
+      return rows;
+    }
+  }};
+  assert.equal(await seedAuditPrivacy(p,x),true);
+  assert.deepEqual(rows.map(r=>[r.listingId,r.actorId]),[[x.listing,x.other],[x.control,x.user],[x.control,x.other]]);
+  assert.ok(rows.every(r=>r.reasonText&&r.action==='REJECT'&&r.reviewedUpdatedAt instanceof Date));
+  assert.deepEqual(await readAuditPrivacy(p,x),rows);
 });
