@@ -106,7 +106,9 @@ export async function runJ007Privacy({projectName,base,gateway,member,admin,othe
   const after=fixture.snapshot();
   verifyPrivacyResult(before,after,member,admin,row.id);
   console.log('[J05.3] Real privacy execution redacts audit actor and owned listing reasons, preserves decision history and unrelated audit: PASS');
+  console.log('[J00.7 privacy] Replay historical notification after purge');
   await fixture.replayAfterPurge(before.notification.target.event);
+  console.log('[J00.7 privacy] Read final ADMIN contact list');
   const finalContacts=await read(admin,path);
   const closed=finalContacts.find(c=>c.id===row.id);
   assert.equal(closed.status,'CLOSED');
@@ -115,13 +117,17 @@ export async function runJ007Privacy({projectName,base,gateway,member,admin,othe
   assert.equal(closed.email,null);
   assert.equal(closed.message,redacted);
   same(finalContacts.filter(c=>c.id!==row.id),contacts.filter(c=>c.id!==row.id),'Unrelated contact changed');
+  console.log('[J00.7 privacy] Verify removed listing returns 404');
   await request(null,'/api/listings/'+fixture.listing,'GET',404);
+  console.log('[J00.7 privacy] Verify removed media returns 404');
   await request(null,'/api/listings/'+fixture.listing+'/images/'+fixture.image+'/content','GET',404);
+  console.log('[J00.7 privacy] Verify idempotent ADMIN replay');
   const replay=await request(admin,endpoint,'POST',201);
   assert.equal(replay.alreadyCompleted,true);
   assert.equal(replay.identityDeletionRequired,false);
   same(replay.execution,after.catalog.ledger,'Replay ledger changed');
   same(fixture.snapshot(),after,'Replay mutated fixtures');
+  console.log('[J00.7 privacy] Verify final contacts unchanged');
   same(await read(admin,path),finalContacts,'Replay mutated contacts');
   await screenshot('j007-privacy-closed');
   console.log('[J00.7 Chrome] Dedicated privacy USER, three preflight refusals without mutation, ADMIN confirmation, four domains and MinIO cleanup, stable replay and unrelated controls: PASS');

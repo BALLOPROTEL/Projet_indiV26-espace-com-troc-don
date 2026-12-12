@@ -22,6 +22,19 @@ requester_realm=""
 compose_args=(-f compose.yaml)
 
 cleanup() {
+  local exit_status=$?
+  # Collect only container state, not logs, environment or credentials.
+  # The workflow-level failure diagnostic runs after this isolated stack is gone.
+  if [[ "$exit_status" != 0 && "${GITHUB_ACTIONS:-false}" == true ]]; then
+    echo "[DIAG] Isolated Compose container state before cleanup"
+    local container_id
+    while IFS= read -r container_id; do
+      [[ "$container_id" =~ ^[0-9a-f]{12,64}$ ]] || continue
+      docker inspect --format '{{.Name}} state={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} {{if .State.Health}}health={{.State.Health.Status}}{{end}}' "$container_id" || true
+    done < <(docker compose -f compose.yaml ps -aq 2>/dev/null || true)
+    echo "[DIAG] Gateway health HTTP status (no response body)"
+    curl --silent --output /dev/null --max-time 5 --write-out '%{http_code}\n' "http://127.0.0.1:${GATEWAY_HOST_PORT}/api/health/ready" || true
+  fi
   docker compose -f compose.yaml down -v --remove-orphans >/dev/null 2>&1 || true
   if [[ -n "${requester_realm}" ]]; then
     rm -f -- "${requester_realm}"

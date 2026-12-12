@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkJuryKeycloakActors, validateAdminEndpoint } from './jury-keycloak-preflight.mjs';
+import { authorizeJuryActors, checkJuryKeycloakActors, validateAdminEndpoint } from './jury-keycloak-preflight.mjs';
 
 const plan = () => ({ actors: {
   memberOwner: 'demo-user', memberRequester: 'demo-requester',
@@ -218,5 +218,67 @@ test('each supported local origin must report its exact issuer before bearer tok
     assert.equal(fake.calls[0].config.headers.Authorization, undefined);
     assert.ok(fake.calls.every(call => new URL(call.url).origin === root &&
       call.config.redirect === 'error'));
+  }
+});
+
+test('operator explicitly authorizes only the four manifest-matching identities', () => {
+  const manifest = plan();
+  const supplied = { ...manifest.actors, secret: 'do-not-copy' };
+  const authorized = authorizeJuryActors(manifest, supplied);
+  assert.deepEqual(authorized, plan());
+  assert.notEqual(authorized.actors, manifest.actors);
+  assert.notEqual(authorized.actors, supplied);
+  assert.ok(!JSON.stringify(authorized).includes('do-not-copy'));
+  supplied.memberOwner = 'changed-after-authorization';
+  assert.equal(authorized.actors.memberOwner, 'demo-user');
+});
+
+test('rejects missing, mismatched, invalid and duplicate explicit identities', () => {
+  for (const key of Object.keys(plan().actors)) {
+    for (const bad of [undefined, null, {}, 123, '', 'pending', 'x'.repeat(256), 'demo\nuser', 'demo\u0000user', 'different-user']) {
+      const manifest = plan();
+      const explicit = { ...manifest.actors, [key]: bad };
+      assert.throws(() => authorizeJuryActors(manifest, explicit), /authorized jury identity/);
+    }
+  }
+  const manifest = plan();
+  manifest.actors.memberRequester = 'DEMO-USER';
+  assert.throws(() => authorizeJuryActors(manifest, manifest.actors), /Duplicate/);
+  const accented = plan();
+  accented.actors.memberOwner = 'séydou@example.test';
+  assert.equal(authorizeJuryActors(accented, accented.actors).actors.memberOwner, 'séydou@example.test');
+});
+
+test('invalid usernames are rejected before any request', async () => {
+  for (const bad of ['x'.repeat(256), 'demo\nuser', 'demo\u0000user']) {
+    const manifest = plan(); manifest.actors.memberOwner = bad;
+    const fake = fakeKeycloak();
+    const result = await checkJuryKeycloakActors(manifest, {
+      baseUrl: 'http://127.0.0.1:8081', token: 'test', fetchImpl: fake.fetchImpl,
+    });
+    assert.equal(result.checked, 0);
+    assert.equal(fake.calls.length, 0);
+  }
+});
+
+test('rejects malformed returned user ids without requesting role mappings', async () => {
+  for (const invalid of [{}, 123, '', 'x'.repeat(256), 'demo\nuser']) {
+    const calls = [];
+    const result = await checkJuryKeycloakActors(plan(), {
+      baseUrl: 'http://127.0.0.1:8081', token: 'test',
+      fetchImpl: async (url, config) => {
+        calls.push(url);
+        if (url.endsWith('openid-configuration')) return {
+          ok: true, json: async () => ({ issuer: 'http://127.0.0.1:8081/realms/projet-indiv26' }),
+        };
+        assert.ok(!url.includes('role-mappings'));
+        return { ok: true, json: async () => [{
+          username: new URL(url).searchParams.get('username'), id: invalid, enabled: true,
+        }] };
+      },
+    });
+    assert.equal(result.checked, 0);
+    assert.equal(result.errors.length, 4);
+    assert.equal(calls.length, 5);
   }
 });

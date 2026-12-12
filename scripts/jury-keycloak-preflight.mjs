@@ -12,7 +12,30 @@ const EXPECTED = {
   moderator: 'MODERATOR',
   admin: 'ADMIN',
 };
-const asActor = value => typeof value === 'string' ? value.trim() : '';
+// Limit outbound identity data to a username, not arbitrary local file content.
+const asActor = value => {
+  if (typeof value !== 'string' || value.length > 255 || /[\p{C}\p{Zl}\p{Zp}]/u.test(value)) return '';
+  const name = value.trim();
+  return name && name.toLowerCase() !== 'pending' ? name : '';
+};
+
+// The manifest is a consistency check, not authorization to disclose file data.
+// Only the four explicitly supplied operator values can become request inputs.
+export function authorizeJuryActors(manifest, explicitActors) {
+  const actors = {};
+  const seen = new Set();
+  for (const key of Object.keys(EXPECTED)) {
+    const name = asActor(explicitActors?.[key]);
+    if (!name || name !== asActor(manifest?.actors?.[key])) {
+      throw new Error('Missing or mismatched explicitly authorized jury identity: ' + key);
+    }
+    const normalized = name.toLocaleLowerCase('en');
+    if (seen.has(normalized)) throw new Error('Duplicate explicitly authorized jury identity');
+    seen.add(normalized);
+    actors[key] = name;
+  }
+  return { actors };
+}
 
 // Never accept arbitrary remote HTTPS destinations with an Admin bearer token.
 // Access a VERIFIED disposable Keycloak by running in that sandbox, or establish
@@ -42,7 +65,7 @@ export async function checkJuryKeycloakActors(plan, {
   const seen = new Set();
   for (const key of Object.keys(EXPECTED)) {
     const name = asActor(members[key]);
-    if (!name || name.toLowerCase() === 'pending') {
+    if (!name) {
       errors.push('Missing real identity for ' + key);
       continue;
     }
@@ -94,7 +117,8 @@ export async function checkJuryKeycloakActors(plan, {
         encodeURIComponent(name) + '&exact=true', key);
       const user = Array.isArray(matches) &&
         matches.find(u => u?.username?.toLocaleLowerCase('en') === name.toLocaleLowerCase('en'));
-      if (!user?.id || user.enabled !== true) {
+      if (typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
+          /[\p{C}\p{Zl}\p{Zp}]/u.test(user.id) || user.enabled !== true) {
         errors.push('User does not exist or is disabled: ' + key);
         continue;
       }
@@ -132,7 +156,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (process.env.JURY_ENVIRONMENT_CONFIRMED !== 'isolated') {
       throw new Error('Set JURY_ENVIRONMENT_CONFIRMED=isolated only after verifying the sandbox');
     }
-    const plan = JSON.parse(readFileSync(join(repo, 'demo/jury/manifest.json'), 'utf8'));
+    const manifest = JSON.parse(readFileSync(join(repo, 'demo/jury/manifest.json'), 'utf8'));
+    const plan = authorizeJuryActors(manifest, {
+      memberOwner: process.env.JURY_ACTOR_MEMBER_OWNER,
+      memberRequester: process.env.JURY_ACTOR_MEMBER_REQUESTER,
+      moderator: process.env.JURY_ACTOR_MODERATOR,
+      admin: process.env.JURY_ACTOR_ADMIN,
+    });
     const result = await checkJuryKeycloakActors(plan, {
       baseUrl: process.env.JURY_KEYCLOAK_BASE_URL,
       realm: process.env.JURY_KEYCLOAK_REALM || 'projet-indiv26',
@@ -144,7 +174,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       ' (' + result.checked + '/4 role-checked identities)');
     if (result.errors.length) process.exitCode = 1;
   } catch {
-    console.error('Jury Keycloak preflight blocked: verify isolated target and inputs.');
+    console.error('Jury Keycloak preflight blocked: verify isolated target and explicitly supply all four JURY_ACTOR_* identities matching the manifest.');
     process.exitCode = 1;
   }
 }
