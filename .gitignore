@@ -10,6 +10,8 @@ out/
 coverage/
 apps/catalog-service/generated/prisma/
 apps/marketplace-service/generated/prisma/
+apps/commerce-service/generated/prisma/
+apps/notification-service/generated/prisma/
 
 # Environment / secrets
 # Defense in depth: never stage ephemeral Keycloak exports with credentials.

@@ -120,11 +120,20 @@ test('rejects any non-loopback URL, wrong port, credentials, URL paths and HTTPS
     'http://127.0.0.1:8081/#fragment',
     'http://user:pass@127.0.0.1:8081',
     'javascript:alert(1)',
-  ]) assert.throws(() => validateAdminEndpoint(value), value);
+    'http://127.1:8081',
+    'http://2130706433:8081',
+    'http://127.0.0.1:8081/admin/..',
+    'http://127.0.0.1:8081/?',
+    'http://127.0.0.1:8081/#',
+    ' http://127.0.0.1:8081',
+    undefined, null, new URL('http://127.0.0.1:8081'),
+  ]) assert.throws(() => validateAdminEndpoint(value), /verified loopback port 8081/);
   assert.equal(validateAdminEndpoint('http://localhost:8081/'),
     'http://localhost:8081');
-  assert.equal(validateAdminEndpoint('http://127.0.0.1:8081'),
-    'http://127.0.0.1:8081');
+  for (const origin of ['http://127.0.0.1:8081', 'http://localhost:8081', 'http://[::1]:8081']) {
+    assert.equal(validateAdminEndpoint(origin), origin);
+    assert.equal(validateAdminEndpoint(origin + '/'), origin);
+  }
 });
 
 test('refuses wrong URL and mismatched discovery without ever sending a token', async () => {
@@ -179,4 +188,35 @@ test('handles API and transport failure without logging server body or bearer to
   });
   assert.equal(network.errors.length, 1);
   assert.ok(!JSON.stringify(network).includes('secret failed'));
+});
+
+test('validates realm and token types before discovery or authenticated requests', async () => {
+  for (const options of [
+    { realm: '../master' }, { realm: 'other/realm' }, { realm: 123 },
+    { realm: null }, { realm: '' }, { token: null }, { token: 123 },
+  ]) {
+    const fake = fakeKeycloak();
+    const result = await checkJuryKeycloakActors(plan(), {
+      baseUrl: 'http://127.0.0.1:8081', token: 'test-token',
+      fetchImpl: fake.fetchImpl, ...options,
+    });
+    assert.equal(result.checked, 0);
+    assert.ok(result.errors.some(error => error.includes('valid realm')));
+    assert.equal(fake.calls.length, 0);
+  }
+});
+
+test('each supported local origin must report its exact issuer before bearer token use', async () => {
+  for (const root of ['http://127.0.0.1:8081', 'http://localhost:8081', 'http://[::1]:8081']) {
+    const issuer = root + '/realms/projet-indiv26';
+    const fake = fakeKeycloak({ discoveryIssuer: issuer });
+    const result = await checkJuryKeycloakActors(plan(), {
+      baseUrl: root + '/', token: 'test-token', fetchImpl: fake.fetchImpl,
+    });
+    assert.deepEqual(result, { errors: [], checked: 4 });
+    assert.equal(fake.calls[0].url, issuer + '/.well-known/openid-configuration');
+    assert.equal(fake.calls[0].config.headers.Authorization, undefined);
+    assert.ok(fake.calls.every(call => new URL(call.url).origin === root &&
+      call.config.redirect === 'error'));
+  }
 });

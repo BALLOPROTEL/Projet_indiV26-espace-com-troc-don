@@ -456,6 +456,16 @@ jobs:
             --test-reporter-destination=reports/sonar/ci-release-evidence.lcov \
             scripts/ci-release-evidence.test.mjs
           cat reports/sonar/ci-release-evidence.lcov >> reports/sonar/tools.lcov
+      - name: Test Keycloak preflight and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/jury-keycloak-preflight.mjs \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/keycloak-preflight.lcov \
+            scripts/jury-keycloak-preflight.test.mjs
+          cat reports/sonar/keycloak-preflight.lcov >> reports/sonar/tools.lcov
       - name: Test Compose policy and measure Python coverage
         shell: bash
         run: |
