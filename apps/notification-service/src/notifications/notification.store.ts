@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma';
 import { NotificationPrismaService } from '../prisma/prisma.service';
+import { lockPrivacySubjects } from '../privacy/privacy-subject-lock';
 import type { MarketplaceEventEnvelope } from './event-contract';
 
 export type ReceivedNotification = {
@@ -36,16 +37,28 @@ export class NotificationStore {
   constructor(private readonly prisma: NotificationPrismaService) {}
 
   async record(event: MarketplaceEventEnvelope): Promise<boolean> {
-    const result = await this.prisma.notificationEvent.createMany({
-      data: [{
-        eventId: event.eventId,
-        event: JSON.parse(JSON.stringify(event)) as Prisma.InputJsonValue,
-        recipientIds: notificationRecipients(event),
-      }],
-      skipDuplicates: true,
-    });
+    return this.prisma.$transaction(async (tx) => {
+      // Both actors matter, including a nonrecipient whose identity appears in
+      // the payload. A historical replay must not recreate either identity.
+      const actors = [event.data.requesterId, event.data.ownerId]
+        .filter((id): id is string => id !== null);
+      const keys = await lockPrivacySubjects(tx, actors);
+      const purged = await tx.notificationPrivacyCutoff.findFirst({
+        where: { subjectKey: { in: keys }, cutoff: { gte: new Date(event.occurredAt) } },
+        select: { subjectKey: true },
+      });
+      if (purged) return false;
 
-    return result.count === 1;
+      const result = await tx.notificationEvent.createMany({
+        data: [{
+          eventId: event.eventId,
+          event: JSON.parse(JSON.stringify(event)) as Prisma.InputJsonValue,
+          recipientIds: notificationRecipients(event),
+        }],
+        skipDuplicates: true,
+      });
+      return result.count === 1;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 
   async checkReady(): Promise<void> {

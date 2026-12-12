@@ -97,6 +97,7 @@ export async function runJ007Privacy({projectName,base,gateway,member,admin,othe
   await execute(row);
   const after=fixture.snapshot();
   verifyPrivacyResult(before,after,member,admin,row.id);
+  await fixture.replayAfterPurge(before.notification.target.event);
   const finalContacts=await read(admin,path);
   const closed=finalContacts.find(c=>c.id===row.id);
   assert.equal(closed.status,'CLOSED');
