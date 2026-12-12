@@ -57,15 +57,15 @@ require_rendered() {
   fi
 }
 
-for name in gateway legacy-api catalog-service marketplace-service notification-service commerce-service web rabbitmq keycloak postgres minio; do
+for name in gateway catalog-service marketplace-service notification-service commerce-service web rabbitmq keycloak postgres minio; do
   require_rendered "name: ${name}$" "resource ${name}"
 done
 
-for image in   projet-indiv26-gateway:m7-local   projet-indiv26-legacy-api:m7-local   projet-indiv26-catalog-service:m7-local   projet-indiv26-marketplace-service:m7-local   projet-indiv26-notification-service:m8-local   projet-indiv26-commerce-service:l5a-local   projet-indiv26-web:m7-local; do
+for image in   projet-indiv26-gateway:m7-local   projet-indiv26-catalog-service:m7-local   projet-indiv26-marketplace-service:m7-local   projet-indiv26-notification-service:m8-local   projet-indiv26-commerce-service:l5a-local   projet-indiv26-web:m7-local; do
   require_rendered "image: ${image}" "image ${image}"
 done
 
-for job in legacy-migrate catalog-migrate marketplace-migrate notification-migrate commerce-migrate minio-bootstrap; do
+for job in catalog-migrate marketplace-migrate notification-migrate commerce-migrate minio-bootstrap; do
   require_rendered "name: ${job}$" "job ${job}"
 done
 
@@ -81,7 +81,6 @@ require_rendered 'MARKETPLACE_SERVICE_URL: http://marketplace-service:3102' 'Gat
 require_rendered 'NOTIFICATION_SERVICE_URL: http://notification-service:3103' 'Gateway -> Notification DNS'
 require_rendered 'COMMERCE_SERVICE_URL: http://commerce-service:3104' 'Gateway -> Commerce DNS'
 require_rendered 'CATALOG_INTERNAL_URL: http://catalog-service:3101' 'Commerce -> Catalog DNS'
-require_rendered 'LEGACY_API_URL: http://legacy-api:3099' 'Gateway -> legacy DNS'
 require_rendered 'CATALOG_INTERNAL_URL: http://catalog-service:3101' 'Marketplace -> Catalog DNS'
 require_rendered 'MARKETPLACE_INTERNAL_URL: http://marketplace-service:3102' 'Catalog -> Marketplace privacy DNS'
 require_rendered 'NOTIFICATION_INTERNAL_URL: http://notification-service:3103' 'Catalog -> Notification privacy DNS'
@@ -211,11 +210,11 @@ command -v curl >/dev/null 2>&1 || {
   exit 1
 }
 
-for deployment in   postgres rabbitmq minio keycloak   legacy-api catalog-service marketplace-service notification-service commerce-service   gateway web prometheus grafana; do
+for deployment in   postgres rabbitmq minio keycloak   catalog-service marketplace-service notification-service commerce-service   gateway web prometheus grafana; do
   kubectl -n "${NAMESPACE}" rollout status "deployment/${deployment}" --timeout=240s
 done
 
-for job in minio-bootstrap legacy-migrate catalog-migrate marketplace-migrate notification-migrate commerce-migrate; do
+for job in minio-bootstrap catalog-migrate marketplace-migrate notification-migrate commerce-migrate; do
   kubectl -n "${NAMESPACE}" wait --for=condition=complete "job/${job}" --timeout=180s
 done
 
@@ -240,7 +239,6 @@ echo "[OK] RabbitMQ pod responds to diagnostics."
 # deployment on the first request. The bounded timeout still detects real faults.
 kubectl -n "${NAMESPACE}" exec deployment/gateway -- node -e "
 const targets = [
-  ['legacy', 'http://legacy-api:3099/api/health/live'],
   ['catalog', 'http://catalog-service:3101/health/ready'],
   ['marketplace', 'http://marketplace-service:3102/health/ready'],
   ['notification', 'http://notification-service:3103/health/ready'],
@@ -263,7 +261,7 @@ const targets = [
   }
 })().catch((error) => { console.error(error); process.exit(1); });
 "
-echo "[OK] Gateway -> Legacy/Catalog/Marketplace/Notification/Commerce Kubernetes DNS."
+echo "[OK] Gateway -> Catalog/Marketplace/Notification/Commerce Kubernetes DNS."
 
 kubectl -n "${NAMESPACE}" exec deployment/marketplace-service -- node -e "
 (async () => {

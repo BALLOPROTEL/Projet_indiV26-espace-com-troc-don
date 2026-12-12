@@ -1,6 +1,5 @@
 import { MarketplaceTransactionStatus } from '../../generated/prisma';
 import { CatalogClientService } from '../catalog/catalog-client.service';
-import { MarketplaceEventPublisher } from '../events/event-publisher.service';
 import { MarketplaceRulesService } from '../marketplace/marketplace-rules.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransactionsService } from './transactions.service';
@@ -12,21 +11,20 @@ describe('TransactionsService', () => {
     update: jest.fn(),
     updateMany: jest.fn(),
   };
+  const outboxApi = { create: jest.fn() };
+  const tx = { marketplaceTransaction: transactionApi, marketplaceOutboxEvent: outboxApi };
   const prisma = {
     marketplaceTransaction: transactionApi,
+    $transaction: jest.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
   } as unknown as PrismaService;
   const catalog = {
     completeListing: jest.fn(),
   } as unknown as CatalogClientService;
   const rules = new MarketplaceRulesService();
-  const events = {
-    publish: jest.fn(),
-  } as unknown as MarketplaceEventPublisher;
   const service = new TransactionsService(
     prisma,
     catalog,
     rules,
-    events,
   );
 
   const baseTransaction = {
@@ -48,7 +46,7 @@ describe('TransactionsService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     transactionApi.updateMany.mockResolvedValue({ count: 1 });
-    (events.publish as jest.Mock).mockResolvedValue(true);
+    outboxApi.create.mockResolvedValue({});
   });
 
   it('records one participant confirmation without completing', async () => {
@@ -69,11 +67,11 @@ describe('TransactionsService', () => {
     });
     expect(transactionApi.updateMany).not.toHaveBeenCalled();
     expect(catalog.completeListing).not.toHaveBeenCalled();
-    expect(events.publish).not.toHaveBeenCalled();
+    expect(outboxApi.create).not.toHaveBeenCalled();
     expect(result.status).toBe(MarketplaceTransactionStatus.IN_PROGRESS);
   });
 
-  it('publishes completion only after winning the conditional transition', async () => {
+  it('enqueues completion only after winning the conditional transition', async () => {
     const ownerConfirmedAt = new Date();
     const requesterConfirmedAt = new Date();
     const before = { ...baseTransaction, ownerConfirmedAt };
@@ -112,19 +110,26 @@ describe('TransactionsService', () => {
       },
     });
     expect(result.status).toBe(MarketplaceTransactionStatus.COMPLETED);
-    expect(events.publish).toHaveBeenCalledTimes(1);
-    expect(events.publish).toHaveBeenCalledWith(
-      'transaction.completed',
-      expect.objectContaining({
-        transactionId: 'tx-1',
-        proposalId: 'proposal-1',
-        targetListingId: 'target-1',
-        offeredListingId: 'offer-1',
-      }),
-    );
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(outboxApi.create).toHaveBeenCalledTimes(1);
+    expect(outboxApi.create).toHaveBeenCalledWith({
+      data: {
+        eventId: expect.any(String),
+        type: 'transaction.completed',
+        occurredAt: expect.any(Date),
+        payload: {
+          transactionId: 'tx-1',
+          proposalId: 'proposal-1',
+          targetListingId: 'target-1',
+          offeredListingId: 'offer-1',
+          ownerId: 'owner-1',
+          requesterId: 'requester-1',
+        },
+      },
+    });
   });
 
-  it('does not publish when a concurrent request already completed it', async () => {
+  it('does not enqueue when a concurrent request already completed it', async () => {
     const bothConfirmed = {
       ...baseTransaction,
       ownerConfirmedAt: new Date(),
@@ -146,7 +151,57 @@ describe('TransactionsService', () => {
     const result = await service.confirm('tx-1', 'owner-1');
 
     expect(result.status).toBe(MarketplaceTransactionStatus.COMPLETED);
-    expect(events.publish).not.toHaveBeenCalled();
+    expect(outboxApi.create).not.toHaveBeenCalled();
+  });
+
+  it('propagates an outbox failure so the local completion transaction cannot commit', async () => {
+    const confirmed = {
+      ...baseTransaction,
+      ownerConfirmedAt: new Date(),
+      requesterConfirmedAt: new Date(),
+    };
+    transactionApi.findUnique
+      .mockResolvedValueOnce(confirmed)
+      .mockResolvedValueOnce(confirmed);
+    (catalog.completeListing as jest.Mock).mockResolvedValue({});
+    outboxApi.create.mockRejectedValueOnce(new Error('Outbox insert failed'));
+
+    await expect(service.confirm('tx-1', 'owner-1')).rejects.toThrow('Outbox insert failed');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(transactionApi.updateMany).toHaveBeenCalledTimes(1);
+    expect(outboxApi.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not claim completion until both Catalog listings succeed and allows a retry', async () => {
+    const confirmed = {
+      ...baseTransaction,
+      offeredListingId: 'offer-1',
+      ownerConfirmedAt: new Date(),
+      requesterConfirmedAt: new Date(),
+    };
+    const completed = {
+      ...confirmed,
+      status: MarketplaceTransactionStatus.COMPLETED,
+      completedAt: new Date(),
+    };
+    transactionApi.findUnique.mockResolvedValue(confirmed);
+    (catalog.completeListing as jest.Mock)
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('Catalog counterpart unavailable'));
+
+    await expect(service.confirm('tx-1', 'owner-1')).rejects.toThrow('Catalog counterpart unavailable');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(outboxApi.create).not.toHaveBeenCalled();
+
+    transactionApi.findUnique
+      .mockResolvedValueOnce(confirmed)
+      .mockResolvedValueOnce(confirmed)
+      .mockResolvedValueOnce(completed);
+    (catalog.completeListing as jest.Mock).mockResolvedValue({});
+    await expect(service.confirm('tx-1', 'owner-1')).resolves.toEqual(completed);
+    expect(catalog.completeListing).toHaveBeenNthCalledWith(3, 'target-1');
+    expect(catalog.completeListing).toHaveBeenNthCalledWith(4, 'offer-1');
+    expect(outboxApi.create).toHaveBeenCalledTimes(1);
   });
 
   it('lists transactions where the actor is a participant', async () => {

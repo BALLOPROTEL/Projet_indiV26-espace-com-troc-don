@@ -13,12 +13,12 @@ const contracts = [
   ['/api/listings/me', 'catalog', '/listings/me'],
   ['/api/listings/abc-123/images', 'catalog', '/listings/abc-123/images'],
   ['/api/moderation/listings/abc-123/approve', 'catalog', '/moderation/listings/abc-123/approve'],
+  ['/api/moderation/listings/abc-123/decisions', 'catalog', '/moderation/listings/abc-123/decisions'],
   ['/api/proposals', 'marketplace', '/proposals'],
   ['/api/proposals/me', 'marketplace', '/proposals/me'],
   ['/api/proposals/abc-123/accept', 'marketplace', '/proposals/abc-123/accept'],
   ['/api/transactions/me', 'marketplace', '/transactions/me'],
   ['/api/transactions/abc-123/confirm', 'marketplace', '/transactions/abc-123/confirm'],
-  ['/api/auth/protected', 'legacy', '/api/auth/protected'],
   ['/api/health/live', 'gateway', '/api/health/live'],
   ['/api/health/ready', 'gateway', '/api/health/ready'],
   ['/api/metrics', 'gateway', '/api/metrics'],
@@ -39,6 +39,7 @@ test('M8 security contract: no public routing to Catalog internal APIs or privat
     '/api/internal/listings/abc-123',
     '/api/internal/listings/abc-123/reserve',
     '/api/notifications/recent',
+    '/api/auth/protected',
     '/api/other',
   ]) {
     assert.equal(resolveGatewayRoute(route), null, route);

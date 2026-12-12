@@ -44,7 +44,6 @@ wait_for_url() {
 bash scripts/services-dev.sh > "${stack_log}" 2>&1 &
 stack_pid=$!
 
-wait_for_url "Legacy API" "http://127.0.0.1:3099/api/health/live"
 wait_for_url "Catalog Service" "http://127.0.0.1:3101/health/live"
 wait_for_url "Marketplace Service" "http://127.0.0.1:3102/health/live"
 wait_for_url "Notification Service" "http://127.0.0.1:3103/health/live"
@@ -84,11 +83,11 @@ marketplace_status="$(
 test "${marketplace_status}" = "401"
 echo "Gateway -> Marketplace unauthenticated protection: PASS"
 
-legacy_status="$(
-  curl -sS -o /tmp/m4-legacy-denied.json -w '%{http_code}'     http://127.0.0.1:3000/api/auth/protected
+catalog_status="$(
+  curl -sS -o /tmp/m4-catalog-denied.json -w '%{http_code}'     http://127.0.0.1:3000/api/listings/me
 )"
-test "${legacy_status}" = "401"
-echo "Gateway -> legacy fallback /api/auth/protected: PASS"
+test "${catalog_status}" = "401"
+echo "Gateway -> Catalog unauthenticated protection: PASS"
 
 curl -fsS http://127.0.0.1:3000/api/metrics > /tmp/m4-metrics.txt
 grep -q 'projet_indiv26_http_requests_total' /tmp/m4-metrics.txt
@@ -107,7 +106,7 @@ stop_stack
 for attempt in $(seq 1 30); do
   alive=0
 
-  for url in     http://127.0.0.1:3000/api/health/live     http://127.0.0.1:3099/api/health/live     http://127.0.0.1:3101/health/live     http://127.0.0.1:3102/health/live     http://127.0.0.1:3103/health/live; do
+  for url in     http://127.0.0.1:3000/api/health/live     http://127.0.0.1:3101/health/live     http://127.0.0.1:3102/health/live     http://127.0.0.1:3103/health/live; do
     if curl -fsS --max-time 1 "${url}" >/dev/null 2>&1; then
       alive=1
     fi

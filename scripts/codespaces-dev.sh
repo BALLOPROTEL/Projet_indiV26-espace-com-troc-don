@@ -23,7 +23,6 @@ fi
 echo "[ProjetIndiv26] Following M6 application logs. Ctrl+C stops log streaming only."
 "${compose[@]}" logs -f --tail=100 \
   gateway \
-  legacy-api \
   catalog-service \
   marketplace-service \
   notification-service \

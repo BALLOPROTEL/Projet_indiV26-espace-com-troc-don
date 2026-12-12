@@ -105,11 +105,10 @@ test('routes only the authenticated notification inbox', () => {
   assert.equal(resolveGatewayRoute('/api/notifications/other'), null);
 });
 
-test('keeps temporary auth fallback prefixed with /api', () => {
-  assert.deepEqual(resolveGatewayRoute('/api/auth/user'), {
-    target: 'legacy',
-    upstreamPath: '/api/auth/user',
-  });
+test('rejects all retired legacy diagnostic routes', () => {
+  for (const route of ['/api/auth', '/api/auth/protected', '/api/auth/user', '/api/auth/moderator', '/api/auth/admin', '/api/auth/unknown?x=1']) {
+    assert.equal(resolveGatewayRoute(route), null, route);
+  }
 });
 
 test('keeps Gateway-owned health and metrics local', () => {
@@ -160,4 +159,14 @@ test('routes editorial and contact contracts explicitly to Catalog', () => {
     upstreamPath: '/admin/contact?status=NEW',
   });
   assert.equal(resolveGatewayRoute('/api/admin/content-internal'), null);
+});
+
+test('strips only the leading API prefix for allowed routes and preserves the query', () => {
+  assert.deepEqual(resolveGatewayRoute('/api/listings/api/item%20name?q=a%2Fb&limit=6'), {
+    target: 'catalog',
+    upstreamPath: '/listings/api/item%20name?q=a%2Fb&limit=6',
+  });
+  for (const route of ['/api', '/api/', '/apiary/listings', '/api/internal/listings', '/api/listings-extra']) {
+    assert.equal(resolveGatewayRoute(route), null, route);
+  }
 });

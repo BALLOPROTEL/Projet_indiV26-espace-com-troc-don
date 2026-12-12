@@ -20,10 +20,6 @@ export class HealthController {
       name: 'marketplace',
       url: `${process.env.MARKETPLACE_SERVICE_URL ?? 'http://127.0.0.1:3102'}/health/ready`,
     },
-    {
-      name: 'legacy',
-      url: `${process.env.LEGACY_API_URL ?? 'http://127.0.0.1:3099'}/api/health/live`,
-    },
   ];
 
   @Get('live')

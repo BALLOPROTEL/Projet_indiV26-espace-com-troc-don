@@ -50,7 +50,7 @@ if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
 fi
 
 echo "[CHECK] No tracked private keys or common live-token patterns"
-if git grep -nE   -e '-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,}'   -- .   ':!docs/14-lot9-security-audit.md'   ':!scripts/lot9-security-audit.sh'; then
+if git grep -nE   -e '-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,}'   -- .     ':!scripts/lot9-security-audit.sh'; then
   echo "[FAIL] Potential tracked secret material detected."
   exit 1
 fi
@@ -148,15 +148,19 @@ print(f"[OK] {total} action references across {len(workflows)} workflow files us
 PY
 
 echo "[CHECK] API / Web hardening controls"
-grep -q "X-Content-Type-Options"   apps/api/src/security-headers.middleware.ts
-grep -q "X-Frame-Options"   apps/api/src/security-headers.middleware.ts
-grep -q "X-Powered-By"   apps/api/src/security-headers.middleware.ts
+grep -q "X-Content-Type-Options"   apps/gateway/src/security.ts
+grep -q "X-Frame-Options"   apps/gateway/src/security.ts
+grep -Fq "removeHeader('X-Powered-By')" apps/gateway/src/security.ts
+grep -Fq "applySecurityHeaders(response)" apps/gateway/src/observability.ts
+grep -Fq "applySecurityHeaders(response)" apps/gateway/src/proxy.ts
 grep -q "Content-Security-Policy"   apps/web/next.config.ts
 grep -q "Permissions-Policy"   apps/web/next.config.ts
-grep -q "SWAGGER_ENABLED" apps/api/src/main.ts
-grep -q 'SWAGGER_ENABLED: "false"'   infra/k8s/minikube/legacy-api-configmap.yaml
+grep -q "SWAGGER_ENABLED" apps/catalog-service/src/main.ts
+grep -Fq "if (swaggerEnabled === 'true')" apps/catalog-service/src/main.ts
 grep -q 'SWAGGER_ENABLED: "false"'   infra/k8s/minikube/catalog-configmap.yaml
-grep -q "Valid metrics bearer token is required"   apps/api/src/observability/metrics-access.service.ts
+grep -q "Valid metrics bearer token is required"   apps/gateway/src/metrics.controller.ts
+grep -Fq "this.assertAuthorized(authorization)" apps/gateway/src/metrics.controller.ts
+grep -Fq "timingSafeEqual(left, right)" apps/gateway/src/metrics.controller.ts
 
 echo "[CHECK] Kubernetes hardening / network exposure"
 RENDERED="$(mktemp)"
@@ -167,7 +171,6 @@ grep -q 'ssl-redirect: "true"' infra/k8s/minikube/platform-ingress.yaml
 
 service_files=(
   gateway-service.yaml
-  legacy-api-service.yaml
   catalog-service.yaml
   marketplace-service.yaml
   notification-service.yaml
@@ -191,10 +194,10 @@ fi
 
 app_deployment_files=(
   gateway-deployment.yaml
-  legacy-api-deployment.yaml
   catalog-deployment.yaml
   marketplace-deployment.yaml
   notification-deployment.yaml
+  commerce-deployment.yaml
   web-deployment.yaml
 )
 
@@ -209,10 +212,10 @@ done
 
 readonly_deployment_files=(
   gateway-deployment.yaml
-  legacy-api-deployment.yaml
   catalog-deployment.yaml
   marketplace-deployment.yaml
   notification-deployment.yaml
+  commerce-deployment.yaml
 )
 
 for deployment_file in "${readonly_deployment_files[@]}"; do
@@ -228,10 +231,8 @@ grep -q 'key: METRICS_TOKEN' \
 
 grep -q 'name: S3_ACCESS_KEY' infra/k8s/minikube/catalog-deployment.yaml
 grep -q 'name: S3_SECRET_KEY' infra/k8s/minikube/catalog-deployment.yaml
-grep -q 'name: S3_ACCESS_KEY' infra/k8s/minikube/legacy-api-deployment.yaml
-grep -q 'name: S3_SECRET_KEY' infra/k8s/minikube/legacy-api-deployment.yaml
 
-for deployment in catalog legacy-api gateway marketplace notification web; do
+for deployment in catalog gateway marketplace notification commerce web; do
   file="infra/k8s/minikube/${deployment}-deployment.yaml"
   if grep -q 'MINIO_ROOT_' "${file}"; then
     echo "[FAIL] Application deployment ${deployment} must not receive MinIO root credentials."
@@ -274,6 +275,11 @@ if grep -Eq 'name: api$|name: api-config$|app\.kubernetes\.io/name: api$' "${REN
   exit 1
 fi
 
+if grep -Eq '^[[:space:]]*name: legacy-(api|migrate)(-config|-secrets)?$' "${RENDERED}"; then
+  echo "[FAIL] Legacy workload/config remains in rendered stack."
+  exit 1
+fi
+
 echo "[OK] M7 Kubernetes services remain ClusterIP-only behind one TLS Ingress."
 echo "[OK] Microservice pod hardening and least-privilege object-storage credentials detected."
 
@@ -300,8 +306,14 @@ echo "[CHECK] CI keeps dependency and image vulnerability gates"
 grep -q "pnpm audit --prod --json"   .github/workflows/bootstrap-ci.yml
 grep -q "vulnerabilities.high"   .github/workflows/bootstrap-ci.yml
 grep -q "vulnerabilities.critical"   .github/workflows/bootstrap-ci.yml
-grep -q "Trivy HIGH/CRITICAL gate"   .github/workflows/bootstrap-ci.yml
-grep -q "severity: HIGH,CRITICAL"   .github/workflows/bootstrap-ci.yml
+grep -Fq 'aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514' .github/workflows/bootstrap-ci.yml
+grep -Fq 'CI_SCAN_COMPOSE:' .github/workflows/bootstrap-ci.yml
+grep -Fq 'bash scripts/ci-scan-active-images.sh' .github/workflows/bootstrap-ci.yml
+grep -Fq -- '--severity HIGH,CRITICAL' scripts/ci-scan-active-images.sh
+grep -Fq -- '--vuln-type os,library --ignore-unfixed=false --exit-code 1' scripts/ci-scan-active-images.sh
+grep -Fq 'validate_report "$id" "$report"' scripts/ci-scan-active-images.sh
+grep -Fq 'M7_APPLICATION_IMAGES' scripts/ci-scan-active-images.sh
+grep -Fq 'M6_APPLICATION_SERVICES' scripts/ci-scan-active-images.sh
 
 echo "[OK] LOT 9 static security controls: PASS"
 
@@ -316,9 +328,18 @@ command -v pnpm >/dev/null 2>&1 || {
 
 echo
 echo "=== LOT 9 - quality and dependency gates ==="
-pnpm api:quality
+pnpm services:lint
+pnpm services:typecheck
+pnpm --filter catalog-service test:coverage
+pnpm marketplace-service:test
+pnpm notification:test
+pnpm commerce:test
+pnpm gateway:test
+pnpm services:build
+pnpm m8:contracts:validate
+pnpm storage:validate
 pnpm web:quality
-pnpm api:audit:prod
+pnpm security:audit:dependencies
 pnpm obs:validate:manifests
 pnpm storage:validate:manifests
 pnpm load:validate

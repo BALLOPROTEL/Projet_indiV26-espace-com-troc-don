@@ -3,24 +3,20 @@ export type GatewayTarget =
   | 'catalog'
   | 'marketplace'
   | 'notification'
-  | 'commerce'
-  | 'legacy';
+  | 'commerce';
 
 export type GatewayRoute = {
   target: GatewayTarget;
   upstreamPath: string;
 };
 
-function stripApiPrefix(path: string): string {
-  const stripped = path.replace(/^\/api(?=\/|$)/, '');
-  return stripped || '/';
-}
-
 export function resolveGatewayRoute(
   requestUrl: string,
 ): GatewayRoute | null {
   const url = new URL(requestUrl, 'http://gateway.local');
   const path = url.pathname;
+  // Only explicit /api/... contracts below use this upstream path.
+  const upstreamPath = `${path.slice('/api'.length)}${url.search}`;
 
   if (
     path === '/api/health/live' ||
@@ -47,7 +43,7 @@ export function resolveGatewayRoute(
   ) {
     return {
       target: 'catalog',
-      upstreamPath: `${stripApiPrefix(path)}${url.search}`,
+      upstreamPath,
     };
   }
 
@@ -67,7 +63,7 @@ export function resolveGatewayRoute(
   ) {
     return {
       target: 'catalog',
-      upstreamPath: `${stripApiPrefix(path)}${url.search}`,
+      upstreamPath,
     };
   }
 
@@ -77,7 +73,7 @@ export function resolveGatewayRoute(
   ) {
     return {
       target: 'catalog',
-      upstreamPath: `${stripApiPrefix(path)}${url.search}`,
+      upstreamPath,
     };
   }
 
@@ -93,7 +89,7 @@ export function resolveGatewayRoute(
   ) {
     return {
       target: 'catalog',
-      upstreamPath: `${stripApiPrefix(path)}${url.search}`,
+      upstreamPath,
     };
   }
 
@@ -107,7 +103,7 @@ export function resolveGatewayRoute(
   ) {
     return {
       target: 'marketplace',
-      upstreamPath: `${stripApiPrefix(path)}${url.search}`,
+      upstreamPath,
     };
   }
 
@@ -126,7 +122,7 @@ export function resolveGatewayRoute(
   ) {
     return {
       target: 'commerce',
-      upstreamPath: `${stripApiPrefix(path)}${url.search}`,
+      upstreamPath,
     };
   }
 
@@ -136,16 +132,6 @@ export function resolveGatewayRoute(
     return {
       target: 'notification',
       upstreamPath: `/notifications/me${url.search}`,
-    };
-  }
-
-  if (
-    path === '/api/auth' ||
-    path.startsWith('/api/auth/')
-  ) {
-    return {
-      target: 'legacy',
-      upstreamPath: `${path}${url.search}`,
     };
   }
 

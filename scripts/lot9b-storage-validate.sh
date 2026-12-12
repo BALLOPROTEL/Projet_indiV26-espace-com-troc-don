@@ -20,7 +20,7 @@ cd "${ROOT_DIR}"
 
 echo "=== LOT 9B-B - object storage validation ==="
 
-for file in   infra/minio/Dockerfile.server   infra/minio/Dockerfile.mc-bootstrap   infra/minio/listing-images-policy.json   infra/k8s/minikube/minio-pvc.yaml   infra/k8s/minikube/minio-deployment.yaml   infra/k8s/minikube/minio-service.yaml   infra/k8s/minikube/minio-bootstrap-configmap.yaml   infra/k8s/minikube/minio-bootstrap-job.yaml   apps/api/src/storage/object-storage.service.ts   apps/api/src/storage/storage.module.ts   apps/api/src/listings/image-file.validator.ts   apps/api/src/listings/listing-images.service.ts   apps/api/src/listings/listing-images.controller.ts   apps/api/test/object-storage.integration-spec.ts; do
+for file in   infra/minio/Dockerfile.server   infra/minio/Dockerfile.mc-bootstrap   infra/minio/listing-images-policy.json   infra/k8s/minikube/minio-pvc.yaml   infra/k8s/minikube/minio-deployment.yaml   infra/k8s/minikube/minio-service.yaml   infra/k8s/minikube/minio-bootstrap-configmap.yaml   infra/k8s/minikube/minio-bootstrap-job.yaml   apps/catalog-service/src/storage/object-storage.service.ts   apps/catalog-service/src/storage/storage.module.ts   apps/catalog-service/src/listings/image-file.validator.ts   apps/catalog-service/src/listings/listing-images.service.ts   apps/catalog-service/src/listings/listing-images.controller.ts   apps/catalog-service/test/object-storage.integration-spec.ts   scripts/ci-test-catalog-storage.sh scripts/catalog-storage-local.sh scripts/catalog-storage-local-target.mjs; do
   test -f "${file}" || {
     echo "[FAIL] Missing LOT 9B-B artifact: ${file}"
     exit 1
@@ -116,7 +116,17 @@ if [ "${STATIC_ONLY}" = true ]; then
   exit 0
 fi
 
-for cmd in docker curl pnpm; do
+if [[ $# == 0 ]]; then
+  exec bash scripts/catalog-storage-local.sh
+fi
+
+# Hosted CI bootstrap for the separate Catalog integration fixture.
+[[ "$1" == --ci-bootstrap && $# == 1 && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || {
+  echo "[FAIL] Storage bootstrap is restricted to hosted CI." >&2
+  exit 1
+}
+
+for cmd in docker curl; do
   command -v "${cmd}" >/dev/null 2>&1 || {
     echo "[FAIL] Missing command for live storage validation: ${cmd}"
     exit 1
@@ -126,8 +136,8 @@ done
 echo "[INFO] Building pinned MinIO bootstrap image..."
 docker compose build --pull minio-init
 
-echo "[INFO] Starting PostgreSQL, MinIO and bucket bootstrap..."
-docker compose up -d postgres minio minio-init
+echo "[INFO] Starting MinIO and bucket bootstrap..."
+docker compose up -d minio minio-init
 
 BOOTSTRAP_OK=false
 for attempt in $(seq 1 60); do
@@ -172,9 +182,4 @@ fi
 
 echo "[OK] MinIO healthy and listing-images bucket rejects anonymous access."
 
-echo "[INFO] Applying Prisma migrations before storage integration..."
-pnpm db:deploy
-
-S3_ENDPOINT=http://127.0.0.1:9000 S3_REGION=us-east-1 S3_BUCKET=listing-images S3_ACCESS_KEY=marketplace-api S3_SECRET_KEY=marketplace_storage_local_change_me_2026 S3_FORCE_PATH_STYLE=true pnpm --filter api exec jest   --config jest.integration.config.cjs   --runInBand   test/object-storage.integration-spec.ts
-
-echo "LOT 9B-B object storage validation: PASS"
+echo "Hosted CI MinIO bootstrap: PASS"

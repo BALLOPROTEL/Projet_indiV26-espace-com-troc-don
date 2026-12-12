@@ -1,250 +1,113 @@
-# La Petite Maison de l’Épouvante — plateforme 2-en-1
+# La Petite Maison de l’Épouvante
 
-Projet individuel CESI — bloc **« Superviser et assurer le développement des applications logicielles »**.
+Plateforme 2-en-1 : boutique et communauté DON/TROC. Projet individuel CESI, prototype de laboratoire. Frontend Next.js, backend NestJS en microservices, Keycloak OIDC, PostgreSQL, MinIO et RabbitMQ.
 
-La V2 fait évoluer le POC DON/TROC initial vers une plateforme **Boutique + Communauté** en architecture microservices, avec identité Keycloak, stockage MinIO, événements RabbitMQ, commerce réel et paiement Stripe Checkout en mode test.
+## Démarrer
 
-> **État au 2 décembre 2026 :** V2 intégrée à `main` ([PR #166](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/166)), version `v2.0.0` publiée. Les parcours DON/TROC et Commerce sont implémentés. Stripe reste en mode test, hors recette finale. Le projet est un laboratoire CESI, non déclaré prêt pour la production.
+Prérequis : Git, Node.js 24, pnpm 10.24.0, Docker avec Compose. Sous Windows, utiliser Linux/WSL2 et activer l'intégration Docker Desktop pour la distribution WSL. Ne pas supprimer les volumes d'une installation existante.
 
-## Fonctionnalités principales
-
-### Communauté DON / TROC
-
-- authentification Keycloak / OIDC Authorization Code + PKCE ;
-- rôles `USER / MODERATOR / ADMIN` ;
-- publication d’annonces DON/TROC ;
-- galerie MinIO 5 à 8 images ;
-- modération `PENDING / APPROVED / REJECTED` ;
-- disponibilité `AVAILABLE / RESERVED / COMPLETED` ;
-- propositions de don/troc ;
-- acceptation / refus ;
-- transactions avec double confirmation ;
-- favoris persistés ;
-- inbox de notifications personnelle ;
-- conversations privées requester/owner avec messages persistés, lecture et anti-spam.
-
-### Boutique / Commerce
-
-- catalogue Produit distinct des annonces DON/TROC ;
-- produits, variantes, prix, stock et images réels ;
-- administration boutique ;
-- panier utilisateur persistant ;
-- recalcul serveur des prix depuis Catalog ;
-- commandes avec snapshot prix/variante ;
-- réservation atomique de stock ;
-- annulation / expiration avec restitution ;
-- Stripe Checkout hébergé en mode test ;
-- webhook Stripe signé et idempotent ;
-- statut `PAID` uniquement après confirmation serveur.
-
-### UX / SEO
-
-- refonte visuelle issue des 24 maquettes approuvées ;
-- pages dédiées Accueil, Boutique, Échanges & dons, Fanzines et Festival ;
-- Keycloak et espaces compte alignés avec le design system ;
-- metadata annonce dynamique ;
-- canonical / Open Graph / Twitter ;
-- vraie 404 annonce ;
-- sitemap incluant les annonces publiques.
-
-## Architecture actuelle
-
-```text
-Navigateur
-   │
-   ▼
-Next.js Web (:3001)
-   │ /api
-   ▼
-API Gateway (:3000)
-   ├────────► Catalog (:3101)
-   │            ├─ annonces / favoris
-   │            ├─ produits / variantes / stock
-   │            └─ MinIO
-   │
-   ├────────► Marketplace (:3102)
-   │            ├─ propositions
-   │            ├─ transactions
-   │            └─ conversations privées
-   │                 │
-   │                 └─ RabbitMQ ──► Notification (:3103)
-   │
-   ├────────► Commerce (:3104)
-   │            ├─ panier
-   │            ├─ commandes
-   │            ├─ réservation stock via Catalog
-   │            └─ Stripe Checkout / webhook
-   │
-   └────────► Legacy API (:3099), fallback Strangler résiduel
-
-Keycloak : identité / JWT / RBAC
-PostgreSQL : schémas public, catalog, marketplace, notification, commerce
-Prometheus / Grafana : observabilité laboratoire
-```
-
-### Ownership métier
-
-- **Catalog** : annonces, images, favoris, produits, variantes, stock et réservations.
-- **Marketplace** : propositions, transactions, conversations privées.
-- **Notification** : inbox événementielle utilisateur.
-- **Commerce** : panier, commandes, cycle de paiement.
-- **Keycloak** : identité, rôles, sessions et secrets d’authentification.
-
-Aucun service métier ne doit importer le Prisma Client d’un autre domaine.
-
-## Pages principales
-
-| Route | État |
-| --- | --- |
-| `/` | réel |
-| `/boutique` | catalogue réel |
-| `/boutique/produit/[slug]` | produit réel |
-| `/echanges` | DON/TROC réel |
-| `/annonces/[id]` | annonce réelle + SEO dynamique |
-| `/publier` | publication réelle |
-| `/messages` | conversations privées réelles |
-| `/favoris` | favoris réels |
-| `/notifications` | inbox réelle |
-| `/panier` | panier Commerce réel |
-| `/commande` | commande réelle |
-| `/commande/confirmation` | réservation / Stripe test |
-| `/mes-commandes` | historique réel |
-| `/parametres` | identité Keycloak réelle, préférences encore non persistées |
-| `/moderation` | modération réelle |
-| `/admin/boutique` | administration catalogue réelle |
-| `/fanzines` / lecteur | connecté au catalogue éditorial |
-| `/festival` | connecté au catalogue éditorial |
-| `/contact` | formulaire connecté, demandes de confidentialité |
-
-## Démarrage GitHub Codespaces
-
-Dans Codespaces, **ne pas utiliser `docker compose up` directement** : le Compose générique utilise des URLs localhost incompatibles avec les ports publics GitHub.
+### Linux / WSL2
 
 ```bash
-git status --short
-df -h .
+pnpm install --frozen-lockfile
+pnpm compose:up
+pnpm compose:check
+```
 
-pnpm install
+Ouvrir http://localhost:3001 (Web), http://localhost:3000 (Gateway) ou http://localhost:8081 (Keycloak).
+
+```bash
+pnpm compose:logs
+pnpm compose:down
+```
+
+L'arrêt conserve les volumes. Pour les prérequis, diagnostics et commandes de validation, voir [Environnement local](docs/04-local-environment.md).
+
+### GitHub Codespaces
+
+```bash
+pnpm install --frozen-lockfile
 pnpm codespaces:up
 pnpm codespaces:check
 ```
 
-Ouvrir le port Web `3001` depuis l’onglet **PORTS**.
+Ouvrir le port Web **3001** depuis PORTS. Le script adapte les URLs et le realm Keycloak au Codespace. Ne pas lancer le Compose générique directement dans Codespaces. Arrêt non destructif : `pnpm codespaces:down`. Voir [Codespaces](docs/18-codespaces.md).
 
-Keycloak utilise le port `8081` public du Codespace. Le script `codespaces:up` génère les URLs `app.github.dev` et recrée Keycloak avec le realm adapté.
-
-Arrêt non destructif :
+### Kubernetes (laboratoire)
 
 ```bash
-pnpm codespaces:down
+pnpm k8s:validate:manifests
+pnpm m7:k8s:up
+pnpm m7:k8s:validate
 ```
 
-## Stripe en mode test
+Ces commandes ciblent un Minikube de démonstration. Ne pas les lancer sur un cluster ou une installation persistante non vérifiée. Voir [Kubernetes et accès WSL](docs/20-m7-kubernetes-microservices.md). Le smoke Kind est une recette CI isolée, pas un déploiement de production.
 
-Le Web ne contient aucune clé Stripe.
+## Fonctionnement
 
-Variables serveur :
+- DON/TROC : publication d'annonces avec médias privés, modération, propositions, réservation, double confirmation, favoris, conversations privées et notifications.
+- Boutique : produits/variantes, panier, commandes avec snapshot, réservation et restitution du stock ; Stripe Checkout et webhook en mode test, recette réelle différée (#163).
+- Contenu : fanzines, festival, contact et traitements de confidentialité ciblés.
+- Identité : Keycloak OIDC/PKCE, JWT, rôles USER/MODERATOR/ADMIN et ownership côté services.
+
+```mermaid
+flowchart LR
+  U[Utilisateur] --> W[Web Next.js]
+  U <-->|OIDC PKCE| K[Keycloak]
+  W -->|/api| G[Gateway]
+  G --> C[Catalog]
+  G --> M[Marketplace]
+  G --> N[Notification]
+  G --> E[Commerce]
+  M -->|HTTP interne authentifié| C
+  E -->|Stock et prix| C
+  M --> R[RabbitMQ]
+  R --> N
+  C --> S[MinIO privé]
+  C --> P[(PostgreSQL partagé)]
+  M --> P
+  N --> P
+  E --> P
+  E -.->|Mode test| T[Stripe]
+```
+
+| Répertoire | Port local | Rôle |
+| --- | ---: | --- |
+| apps/web | 3001 | Interface Next.js |
+| apps/gateway | 3000 | Routage, santé et métriques |
+| apps/catalog-service | 3101 | Annonces, médias, produits, stock, éditorial et contact |
+| apps/marketplace-service | 3102 | Propositions, transactions et conversations |
+| apps/notification-service | 3103 | Inbox et consommation RabbitMQ |
+| apps/commerce-service | 3104 | Panier, commandes, paiement test |
+
+PostgreSQL héberge quatre schémas métier Prisma ; les services ne partagent pas leurs clients Prisma métier. Keycloak, RabbitMQ et MinIO sont configurés dans Compose et les manifestes Kubernetes. Prometheus/Grafana observent principalement le Gateway. Voir [Architecture](docs/01-architecture.md).
+
+## Développer et vérifier
 
 ```bash
-STRIPE_SECRET_KEY=sk_test_...
-STRIPE_WEBHOOK_SECRET=whsec_...
+pnpm services:lint
+pnpm services:typecheck
+pnpm web:quality
+pnpm m8:contracts:validate
+pnpm storage:validate:manifests
+pnpm k8s:validate:manifests
+pnpm load:validate
 ```
 
-Ne jamais versionner ces valeurs.
+Les validations de stockage réelles, E2E, DAST et charge nécessitent des environnements isolés. Voir [Quality Gates](docs/02-quality-gates.md), [DAST](docs/43-devsecops-dast.md) et [Charge et HPA](docs/13-lot8-performance.md). Ne jamais exécuter des tests de panne/charge contre une cible utilisateur ou production.
 
-Flux :
+## CI, sécurité et livraison
 
-```text
-DRAFT
-  -> réservation Catalog
-AWAITING_PAYMENT
-  -> Stripe Checkout
-  -> webhook signé
-  -> commit de réservation
-PAID
-```
+Cinq workflows principaux sur PR/main : Build/Tests/Runtime, SAST/qualité, secrets, dépendances/SBOM, IaC. Les workflows E2E et DAST sont déclenchés selon les chemins ou manuellement. Livraison contrôlée par workflow manuel et preuves exactes ; publication GHCR de laboratoire, pas de déploiement production.
 
-Le retour navigateur Stripe n’est **jamais** utilisé comme preuve de paiement ; seul le webhook signé peut passer une commande à `PAID`.
+Les secrets réels ne doivent jamais être versionnés. Stripe reste en mode test : `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET` sont des variables serveur ; le navigateur ne détermine pas l'état PAID. Voir [SECURITY.md](SECURITY.md) et [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## CI / certification
+## Limites du prototype
 
-Workflows principaux :
+Pas d'homologation production, pas de HA/sauvegarde industrielle attestée, PostgreSQL partagé et isolation SQL à renforcer, outbox partielle (#197), couverture globale à consolider (#196), risques d'images tierces (#181/#182), conformité juridique (#112), paiement test différé (#163). Le Legacy n'est plus un composant actif ; les migrations historiques archivées sous `docs/archive/legacy-prisma/` sont des fichiers techniques, à ne pas rejouer sur une installation existante.
 
-- Build & Test — compilation, tests et contrôles Web/SEO ;
-- Integration & E2E — deux jobs indépendants : intégration microservices et recette navigateur ;
-- Code Quality & Security ; Secret Scanning ; Dependency Security ; Infrastructure Security ; Dynamic Security ;
-- Release (manuel).
+## Documentation et pilotage
 
-Build & Test couvre également les contrats microservices, les tests Marketplace/Notification et la validation hors ligne du kit jury. Les scripts de récupération contrôlée des médias restent disponibles localement ; le workflow ponctuel est retiré.
+Les rapports CESI, audits, preuves, études, expérimentations, maquettes et supports de soutenance sont conservés dans le dossier Google Drive privé **PROJET_INDIV_M2**. L'index documentaire s'y trouve à la racine. Le dépôt ne contient que les guides nécessaires au développement, à l'exécution et aux contrôles techniques. Les anciennes versions restent consultables dans l'historique Git, sans réécriture.
 
-Le scan exhaustif Container Security (21 images, SEC-03) reste sur la PR #182 en suivi des risques résiduels. Le gate Trivy API reste actif dans Build & Test. Les noms des six checks obligatoires sont conservés.
-
-Les gates couvrent notamment :
-
-- lint / typecheck / tests unitaires ;
-- Prisma migrations ;
-- intégration PostgreSQL ;
-- Gateway / Catalog / Marketplace / Notification / Commerce ;
-- RabbitMQ ;
-- Docker Compose ;
-- Kubernetes kind/Minikube de laboratoire ;
-- navigateur Chrome réel ;
-- audit de dépendances ;
-- Trivy HIGH/CRITICAL ;
-- tests DON/TROC, RBAC et conversations privées.
-
-## Suivi du projet
-
-- [CI-OPT-01 — optimisation et simplification (#199)](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/199)
-- [SEC-03 — risques résiduels des images (#181)](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/181)
-- [SEC-06 — validation DAST passive (#185)](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/185)
-- [Historique des versions](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/releases)
-
-Les preuves et décisions historiques restent dans Git et les tickets associés.
-
-## Limites assumées
-
-Le projet est démontrable mais n’est pas une cible production complète.
-
-Restent notamment :
-
-- PostgreSQL partagé et principaux SQL insuffisamment isolés ;
-- Legacy API encore présente ;
-- outbox non généralisée à tous les événements ;
-- absence de NetworkPolicy et mTLS ;
-- rate limiting distribué incomplet ;
-- HA / sauvegardes production non démontrées ;
-- observabilité principalement centrée sur Gateway ;
-- préférences utilisateur non persistées ;
-- conformité légale / RGPD #112 à finaliser avant publication publique ;
-- Stripe uniquement en mode test à ce stade.
-
-## Documentation de référence
-
-- [Architecture finale M10](docs/24-m10-architecture-finale.md)
-- [Runbook et limites](docs/25-m10-operations-limits.md)
-- [Codespaces](docs/18-codespaces.md)
-- [Contrôles de dépendances et SBOM](docs/41-devsecops-sca-sbom.md)
-- [Sécurité de l’infrastructure](docs/42-devsecops-iac-security.md)
-- [DAST et risques CSP résiduels](docs/43-devsecops-dast.md)
-- [Commerce panier](docs/27-l5a-commerce-cart.md)
-- [Commandes](docs/28-l5b-order-drafts.md)
-- [Réservation stock](docs/29-l5c1-stock-reservations.md)
-- [Stripe Checkout](docs/30-l5c2-stripe-checkout.md)
-- [Couverture des 24 écrans](docs/design/plateforme-2-en-1/L0-SCREEN-COVERAGE.md)
-- [Dossier preuves jury](docs/33-dossier-preuves-jury-2026-11-18.md)
-- [Soutenance 20 minutes](docs/34-soutenance-jury-20min.md)
-
-## Règle de travail
-
-```text
-issue
-  -> branche
-  -> implémentation
-  -> CI
-  -> recette
-  -> accord explicite propriétaire
-  -> fusion manuelle
-```
-
-Ne jamais relancer une CI en échec sans investigation de la cause racine et ne jamais bloquer le travail indépendant en attendant une CI longue.
+Suivi : [LOT-J01 #279](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/279), [optimisation #199](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/issues/199), [releases](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/releases). Toute fusion exige la CI et l'accord explicite du propriétaire.
