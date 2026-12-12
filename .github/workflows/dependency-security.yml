@@ -37,6 +37,9 @@ jobs:
           set -euo pipefail
           pnpm install --lockfile-only --frozen-lockfile --ignore-scripts
           git diff --exit-code -- package.json apps/ pnpm-workspace.yaml pnpm-lock.yaml
+      - name: Test shared audit report policy
+        shell: bash
+        run: bash scripts/test-ci-pnpm-audit-policy.sh
       - name: Audit production and development dependency graph
         shell: bash
         run: |
@@ -44,33 +47,7 @@ jobs:
           mkdir -p reports/sca
           status=0
           pnpm audit --json --audit-level=high > reports/sca/pnpm-audit-all.json || status=$?
-          # pnpm 10 may exit 1 for lower-severity advisories even with --audit-level=high.
-          # Require a complete, non-error report and a recognized exit status.
-          jq -e '
-            def count: type == "number" and . >= 0 and floor == .;
-            type == "object" and (has("error") | not) and
-            (.actions | type == "array") and
-            (.advisories | type == "object") and
-            (.metadata.totalDependencies | count and . > 0) and
-            (.metadata.vulnerabilities |
-              type == "object" and
-              (.info | count) and (.low | count) and (.moderate | count) and
-              (.high | count) and (.critical | count))
-          ' reports/sca/pnpm-audit-all.json >/dev/null
-          jq '.metadata.vulnerabilities' reports/sca/pnpm-audit-all.json
-          if [[ "$status" -gt 1 ]]; then
-            echo "::error::pnpm audit technical failure."
-            exit "$status"
-          fi
-          jq -e '.metadata.vulnerabilities | .high == 0 and .critical == 0' reports/sca/pnpm-audit-all.json >/dev/null
-          if [[ "$status" -eq 1 ]]; then
-            # A nonzero status is admissible only when real lower-level advisories explain it.
-            jq -e '
-              (.metadata.vulnerabilities | .info + .low + .moderate > 0) and
-              (.advisories | length > 0) and
-              ([.advisories[] | .severity] | all(. == "info" or . == "low" or . == "moderate"))
-            ' reports/sca/pnpm-audit-all.json >/dev/null
-          fi
+          bash scripts/ci-pnpm-audit-policy.sh reports/sca/pnpm-audit-all.json "$status"
           echo "SCA pnpm HIGH/CRITICAL gate passed."
       - name: Upload pnpm audit evidence
         if: always()
