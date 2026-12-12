@@ -25,8 +25,12 @@ describe('ListingsService', () => {
     updateMany: jest.fn(),
   };
 
+  const auditApi = { create: jest.fn(), findMany: jest.fn() };
+  const tx = { listing: listingApi, moderationDecision: auditApi };
   const prisma = {
     listing: listingApi,
+    moderationDecision: auditApi,
+    $transaction: jest.fn(async (callback: (value: typeof tx) => Promise<unknown>) => callback(tx)),
   } as unknown as PrismaService;
 
   const rules = new MarketplaceRulesService();
@@ -82,9 +86,35 @@ describe('ListingsService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     listingApi.count.mockResolvedValue(0);
+    auditApi.create.mockResolvedValue({});
     listingApi.updateMany.mockResolvedValue({
       count: 1,
     });
+  });
+
+  it('reads only the requested listing audit with a bounded stable descending order', async () => {
+    const decisions = [{ id: 'decision-1', listingId: 'listing-1' }];
+    auditApi.findMany.mockResolvedValue(decisions);
+    await expect(service.findModerationDecisions('listing-1')).resolves.toEqual(decisions);
+    expect(auditApi.findMany).toHaveBeenCalledWith({
+      where: { listingId: 'listing-1' },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: {
+        id: true, listingId: true, reportId: true, actorId: true,
+        occurredAt: true, action: true, beforeState: true, afterState: true,
+        reasonCode: true, reasonText: true, reviewedUpdatedAt: true,
+      },
+    });
+    service.findModerationDecisions('listing-2', 100);
+    expect(auditApi.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { listingId: 'listing-2' }, take: 100,
+    }));
+  });
+
+  it.each([0, -1, 101, 2.5, Number.NaN])('rejects invalid audit limit %s before DB access', limit => {
+    expect(() => service.findModerationDecisions('listing-1', limit)).toThrow(BadRequestException);
+    expect(auditApi.findMany).not.toHaveBeenCalled();
   });
 
   it('creates a TRADE listing with normalized wishes as PENDING', async () => {
@@ -295,6 +325,11 @@ describe('ListingsService', () => {
     );
 
     expect(result.title).toBe('Titre modifié');
+    expect(listingApi.updateMany).toHaveBeenCalledWith({
+      where: { id: 'listing-1', ownerId: 'owner-1', status: ListingStatus.PENDING, updatedAt: pendingListing.updatedAt },
+      data: { updatedAt: expect.any(Date) },
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(listingApi.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'listing-1' },
@@ -312,6 +347,25 @@ describe('ListingsService', () => {
         }),
       }),
     );
+  });
+
+  it('rejects a stale owner claim before changing fields or wishes', async () => {
+    listingApi.findUnique.mockResolvedValue(richListing());
+    listingApi.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.updateOwned('listing-1', 'owner-1', {
+      title: 'Stale edit', tradeWishes: wishes,
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(listingApi.update).not.toHaveBeenCalled();
+    expect(auditApi.create).not.toHaveBeenCalled();
+  });
+
+  it('propagates a nested edit failure inside the owner claim transaction', async () => {
+    listingApi.findUnique.mockResolvedValue(richListing());
+    listingApi.update.mockRejectedValueOnce(new Error('Nested wishes failed'));
+    await expect(service.updateOwned('listing-1', 'owner-1', { tradeWishes: wishes }))
+      .rejects.toThrow('Nested wishes failed');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(listingApi.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it('clears trade wishes when switching to DONATION', async () => {
@@ -371,6 +425,7 @@ describe('ListingsService', () => {
       service.approve(
         'missing-listing',
         pendingListing.updatedAt.toISOString(),
+        'moderator-1',
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
@@ -386,6 +441,7 @@ describe('ListingsService', () => {
       service.approve(
         'listing-1',
         pendingListing.updatedAt.toISOString(),
+        'moderator-1',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
 
@@ -404,9 +460,20 @@ describe('ListingsService', () => {
     const result = await service.approve(
       'listing-1',
       pendingListing.updatedAt.toISOString(),
+      'moderator-1',
     );
 
     expect(result.status).toBe(ListingStatus.APPROVED);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(auditApi.create).toHaveBeenCalledWith({
+      data: {
+        listingId: 'listing-1', actorId: 'moderator-1', action: 'APPROVE',
+        beforeState: 'PENDING', afterState: 'APPROVED',
+        reasonCode: 'PUBLICATION_VALIDATED', reasonText: null,
+        reviewedUpdatedAt: pendingListing.updatedAt,
+      },
+    });
+    expect(result).not.toHaveProperty('actorId');
     expect(listingApi.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'listing-1',
@@ -427,6 +494,7 @@ describe('ListingsService', () => {
       service.approve(
         'listing-1',
         new Date('2026-09-25T11:59:00Z').toISOString(),
+        'moderator-1',
       ),
     ).rejects.toBeInstanceOf(ConflictException);
 
@@ -443,6 +511,7 @@ describe('ListingsService', () => {
       service.approve(
         'listing-1',
         pendingListing.updatedAt.toISOString(),
+        'moderator-1',
       ),
     ).rejects.toBeInstanceOf(ConflictException);
   });
@@ -458,7 +527,7 @@ describe('ListingsService', () => {
       service.reject('listing-1', {
         reason: 'Tentative tardive',
         reviewedUpdatedAt: pendingListing.updatedAt.toISOString(),
-      }),
+      }, 'moderator-1'),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -471,7 +540,7 @@ describe('ListingsService', () => {
         reviewedUpdatedAt: new Date(
           '2026-09-25T11:59:00Z',
         ).toISOString(),
-      }),
+      }, 'moderator-1'),
     ).rejects.toBeInstanceOf(ConflictException);
 
     expect(listingApi.updateMany).not.toHaveBeenCalled();
@@ -490,6 +559,15 @@ describe('ListingsService', () => {
     await service.reject('listing-1', {
       reason: 'Description insuffisante',
       reviewedUpdatedAt: pendingListing.updatedAt.toISOString(),
+    }, 'moderator-1');
+
+    expect(auditApi.create).toHaveBeenCalledWith({
+      data: {
+        listingId: 'listing-1', actorId: 'moderator-1', action: 'REJECT',
+        beforeState: 'PENDING', afterState: 'REJECTED',
+        reasonCode: 'MODERATOR_REJECTION', reasonText: 'Description insuffisante',
+        reviewedUpdatedAt: pendingListing.updatedAt,
+      },
     });
 
     expect(listingApi.updateMany).toHaveBeenCalledWith({
@@ -504,4 +582,37 @@ describe('ListingsService', () => {
       },
     });
   });
+  it.each(['   ', 'x'.repeat(501)])('rejects invalid trimmed reason lengths before a database claim', async (reason) => {
+    await expect(service.reject('listing-1', {
+      reason, reviewedUpdatedAt: pendingListing.updatedAt.toISOString(),
+    }, 'moderator-1')).rejects.toBeInstanceOf(BadRequestException);
+    expect(listingApi.updateMany).not.toHaveBeenCalled();
+    expect(auditApi.create).not.toHaveBeenCalled();
+  });
+
+  it('does not append a decision when the conditional claim loses', async () => {
+    listingApi.findUnique.mockResolvedValue(richListing());
+    listingApi.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.reject('listing-1', {
+      reason: 'Description insuffisante', reviewedUpdatedAt: pendingListing.updatedAt.toISOString(),
+    }, 'moderator-1')).rejects.toBeInstanceOf(ConflictException);
+    expect(auditApi.create).not.toHaveBeenCalled();
+  });
+
+  it('propagates a failed audit insert and never returns a successful decision', async () => {
+    listingApi.findUnique.mockResolvedValue(richListing());
+    auditApi.create.mockRejectedValueOnce(new Error('Audit unavailable'));
+    await expect(service.approve('listing-1', pendingListing.updatedAt.toISOString(), 'moderator-1'))
+      .rejects.toThrow('Audit unavailable');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(listingApi.findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails the transaction when the post-claim listing read is missing', async () => {
+    listingApi.findUnique.mockResolvedValueOnce(richListing()).mockResolvedValueOnce(null);
+    await expect(service.approve('listing-1', pendingListing.updatedAt.toISOString(), 'moderator-1'))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(auditApi.create).toHaveBeenCalledTimes(1);
+  });
+
 });

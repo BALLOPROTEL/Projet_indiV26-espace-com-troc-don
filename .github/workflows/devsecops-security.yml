@@ -40,6 +40,11 @@ jobs:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Generate real Web coverage
+        run: |
+          set -euo pipefail
+          pnpm --filter web test:coverage
+          test -s coverage/web/lcov.info
       - name: Generate real backend coverage
         run: |
           set -euo pipefail
@@ -49,6 +54,9 @@ jobs:
           pnpm --filter notification-service test --coverage --coverageDirectory=../../coverage/notification-service --coverageReporters=lcov
           pnpm --filter gateway test:coverage
           node scripts/sonar-normalize-lcov.mjs
+          for source in listings/moderation.controller.ts contact/moderation-audit-privacy.ts contact/privacy-execution.service.ts; do
+            grep -Fx "SF:apps/catalog-service/src/$source" reports/sonar/catalog-service.lcov
+          done
       - name: Test LCOV normalization and measure tooling coverage
         run: |
           set -euo pipefail
@@ -60,6 +68,14 @@ jobs:
             --test-reporter-destination=stdout \
             --test-reporter-destination=reports/sonar/tools.lcov \
             scripts/sonar-normalize-lcov.test.mjs
+      - name: Test exchange pagination component and collect real Web coverage
+        run: |
+          set -euo pipefail
+          pnpm --filter catalog-service exec jest --config ../../tests/web/jest-exchange.config.cjs --runInBand --coverage
+          test -s reports/sonar/web-exchange/lcov.info
+          grep -Fx 'SF:apps/web/components/exchange-space.tsx' reports/sonar/web-exchange/lcov.info
+          cp reports/sonar/web-exchange/lcov.info reports/sonar/web-exchange.lcov
+          cat reports/sonar/web-exchange.lcov >> reports/sonar/tools.lcov
       - name: Test local storage isolation and measure coverage
         run: |
           set -euo pipefail
@@ -174,6 +190,250 @@ jobs:
             --test-reporter-destination=reports/sonar/simp-trade-relations.lcov \
             scripts/simp-trade-relations.test.mjs
           cat reports/sonar/simp-trade-relations.lcov >> reports/sonar/tools.lcov
+      - name: Test favorites browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j005-favorites.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j005-favorites.lcov \
+            scripts/j005-favorites.test.mjs
+          cat reports/sonar/j005-favorites.lcov >> reports/sonar/tools.lcov
+      - name: Test conversation browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j005-conversations.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j005-conversations.lcov \
+            scripts/j005-conversations.test.mjs
+          cat reports/sonar/j005-conversations.lcov >> reports/sonar/tools.lcov
+      - name: Test notification browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j005-notifications.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j005-notifications.lcov \
+            scripts/j005-notifications.test.mjs
+          cat reports/sonar/j005-notifications.lcov >> reports/sonar/tools.lcov
+      - name: Test admin draft browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-admin-draft.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-admin-draft.lcov \
+            scripts/j006-admin-draft.test.mjs
+          cat reports/sonar/j006-admin-draft.lcov >> reports/sonar/tools.lcov
+      - name: Test product lifecycle browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-product-lifecycle.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-product-lifecycle.lcov \
+            scripts/j006-product-lifecycle.test.mjs
+          cat reports/sonar/j006-product-lifecycle.lcov >> reports/sonar/tools.lcov
+      - name: Test cart browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-cart-browser.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-cart-browser.lcov \
+            scripts/j006-cart-browser.test.mjs
+          cat reports/sonar/j006-cart-browser.lcov >> reports/sonar/tools.lcov
+      - name: Test order history browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-order-history.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-order-history.lcov \
+            scripts/j006-order-history.test.mjs
+          cat reports/sonar/j006-order-history.lcov >> reports/sonar/tools.lcov
+      - name: Test stock reservation browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-stock-reservation.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-stock-reservation.lcov \
+            scripts/j006-stock-reservation.test.mjs
+          cat reports/sonar/j006-stock-reservation.lcov >> reports/sonar/tools.lcov
+      - name: Test commerce coherence orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j006-commerce-coherence.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j006-commerce-coherence.lcov \
+            scripts/j006-commerce-coherence.test.mjs
+          cat reports/sonar/j006-commerce-coherence.lcov >> reports/sonar/tools.lcov
+      - name: Test outbox creation orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j05-outbox-creation.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j05-outbox-creation.lcov \
+            scripts/j05-outbox-creation.test.mjs
+          cat reports/sonar/j05-outbox-creation.lcov >> reports/sonar/tools.lcov
+      - name: Test outbox acceptance orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j05-outbox-acceptance.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j05-outbox-acceptance.lcov \
+            scripts/j05-outbox-acceptance.test.mjs
+          cat reports/sonar/j05-outbox-acceptance.lcov >> reports/sonar/tools.lcov
+      - name: Test outbox completion orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j05-outbox-completion.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j05-outbox-completion.lcov \
+            scripts/j05-outbox-completion.test.mjs
+          cat reports/sonar/j05-outbox-completion.lcov >> reports/sonar/tools.lcov
+      - name: Test shared outbox lab and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j05-outbox-lab.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j05-outbox-lab.lcov \
+            scripts/j05-outbox-creation.test.mjs scripts/j05-outbox-acceptance.test.mjs scripts/j05-outbox-completion.test.mjs
+          cat reports/sonar/j05-outbox-lab.lcov >> reports/sonar/tools.lcov
+      - name: Test editorial RBAC browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j007-editorial-rbac.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j007-editorial-rbac.lcov \
+            scripts/j007-editorial-rbac.test.mjs
+          cat reports/sonar/j007-editorial-rbac.lcov >> reports/sonar/tools.lcov
+      - name: Test fanzine lifecycle browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j007-fanzine-lifecycle.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j007-fanzine-lifecycle.lcov \
+            scripts/j007-fanzine-lifecycle.test.mjs
+          cat reports/sonar/j007-fanzine-lifecycle.lcov >> reports/sonar/tools.lcov
+      - name: Test festival lifecycle browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j007-festival-lifecycle.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j007-festival-lifecycle.lcov \
+            scripts/j007-festival-lifecycle.test.mjs
+          cat reports/sonar/j007-festival-lifecycle.lcov >> reports/sonar/tools.lcov
+      - name: Test contact lifecycle browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j007-contact-lifecycle.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j007-contact-lifecycle.lcov \
+            scripts/j007-contact-lifecycle.test.mjs
+          cat reports/sonar/j007-contact-lifecycle.lcov >> reports/sonar/tools.lcov
+      - name: Test account export browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j007-account-export.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j007-account-export.lcov \
+            scripts/j007-account-export.test.mjs
+          cat reports/sonar/j007-account-export.lcov >> reports/sonar/tools.lcov
+      - name: Test editorial accessibility browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j008-editorial-a11y.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j008-editorial-a11y.lcov \
+            scripts/j008-editorial-a11y.test.mjs
+          cat reports/sonar/j008-editorial-a11y.lcov >> reports/sonar/tools.lcov
+      - name: Test network recovery browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j008-network-recovery.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j008-network-recovery.lcov \
+            scripts/j008-network-recovery.test.mjs
+          cat reports/sonar/j008-network-recovery.lcov >> reports/sonar/tools.lcov
+      - name: Test Keycloak expiry browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j242-expiry-refresh.mjs \
+            --test-coverage-include=apps/web/lib/session-refresh.ts \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j242-expiry-refresh.lcov \
+            scripts/j242-expiry-refresh.test.mjs
+          cat reports/sonar/j242-expiry-refresh.lcov >> reports/sonar/tools.lcov
+      - name: Test privacy anonymization browser orchestration and measure coverage
+        run: |
+          set -euo pipefail
+          node --test --experimental-test-coverage \
+            --test-coverage-include=scripts/j007-privacy-anonymization.mjs \
+            --test-coverage-include=scripts/j007-privacy-fixture.mjs \
+            --test-coverage-lines=80 \
+            --test-reporter=spec --test-reporter=lcov \
+            --test-reporter-destination=stdout \
+            --test-reporter-destination=reports/sonar/j007-privacy-anonymization.lcov \
+            scripts/j007-privacy-anonymization.test.mjs scripts/j007-privacy-fixture.test.mjs
+          cat reports/sonar/j007-privacy-anonymization.lcov >> reports/sonar/tools.lcov
       - name: Test release evidence gate and measure coverage
         run: |
           set -euo pipefail
@@ -204,6 +464,8 @@ jobs:
           "$python" -m coverage run --include='*/scripts/sec06-report.py' -m unittest discover -s tests/dast -p 'test_*.py' -v
           "$python" -m coverage report --fail-under=80
           "$python" -m coverage xml -o reports/sonar/dast-policy.xml
+      - name: Check Web coverage source overlap
+        run: node scripts/sonar-normalize-lcov.mjs --check-web-overlap
       - name: Upload coverage evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -242,8 +504,11 @@ jobs:
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=600
 
-      - name: Report failed Quality Gate conditions
-        if: failure()
+      # A passing gate can still report new maintainability issues. Preserve the
+      # existing failure diagnostics and collect the same safe metadata on PR success.
+      - name: Report Quality Gate conditions and PR issue metadata
+        if: failure() || (success() && github.event_name == 'pull_request')
+        continue-on-error: true
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}

@@ -5,18 +5,39 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
-import { readFileSync, mkdirSync, statSync, writeFileSync, mkdtempSync, existsSync, rmSync } from 'node:fs';
+import { readFileSync, mkdirSync, statSync, readdirSync, writeFileSync, mkdtempSync, existsSync, rmSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
-import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters } from './j00-public-navigation.mjs';
+import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters, runExchangePagination } from './j00-public-navigation.mjs';
 import { prepareShopSeed, runJ00ShopCatalog } from './j00-shop-catalog.mjs';
 import { runAnonymousAccountGate, runAccountSession, runProfileUpdate, runPasswordUpdate } from './j00-account-session.mjs';
-import { verifyCompletedTrade } from './simp-trade-relations.mjs';
+import { verifyCompletedTrade, verifyCompletedReloads } from './simp-trade-relations.mjs';
 import { createJ00ModerationJourneys, prepareJ00WithdrawalFixture } from './j00-listing-moderation.mjs';
+import { runJ005Favorites, createFavoriteBrowserActions } from './j005-favorites.mjs';
+import { runJ005Conversations, createConversationBrowserActions } from './j005-conversations.mjs';
+import { runJ005Notifications, createNotificationBrowserActions } from './j005-notifications.mjs';
+import { runJ006AdminDraft, createAdminDraftBrowserActions } from './j006-admin-draft.mjs';
+import { runJ006ProductLifecycle, createProductLifecycleBrowserActions } from './j006-product-lifecycle.mjs';
+import { runJ006Cart, createCartBrowserActions } from './j006-cart-browser.mjs';
+import { runJ006OrderHistory, createOrderHistoryBrowserActions } from './j006-order-history.mjs';
+import { runJ006StockReservation, createStockReservationBrowserActions } from './j006-stock-reservation.mjs';
+import { runJ007EditorialRbac, createEditorialRbacBrowserActions } from './j007-editorial-rbac.mjs';
+import { runJ007Fanzine, createFanzineBrowserActions } from './j007-fanzine-lifecycle.mjs';
+import { runJ007Festival, createFestivalBrowserActions } from './j007-festival-lifecycle.mjs';
+import { runJ007Contact, createContactBrowserActions } from './j007-contact-lifecycle.mjs';
+import { runJ007Export, createExportBrowserActions, readAccountExportFile, expectedExportIdentity } from './j007-account-export.mjs';
+import { createPrivacyFixture } from './j007-privacy-fixture.mjs';
+import { runJ007Privacy, createPrivacyBrowserActions } from './j007-privacy-anonymization.mjs';
+import {runJ008EditorialA11y,createEditorialA11yActions,serializeA11yReport,withEditorialA11yFixtures} from './j008-editorial-a11y.mjs';
+import {runJ008Recovery,createRecoveryActions} from './j008-network-recovery.mjs';
+import {expiryOrigins,withExpiryFixture,createTokenObserver,runExpiryRefresh,runRefreshOutage,createCartRequestCounter,createRefreshOutageActions,runRevokedSession,createRevocationActions} from './j242-expiry-refresh.mjs';
+let tokenObserver;
+let outageCartCounter;
+let j007ContactMessage;
 
 const juryFinalRun = process.env.JURY_FINAL_RUN === 'true';
 if (juryFinalRun) {
@@ -101,6 +122,8 @@ async function startCdp(port) {
   });
   socket.addEventListener('message', ({ data }) => {
     const msg = JSON.parse(String(data));
+    tokenObserver?.observe(msg);
+    outageCartCounter?.observe(msg);
     if (msg.method === 'Network.responseReceived') {
       const response = msg.params?.response;
       if (response?.url?.includes('/api/')) {
@@ -398,9 +421,8 @@ assert.equal(new Set(Object.values(browserIds).map(id => id.slice(0, 8))).size, 
 const browserGateway = 'http://127.0.0.1:' + (process.env.GATEWAY_HOST_PORT ?? '13000');
 
 function browserPassword(username) {
-  const password = username === 'demo-requester'
-    ? process.env.JURY_REQUESTER_PASSWORD
-    : username + '-local';
+  const specialPasswords = {'demo-requester':process.env.JURY_REQUESTER_PASSWORD,'demo-privacy-j007':process.env.J007_PRIVACY_PASSWORD};
+  const password = Object.hasOwn(specialPasswords,username) ? specialPasswords[username] : username + '-local';
   assert.ok(typeof password === 'string' && password.length >= 14,
     'Missing safe local credential for ' + username);
   return password;
@@ -425,6 +447,7 @@ async function browserToken(username) {
     sub: claims.sub,
     username: claims.preferred_username,
     roles: claims.realm_access?.roles ?? [],
+    exportIdentity: expectedExportIdentity(claims),
   };
 }
 
@@ -697,29 +720,24 @@ async function journeySwitchUser(username) {
   // A CSS build alone cannot detect PatternFly compressing the login to 290px.
   if (username === 'demo-user') {
     const restoreMetrics = currentDeviceMetrics ? { ...currentDeviceMetrics } : null;
-    await command('Emulation.setDeviceMetricsOverride', {
-      width: 1280, height: 860, deviceScaleFactor: 1, mobile: false,
-    });
-    await waitUntil('desktop Keycloak page laid out', '!!document.querySelector(".pf-v5-c-login__main")', 60);
     const checkDesktopLogin = async (width, height) => {
-      await command('Emulation.setDeviceMetricsOverride', {
-        width, height, deviceScaleFactor: 1, mobile: false,
-      });
+      await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await evaluate('window.scrollTo(0,0)');
+      await waitUntil('desktop Keycloak page laid out', '!!document.querySelector(".pf-v5-c-login__main")', 60);
       const desktopLogin = await evaluate('(() => {' +
-      'const form=document.querySelector(".pf-v5-c-login__main"),' +
-      'brand=document.querySelector("#kc-header")||document.querySelector(".pf-v5-c-login__header"),' +
-      'container=document.querySelector(".pf-v5-c-login__container");' +
-      'if(!form||!brand||!container)return null;' +
-      'return {form:form.getBoundingClientRect().width,' +
-      'left:form.getBoundingClientRect().left,' +
-      'brandRight:brand.getBoundingClientRect().right,' +
-      'brandWidth:brand.getBoundingClientRect().width,containerHeight:container.getBoundingClientRect().height,' +
-      'viewportHeight:innerHeight,scrollHeight:document.documentElement.scrollHeight,' +
-      'overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,' +
-      'containerTop:container.getBoundingClientRect().top,containerBottom:container.getBoundingClientRect().bottom,' +
-      'submitBottom:document.querySelector("#kc-login")?.getBoundingClientRect().bottom,' +
-      'container:container.getBoundingClientRect().width};})()');
+        'const form=document.querySelector(".pf-v5-c-login__main"),' +
+        'brand=document.querySelector("#kc-header")||document.querySelector(".pf-v5-c-login__header"),' +
+        'container=document.querySelector(".pf-v5-c-login__container");' +
+        'if(!form||!brand||!container)return null;' +
+        'return {form:form.getBoundingClientRect().width,' +
+        'left:form.getBoundingClientRect().left,' +
+        'brandRight:brand.getBoundingClientRect().right,' +
+        'brandWidth:brand.getBoundingClientRect().width,containerHeight:container.getBoundingClientRect().height,' +
+        'viewportHeight:innerHeight,scrollHeight:document.documentElement.scrollHeight,' +
+        'overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,' +
+        'containerTop:container.getBoundingClientRect().top,containerBottom:container.getBoundingClientRect().bottom,' +
+        'submitBottom:document.querySelector("#kc-login")?.getBoundingClientRect().bottom,' +
+        'container:container.getBoundingClientRect().width};})()');
       assert.ok(desktopLogin && desktopLogin.form >= 380 &&
         desktopLogin.container >= Math.min(850, width - 80) && desktopLogin.left >= desktopLogin.brandRight - 14 &&
         desktopLogin.brandWidth >= desktopLogin.container * .4 &&
@@ -728,7 +746,6 @@ async function journeySwitchUser(username) {
         desktopLogin.submitBottom <= desktopLogin.viewportHeight - 12 &&
         desktopLogin.overflow <= 2 && desktopLogin.containerTop >= 0 && desktopLogin.containerBottom <= desktopLogin.viewportHeight,
         'Keycloak desktop '+width+'x'+height+' must fit without vertical scrolling: ' + JSON.stringify(desktopLogin));
-
     };
     await checkDesktopLogin(1280, 860);
     await assertKeycloakPasswordLayout('desktop-1280');
@@ -785,6 +802,7 @@ async function journeySwitchUser(username) {
     'demo-requester': 'Demo Requester',
     'demo-moderator': 'Demo Moderator',
     'demo-admin': 'Demo Admin',
+    'demo-privacy-j007': 'Privacy Fixture',
   }[username];
   assert.ok(display, 'Unsupported synthetic Keycloak identity: ' + username);
   await waitUntil('authenticated dashboard for ' + username,
@@ -982,6 +1000,20 @@ async function runRealBrowserJourneys() {
     const record = await response.json();
     assert.equal(record.availabilityStatus, availability, 'Catalog listing state ' + listingId);
   }
+  const notificationProposals = await browserApi(requester, '/api/proposals/me');
+  const notificationOther = await browserToken('demo-requester');
+  await runJ005Notifications({
+    projectName: process.env.COMPOSE_PROJECT_NAME, owner, member: requester, other: notificationOther,
+    targets: [
+      {...browserFindProposal(notificationProposals,browserIds.donation,'ACCEPTED'),transactionId:donation.id},
+      browserFindProposal(notificationProposals,browserIds.rejected,'REJECTED'),
+      {...browserFindProposal(notificationProposals,browserIds.trade,'ACCEPTED'),transactionId:trade.id},
+    ],
+    read: browserApi,
+    ...createNotificationBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
   await journeyOpen('/annonces/' + encodeURIComponent(browserIds.donation),
     '.notice', 'completed donation not bookable');
   await waitUntil('completed listing unavailable to further request',
@@ -1310,6 +1342,15 @@ async function runEnrichedBrowserJourneys() {
   await command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1024, deviceScaleFactor: 1, mobile: false });
 
   await journeySwitchUser('demo-user');
+  const favoriteOther = await browserToken('demo-requester');
+  await runJ005Favorites({
+    projectName: process.env.COMPOSE_PROJECT_NAME, listing: donated,
+    member: requesterToken, other: favoriteOther, read: browserApi,
+    ...createFavoriteBrowserActions({
+      base, listing: donated, member: requesterToken, other: favoriteOther,
+      evaluate, waitUntil, command, journeyOpen, journeySwitchUser, journeyScreenshot, apiResponses,
+    }),
+  });
   await runJ00SelfReportBlock(offered);
   await runJ00ReportReview(donated, requesterToken);
   await runJ00ReportReview(traded, requesterToken, 'DISMISSED');
@@ -1329,6 +1370,14 @@ async function runEnrichedBrowserJourneys() {
   browserFindProposal(await browserApi(requesterToken, '/api/proposals/me'), donated.id, 'PENDING');
   browserFindProposal(await browserApi(requesterToken, '/api/proposals/me'), traded.id, 'PENDING');
   await journeyScreenshot('9bf-both-proposals-pending');
+  await runJ005Conversations({
+    projectName: process.env.COMPOSE_PROJECT_NAME, listing: donated,
+    owner: ownerToken, member: requesterToken, other: reportAuthor, read: browserApi,
+    ...createConversationBrowserActions({
+      base, listing: donated, evaluate, waitUntil, command,
+      journeyOpen, journeySwitchUser, journeyScreenshot, apiResponses,
+    }),
+  });
 
   await journeySwitchUser('demo-moderator');
   for (const listing of [donated, traded]) {
@@ -1389,6 +1438,42 @@ async function runEnrichedBrowserJourneys() {
   }
   await verifyCompletedTrade({ read: browserApi, owner: ownerToken, requester: requesterToken, targetId: traded.id, offeredId: offered.id });
   console.log('[SIMP-03] Completed enriched trade: persisted proposal, transaction, owners and Catalog relations: PASS');
+  await verifyCompletedReloads({
+    read: browserApi, owner: ownerToken, requester: requesterToken, donated, traded, offered,
+    reload: async (actor, role, cases) => {
+      assert.equal(actor.sub, role==='owner'?ownerToken.sub:requesterToken.sub);
+      await journeySwitchUser(role==='owner'?'demo-moderator':'demo-user');
+      await journeyOpen('/espace', '.marketplace-dashboard', 'J00.4 pre-reload '+role);
+      const expected=cases.map(({target,offer})=>({
+        links:[target,...(offer?[offer]:[])].map(item=>({href:'/annonces/'+encodeURIComponent(item.id),title:item.title})),
+        label:offer?'Échange de deux objets':'Remise de don',
+      }));
+      const cardsReady='(() => {'+
+        'const expected='+JSON.stringify(expected)+';'+
+        'const cards=[...document.querySelectorAll(".marketplace-transactions .marketplace-entry")];'+
+        'const proposalCards=[...document.querySelectorAll('+JSON.stringify(role==='owner'?'#echanges-recus .marketplace-entry':'#echanges-envoyes .marketplace-entry')+')];'+
+        'const matches=(list,e)=>list.filter(c=>[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")===e.links[0].href));'+
+        'const links=(c,e)=>{const a=[...c.querySelectorAll("a[href]")];return a.length===e.links.length&&e.links.every(x=>a.some(l=>l.getAttribute("href")===x.href&&l.textContent.trim()===x.title));};'+
+        'return expected.every(e=>{const t=matches(cards,e),p=matches(proposalCards,e);'+
+        'return t.length===1&&p.length===1&&links(t[0],e)&&links(p[0],e)&&t[0].innerText.includes(e.label)&&'+
+        't[0].innerText.includes("Terminé")&&t[0].innerText.includes("Votre confirmation : reçue")&&'+
+        't[0].innerText.includes("Autre participant : confirmé")&&!t[0].querySelector("button")&&'+
+        'p[0].querySelector(".status")?.textContent.trim()==="Acceptée"&&!p[0].querySelector("button");});})()';
+      await waitUntil('J00.4 completed cards before reload '+role,cardsReady,120);
+      const oldOrigin=await evaluate('performance.timeOrigin');
+      const start=apiResponses.length;
+      await command('Page.reload',{ignoreCache:true});
+      await waitUntil('J00.4 new document after reload '+role,
+        'performance.timeOrigin!=='+JSON.stringify(oldOrigin)+'&&performance.getEntriesByType("navigation")[0]?.type==="reload"&&location.pathname==="/espace"&&document.readyState!=="loading"',120);
+      await waitUntil('J00.4 exact completed cards after reload '+role,cardsReady,120);
+      for(const path of ['/api/transactions/me',role==='owner'?'/api/proposals/received':'/api/proposals/me']){
+        assert.ok(apiResponses.slice(start).some(item=>item.path===path&&item.status===200),
+          'Reload must fetch real '+path+' for '+role);
+      }
+      await journeyScreenshot('j004-completed-reload-'+role);
+    },
+  });
+  console.log('[J00.4 Chrome] Reloaded DON/TROC for both participants: exact cards, no action buttons, fresh API reads, unchanged persisted records: PASS');
   console.log('[LOT9B-F Chrome] 15 image bytes + wish labels verified AFTER all Chrome publications: PASS');
   console.log('[LOT9B-F Chrome] Real Chrome: 3 listings, 15 photos, private moderation, DON/TROC two confirmations, COMPLETED: PASS');
 }
@@ -1800,48 +1885,7 @@ async function runFrontV2HomeJourney() {
 
   // Screen 07 — real donation/trade catalogue lives here, not on Accueil.
   await journeyOpen('/echanges', '.pm-exchange-hero', 'Prototype 07 Exchanges');
-  await waitUntil('Prototype 07 real Catalog cards',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card").length>=' +
-      publicListings.length, 120);
-  let exchangeLinks = await evaluate(
-    '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))',
-  );
-  assert.deepEqual(
-    exchangeLinks,
-    publicListings.map(item => '/annonces/' + item.id),
-    'Exchanges page must render the real approved Catalog ordering',
-  );
-
-  const filters = await evaluate(
-    '[...document.querySelectorAll(".pm-filter-pills button")].map(b=>b.textContent.trim())',
-  );
-  assert.equal(filters.length, 3,
-    'Prototype 07 must expose All / Trades / Donations filters');
-
-  // Real DON filter.
-  assert.equal(await evaluate('(() => {' +
-    'const button=[...document.querySelectorAll(".pm-filter-pills button")]' +
-    '.find(el=>el.textContent.includes("Dons"));if(!button)return false;button.click();return true;})()'),
-    true, 'Prototype 07 must expose a Donations filter');
-  const donationLinks = publicListings
-    .filter(item => item.operationType === 'DONATION')
-    .map(item => '/annonces/' + item.id);
-  await waitUntil('Prototype 07 DON filter',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link").length===' + donationLinks.length,
-    120);
-  exchangeLinks = await evaluate(
-    '[...document.querySelectorAll(".pm-exchange-grid .pm-exchange-card__link")].map(a=>a.getAttribute("href"))',
-  );
-  assert.deepEqual(exchangeLinks, donationLinks,
-    'DON filter must show only real donation listings');
-
-  // Return to All before visual/accessibility checks.
-  assert.equal(await evaluate('(() => {' +
-    'const button=[...document.querySelectorAll(".pm-filter-pills button")]' +
-    '.find(el=>el.textContent.includes("Toutes"));if(!button)return false;button.click();return true;})()'),
-    true, 'Prototype 07 must expose an All filter');
-  await waitUntil('Prototype 07 all listings restored',
-    'document.querySelectorAll(".pm-exchange-grid .pm-exchange-card").length===' + publicListings.length, 120);
+  const { waitPage, pageButton, allLinks } = await runExchangePagination({ publicListings, evaluate, waitUntil, journeyScreenshot });
 
   await runJ00ExchangeSearch({ publicListings, evaluate, waitUntil, journeyScreenshot });
   await runJ00AdvancedExchangeFilters({
@@ -1853,6 +1897,11 @@ async function runFrontV2HomeJourney() {
   const noPhoto = publicListings.find(item =>
     item.status === 'APPROVED' && item.images.length === 0);
   assert.ok(noPhoto, 'F7 #81 requires an approved no-photo Catalog fixture');
+  const noPhotoPage = Math.floor(publicListings.indexOf(noPhoto) / 6) + 1;
+  for (let page = 2; page <= noPhotoPage; page++) {
+    await pageButton('Suivant');
+    await waitPage('F7 no-photo target page ' + page, allLinks, page);
+  }
   const missingImage = await evaluate('(() => {' +
     'const link=document.querySelector(' +
       JSON.stringify('.pm-exchange-grid .pm-exchange-card__link[href="/annonces/' + noPhoto.id + '"]') + ');' +
@@ -2290,6 +2339,186 @@ async function runAdminDashboardBrowser() {
     'F5 mobile dashboard must not overflow horizontally: ' + JSON.stringify(dimensions));
   await journeyScreenshot('f5-admin-summary-catalog-mobile');
   console.log('[FRONT-V2/F5] Chrome: MODERATOR denied, ADMIN Catalog totals verified, desktop/mobile PASS');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
+  });
+  const suffix = randomUUID().slice(0,8);
+  const draft = await runJ006AdminDraft({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base,
+    admin: adminToken, member: await browserToken('demo-user'),
+    moderator: await browserToken('demo-moderator'),
+    fixture: {
+      slug: 'j006-'+suffix, name: 'Recette J006 '+suffix,
+      category: 'J006 '+suffix, description: 'Produit synthétique réservé à la recette navigateur.',
+      sku: 'J006-'+suffix.toUpperCase(),
+    },
+    read: browserApi,
+    ...createAdminDraftBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
+  const imageBytes = enrichedPng(174);
+  const imagePath = join(profileDir, 'j006-product.png');
+  writeFileSync(imagePath, imageBytes);
+  await runJ006ProductLifecycle({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, admin: adminToken, draft,
+    read: browserApi, imageBytes,
+    readPublic: async (slug, status) => {
+      assert.equal(slug, draft.slug);
+      const response = await fetch(browserGateway + '/api/products/' + encodeURIComponent(slug), {redirect:'error',signal:AbortSignal.timeout(12000)});
+      assert.equal(response.status,status);
+      return status===404?null:response.json();
+    },
+    readImage: async path => {
+      assert.match(path,/^\/api\/products\/[a-z0-9]+\/images\/[a-z0-9]+\/content$/i);
+      const response = await fetch(browserGateway + path,{redirect:'error',signal:AbortSignal.timeout(12000)});
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('content-type')?.split(';')[0],'image/png');
+      return Buffer.from(await response.arrayBuffer());
+    },
+    ...createProductLifecycleBrowserActions({
+      draft,imagePath,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
+    }),
+  });
+  await runJ007EditorialRbac({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    admin: await browserToken('demo-admin'), member: await browserToken('demo-user'),
+    moderator: await browserToken('demo-moderator'),
+    read: browserApi,
+    request: async (actor,endpoint,status) => {
+      const response = await fetch(browserGateway+endpoint.path,{
+        method:endpoint.method,
+        headers: {...(actor?{authorization:'Bearer '+actor.value}:{}),
+          ...(endpoint.body?{'content-type':'application/json'}:{})},
+        ...(endpoint.body?{body:JSON.stringify(endpoint.body)}:{}),
+        redirect:'error',signal:AbortSignal.timeout(12000),
+      });
+      assert.equal(response.status,status,endpoint.method+' '+endpoint.path+' authorization');
+      await response.text();
+    },
+    ...createEditorialRbacBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
+  await runJ007Fanzine({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    fixture: {
+      slug: 'j007-fanzine-'+randomUUID().slice(0,8),
+      title: 'Recette Fanzine J007 '+suffix,
+      issueLabel: 'Numéro synthétique J007',
+      excerpt: 'Résumé synthétique réservé à la recette éditoriale.',
+      body: 'Premier paragraphe synthétique du lecteur.\n\nSecond paragraphe synthétique du lecteur.',
+    },
+    admin: await browserToken('demo-admin'), member: await browserToken('demo-user'),
+    read: browserApi,
+    request: async (actor,path,method,status,body) => {
+      assert.match(path,/^\/api\/(?:admin\/)?fanzines(?:\/[a-z0-9-]+(?:\/publish)?)?$/i);
+      const response=await fetch(browserGateway+path,{
+        method,headers:{...(actor?{authorization:'Bearer '+actor.value}:{}),
+          ...(body?{'content-type':'application/json'}:{})},
+        ...(body?{body:JSON.stringify(body)}:{}),
+        redirect:'error',signal:AbortSignal.timeout(12000),
+      });
+      assert.equal(response.status,status,method+' '+path);
+      return status>=400?null:response.json();
+    },
+    ...createFanzineBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
+  const festivalSuffix=randomUUID().slice(0,8);
+  await runJ007Festival({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    fixture: {
+      slug: 'j007-festival-'+festivalSuffix,
+      title: 'Recette Festival J007 '+festivalSuffix,
+      location: 'Salle synthétique J007',
+      startsAt: '2027-06-01T10:00:00.000Z',
+      endsAt: '2027-06-01T12:00:00.000Z',
+      summary: 'Résumé synthétique réservé à la recette Festival.',
+      body: 'Premier paragraphe synthétique du festival.\n\nSecond paragraphe synthétique du festival.',
+    },
+    admin: await browserToken('demo-admin'), member: await browserToken('demo-user'),
+    read: browserApi,
+    request: async (actor,path,method,status,body) => {
+      assert.match(path,/^\/api\/(?:admin\/)?festival(?:\/[a-z0-9-]+(?:\/publish)?)?$/i);
+      const response=await fetch(browserGateway+path,{
+        method,headers:{...(actor?{authorization:'Bearer '+actor.value}:{}),
+          ...(body?{'content-type':'application/json'}:{})},
+        ...(body?{body:JSON.stringify(body)}:{}),
+        redirect:'error',signal:AbortSignal.timeout(12000),
+      });
+      assert.equal(response.status,status,method+' '+path);
+      return status>=400?null:response.json();
+    },
+    ...createFestivalBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+    }),
+  });
+  await runJ007Contact({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    admin: await browserToken('demo-admin'), message: j007ContactMessage,
+    read: browserApi,
+    request: async (actor,path,method,status,body) => {
+      assert.match(path,/^\/api\/admin\/contact\/[a-z0-9-]+\/status$/i);
+      assert.equal(method,'PATCH');
+      const response=await fetch(browserGateway+path,{
+        method,headers:{authorization:'Bearer '+actor.value,'content-type':'application/json'},
+        body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(12000),
+      });
+      assert.equal(response.status,status,method+' '+path);
+      await response.text();
+    },
+    ...createContactBrowserActions({
+      base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
+    }),
+  });
+  await runJ007Export({
+    projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
+    actors: [await browserToken('demo-user'),await browserToken('demo-requester')],
+    read: browserApi, switchUser: journeySwitchUser, screenshot: journeyScreenshot,
+    download: createExportBrowserActions({
+      base,evaluate,waitUntil,journeyOpen,apiResponses,
+      prepareDownload: async username=>{
+        assert.ok(['demo-user','demo-requester'].includes(username));
+        const dir=join(profileDir,'export-'+username);
+        mkdirSync(dir);
+        await command('Page.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+      },
+      readDownload: async username=>{
+        const dir=join(profileDir,'export-'+username);
+        for(let attempt=0;attempt<120;attempt++){
+          const file=readAccountExportFile(dir);
+          if(file)return file;
+          await sleep(250);
+        }
+        throw new Error('Expected exactly one completed account JSON download');
+      },
+    }),
+  });
+  await command('Page.setDownloadBehavior',{behavior:'deny'});
+  await journeySwitchUser('demo-admin');
+  const privacyMember=await browserToken('demo-privacy-j007');
+  const privacyOther=await browserToken('demo-user');
+  const privacyAdmin=await browserToken('demo-admin');
+  const privacyFixture=createPrivacyFixture({projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,issuer:process.env.KEYCLOAK_PUBLIC_URL??'http://localhost:18081',member:privacyMember,other:privacyOther,png:enrichedPng(91)});
+  await runJ007Privacy({
+    projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,
+    member:privacyMember,admin:privacyAdmin,other:privacyOther,fixture:privacyFixture,read:browserApi,
+    request:async(actor,path,method,status)=>{
+      assert.ok(method==='POST'&&/^\/api\/admin\/contact\/[a-z0-9-]+\/anonymize$/i.test(path)||method==='GET'&&/^\/api\/listings\/[a-z0-9-]+(?:\/images\/[a-z0-9-]+\/content)?$/i.test(path));
+      const response=await fetch(browserGateway+path,{method,headers:actor?{authorization:'Bearer '+actor.value}:{},redirect:'error',signal:AbortSignal.timeout(12000)});
+      assert.equal(response.status,status,method+' '+path);
+      if(method==='GET'&&status===200&&path.endsWith('/content')){
+        assert.match(response.headers.get('content-type')??'',/^image\/png/);
+        assert.ok((await response.arrayBuffer()).byteLength>0);
+        return null;
+      }
+      return response.json();
+    },
+    screenshot:journeyScreenshot,
+    ...createPrivacyBrowserActions({base,evaluate,waitUntil,journeyOpen,journeySwitchUser,apiResponses}),
+  });
 }
 
 try {
@@ -2303,6 +2532,7 @@ try {
         const admin = await browserToken('demo-admin');
         assert.ok(admin.roles.includes('ADMIN'));
         verifyPersistedContact(await browserApi(admin, '/api/admin/contact'), message, receipt);
+        j007ContactMessage = message;
         console.log('[J00.1] Contact receipt matches persisted ADMIN API record: PASS');
       },
       verifyHttpNotFound: async route => {
@@ -2311,6 +2541,11 @@ try {
       },
     });
     await runAnonymousAccountGate({ journeyOpen, evaluate, waitUntil, journeyScreenshot });
+    if (process.env.FRONT_V2_RUN_ADMIN === 'true') {
+      await createEditorialRbacBrowserActions({
+        base,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+      }).anonymous();
+    }
     await capture('/annonces/' + encodeURIComponent(id), 1440, 1000,
       'don-detail-desktop', 'M9 live donation refusal', '.marketplace-action');
     await capture('/annonces/' + encodeURIComponent(id), 390, 844,
@@ -2320,7 +2555,7 @@ try {
       issuer: process.env.KEYCLOAK_PUBLIC_URL ?? 'http://localhost:18081',
       browserToken, png: enrichedPng(90),
     });
-    await runJ00ShopCatalog({
+    const cartFixture = await runJ00ShopCatalog({
       projectName: process.env.COMPOSE_PROJECT_NAME, base, gateway: browserGateway,
       seed: shopSeed, command, journeyOpen, evaluate, waitUntil, journeyScreenshot,
     });
@@ -2345,11 +2580,193 @@ try {
       journeyOpen, evaluate, waitUntil, journeyScreenshot, command,
       logoutAndRelogin: () => journeySwitchUser('demo-user'),
     });
+    await runJ006Cart({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base, fixture: cartFixture,
+      member: await browserToken('demo-user'), other: await browserToken('demo-requester'),
+      read: browserApi,
+      readProduct: async slug => {
+        assert.equal(slug,cartFixture.slug);
+        const response = await fetch(browserGateway + '/api/products/' + encodeURIComponent(slug), {redirect:'error',signal:AbortSignal.timeout(12000)});
+        assert.equal(response.status,200);
+        return response.json();
+      },
+      ...createCartBrowserActions({
+        base,fixture:cartFixture,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+      }),
+    });
+    const orderDraft = await runJ006OrderHistory({
+      projectName: process.env.COMPOSE_PROJECT_NAME, base, fixture: cartFixture,
+      member: await browserToken('demo-user'), other: await browserToken('demo-requester'),
+      read: browserApi,
+      readProduct: async slug => {
+        assert.equal(slug,cartFixture.slug);
+        const response = await fetch(browserGateway + '/api/products/' + encodeURIComponent(slug), {redirect:'error',signal:AbortSignal.timeout(12000)});
+        assert.equal(response.status,200);
+        return response.json();
+      },
+      cart: createCartBrowserActions({
+        base,fixture:cartFixture,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+      }),
+      ...createOrderHistoryBrowserActions({
+        base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
+      }),
+    });
+    if (process.env.J006_RUN_EXPIRY === 'true') {
+      await runJ006StockReservation({
+        projectName: process.env.COMPOSE_PROJECT_NAME, base, fixture: cartFixture,
+        member: await browserToken('demo-user'), other: await browserToken('demo-requester'), draft: orderDraft,
+        read: browserApi,
+        readProduct: async slug => {
+          assert.equal(slug,cartFixture.slug);
+          const response = await fetch(browserGateway + '/api/products/' + encodeURIComponent(slug), {redirect:'error',signal:AbortSignal.timeout(12000)});
+          assert.equal(response.status,200);
+          return response.json();
+        },
+        requestAction: async (actor,path,status) => {
+          assert.match(path,/^\/api\/orders\/[a-z0-9]+\/(reserve|cancel)$/i);
+          const response=await fetch(browserGateway+path,{method:'POST',headers:{authorization:'Bearer '+actor.value},redirect:'error',signal:AbortSignal.timeout(12000)});
+          assert.equal(response.status,status);
+          return response.json();
+        },
+        cart: createCartBrowserActions({
+          base,fixture:cartFixture,evaluate,waitUntil,command,journeyOpen,journeySwitchUser,journeyScreenshot,apiResponses,
+        }),
+        checkout: createOrderHistoryBrowserActions({
+          base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
+        }),
+        ...createStockReservationBrowserActions({
+          base,evaluate,waitUntil,command,journeyOpen,journeyScreenshot,apiResponses,
+        }),
+      });
+    }
     await runRealBrowserJourneys();
     if (process.env.LOT9BF_RUN_BROWSER === 'true') await runEnrichedBrowserJourneys();
     if (process.env.FRONT_V2_RUN_HOME === 'true') await runFrontV2HomeJourney();
     if (process.env.FRONT_V2_RUN_ADMIN === 'true') await runAdminDashboardBrowser();
-    if (process.env.FRONT_V2_RUN_A11Y_FINAL === 'true') await runFinalAccessibilityAutomation();
+    if (process.env.FRONT_V2_RUN_A11Y_FINAL === 'true') {
+      await runFinalAccessibilityAutomation();
+      const report=await withEditorialA11yFixtures({
+        projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,admin:await browserToken('demo-admin'),
+        request:async(actor,path,status,body)=>{
+          assert.match(path,/^\/api\/admin\/(?:fanzines|festival)(?:\/[a-z0-9-]+\/(?:publish|archive))?$/i);
+          const response=await fetch(browserGateway+path,{method:'POST',headers:{authorization:'Bearer '+actor.value,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(12000)});
+          assert.equal(response.status,status,'J00.8 fixture '+path);
+          return response.json();
+        },
+        run:async feedTitles=>{
+          const a11y=await runJ008EditorialA11y({projectName:process.env.COMPOSE_PROJECT_NAME,base,feedTitles,...createEditorialA11yActions({base,command,evaluate,waitUntil,journeyOpen,journeyScreenshot})});
+          writeFileSync(join(output,'j008-editorial-a11y-report.json'),serializeA11yReport(process.env.GITHUB_SHA??null,a11y));
+          console.log('[J00.8-A Chrome] Six editorial/privacy screens, three CSS viewport widths, representative contrast and Tab/Shift+Tab focus: PASS');
+          const dir=join(profileDir,'j008b-export');
+          try{
+            return await runJ008Recovery({
+              projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,
+              admin:await browserToken('demo-admin'),member:await browserToken('demo-user'),feedTitles,
+              read:browserApi,switchUser:journeySwitchUser,screenshot:journeyScreenshot,
+              readPublic:async path=>{
+                assert.ok(['/api/fanzines','/api/festival'].includes(path));
+                const response=await fetch(browserGateway+path,{redirect:'error',signal:AbortSignal.timeout(12000)});
+                assert.equal(response.status,200);
+                return response.json();
+              },
+              ...createRecoveryActions({
+                base,command,evaluate,waitUntil,journeyOpen,apiResponses,
+                prepareDownload:async()=>{
+                  mkdirSync(dir);
+                  await command('Page.setDownloadBehavior',{behavior:'allow',downloadPath:dir});
+                },
+                downloadFiles:async()=>readdirSync(dir),
+                readDownload:async()=>{
+                  for(let attempt=0;attempt<120;attempt++){
+                    const file=readAccountExportFile(dir);
+                    if(file)return file;
+                    await sleep(250);
+                  }
+                  throw new Error('Expected exactly one completed recovery JSON download');
+                },
+              }),
+            });
+          }finally{await command('Page.setDownloadBehavior',{behavior:'deny'});}
+        },
+      });
+      writeFileSync(join(output,'j008-network-recovery-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report},null,2)+'\n');
+      console.log('[J00.8-B Chrome] Two populated editorial feed outages and reload, Contact draft retry with one persisted request, atomic export failure and exact JSON retry: PASS');
+      // #242-A/B/C run last, after all existing synthetic journeys.
+      const issuer=process.env.KEYCLOAK_PUBLIC_URL??'http://localhost:18081';
+      const endpoint=expiryOrigins(process.env.COMPOSE_PROJECT_NAME,base,browserGateway,issuer);
+      await command('Network.enable');
+      const expiryReport=await withExpiryFixture({
+        projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,issuer,
+        run:async fixture=>{
+          await waitUntil('J242 prior authenticated account',accountMenuReady(new URL(base).origin),120);
+          assert.equal(await evaluate('(()=>{const root=document.querySelector(".pm-account-menu");if(!root)return false;if(!root.open)root.querySelector("summary")?.click();const b=root.querySelector("[data-account-action=logout]");if(!b)return false;b.click();return true;})()'),true);
+          await waitUntil('J242 prior logout',anonymousHeaderReady(new URL(base).origin),120);
+          tokenObserver=createTokenObserver(endpoint,command);
+          try{
+            let latestToken;
+            const nextToken=async grant=>{latestToken=await tokenObserver.next(grant);return latestToken;};
+            const apiStatus=async token=>{
+              const response=await fetch(browserGateway+'/api/cart',{headers:{authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(12000)});
+              await response.body?.cancel();
+              return response.status;
+            };
+            const submitFixtureLogin=async(account,selector)=>{
+              assert.equal(await evaluate('(()=>{const b=document.querySelector('+JSON.stringify(selector)+');if(!b)return false;b.click();return true;})()'),true);
+              const localLogin='location.origin==='+JSON.stringify(new URL(issuer).origin)+'&&location.pathname.startsWith("/realms/projet-indiv26/")&&!!document.querySelector("#username")&&!!document.querySelector("#password")';
+              await waitUntil('J242 local login form',localLogin,120);
+              const submitted=await command('Runtime.evaluate',{returnByValue:true,expression:'(()=>{if(!('+localLogin+'))return false;const u=document.querySelector("#username"),p=document.querySelector("#password"),f=u.form;if(!f||p.form!==f||new URL(f.action,location.href).origin!==location.origin)return false;u.value='+JSON.stringify(account.username)+';p.value='+JSON.stringify(account.credential)+';f.requestSubmit();return true;})()'});
+              assert.ok(submitted.result?.value===true,'J242 local fixture login submission failed');
+            };
+            const nominal=await runExpiryRefresh({
+              fixture,nextToken,
+              login:async account=>{
+                await journeyOpen('/espace','.gate-card button','J242 isolated fixture sign-in');
+                await submitFixtureLogin(account,'.gate-card button');
+              },
+              apiStatus,
+              assertAuthenticated:async()=>{
+                await waitUntil('J242 fixture session UI',accountMenuReady(new URL(base).origin)+'&&!!document.querySelector(".marketplace-dashboard")&&document.body.innerText.includes("Session Fixture")',120);
+                assert.equal(await evaluate('!!document.querySelector(".gate-card--denied")'),false);
+              },
+            });
+            outageCartCounter=createCartRequestCounter(base,browserGateway);
+            const outage=await runRefreshOutage({
+              fixture,old:latestToken,apiStatus,waitBlocked:()=>tokenObserver.nextBlockedRefresh(),nextToken,
+              ...await createRefreshOutageActions({base,endpoint,command,evaluate,waitUntil,apiResponses,counter:outageCartCounter}),
+            });
+            assert.equal(outage.verdict,'PASS','J242-B prerequisite for C');
+            const status=async(path,token)=>{
+              const response=await fetch(browserGateway+path,{headers:token?{authorization:'Bearer '+token}:{},redirect:'error',signal:AbortSignal.timeout(12000)});
+              await response.body?.cancel();
+              return response.status;
+            };
+            await tokenObserver.beginRefusalObservation();
+            const revoked=await runRevokedSession({
+              fixture,old:latestToken,apiStatus,anonymousApiStatus:()=>status('/api/cart'),
+              adminApiStatus:token=>status('/api/admin/products',token),
+              waitRefusal:async()=>{
+                try{return await tokenObserver.nextRefusedRefresh();}
+                finally{await tokenObserver.endRefusalObservation();}
+              },nextToken,
+              ...await createRevocationActions({base,evaluate,waitUntil,apiResponses,login:()=>submitFixtureLogin(fixture,'.pm-cart-empty button')}),
+            });
+            return {nominal,outage,revoked};
+          }finally{
+            try{await tokenObserver.endRefusalObservation();}
+            finally{tokenObserver=undefined;outageCartCounter=undefined;}
+          }
+        },
+      });
+      writeFileSync(join(output,'j242-expiry-refresh-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.nominal},null,2)+'\n');
+      console.log('[J242-A Chrome] Natural access token expiry, real renewal, same identity, refreshed API 200 and expired JWT 401: PASS');
+      writeFileSync(join(output,'j242-network-recovery-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.outage},null,2)+'\n');
+      console.log('[J242-B Chrome] Sanitized outcome: '+JSON.stringify(expiryReport.outage));
+      assert.equal(expiryReport.outage.verdict,'PASS','J242-B requires handled rejection, safe blocked read and same-document recovery');
+      writeFileSync(join(output,'j242-revoked-session-report.json'),JSON.stringify({sha:process.env.GITHUB_SHA??null,report:expiryReport.revoked},null,2)+'\n');
+      console.log('[J242-C Chrome] Sanitized outcome: '+JSON.stringify(expiryReport.revoked));
+      assert.equal(expiryReport.revoked.verdict,'PASS','J242-C requires cleared identity, denied access and interactive reauthentication');
+
+    }
   }
 } finally {
   if (socket && socket.readyState === WebSocket.OPEN) socket.close();

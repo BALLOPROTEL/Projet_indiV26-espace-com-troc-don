@@ -157,3 +157,119 @@ export function verifyCompetingEvents(entries, race, owner) {
   assert.notEqual(accepted.eventId, rejected.eventId);
   return true;
 }
+
+/** Both participants confirm the existing donation without replaying either mutation. */
+export async function verifyConcurrentConfirmation({ confirm, read, listingState, owner, winner, loser, transaction }) {
+  assert.ok([owner,winner,loser].every(actor=>actor.sub));
+  assert.equal(new Set([owner.sub,winner.sub,loser.sub]).size,3);
+  assert.ok(transaction.id && transaction.proposalId && transaction.targetListingId);
+  assert.equal(transaction.ownerId,owner.sub);
+  assert.equal(transaction.requesterId,winner.sub);
+  assert.equal(transaction.offeredListingId,null);
+  assert.equal(transaction.status,'IN_PROGRESS');
+  assert.equal(transaction.ownerConfirmedAt,null);
+  assert.equal(transaction.requesterConfirmedAt,null);
+  assert.equal(transaction.completedAt,null);
+  const targetId=transaction.targetListingId;
+  assert.equal((await listingState(targetId)).availabilityStatus,'RESERVED');
+  const results=await Promise.all([confirm(owner,transaction.id),confirm(winner,transaction.id)]);
+  assert.deepEqual(results.map(result=>result.status),[201,201]);
+  const identity=['id','proposalId','targetListingId','offeredListingId','ownerId','requesterId'];
+  for(const [index,result] of results.entries()){
+    for(const key of identity)assert.equal(result.body[key],transaction[key]);
+    assert.ok(['IN_PROGRESS','COMPLETED'].includes(result.body.status));
+    assert.ok(result.body[index===0?'ownerConfirmedAt':'requesterConfirmedAt']);
+  }
+  assert.ok(results.some(result=>result.body.status==='COMPLETED'),'At least one confirmation must observe completion');
+  const [ownerRows,winnerRows,loserRows]=await Promise.all(
+    [owner,winner,loser].map(actor=>read(actor,'/api/transactions/me')));
+  const forTarget=rows=>rows.filter(row=>row.targetListingId===targetId);
+  const records=forTarget(ownerRows);
+  assert.equal(records.length,1);
+  const completed=records[0];
+  for(const key of identity)assert.equal(completed[key],transaction[key]);
+  assert.equal(completed.status,'COMPLETED');
+  for(const key of ['ownerConfirmedAt','requesterConfirmedAt','completedAt']){
+    assert.ok(typeof completed[key]==='string'&&Number.isFinite(Date.parse(completed[key])),key+' must be persisted');
+  }
+  assert.deepEqual(forTarget(winnerRows),[completed]);
+  assert.deepEqual(forTarget(loserRows),[]);
+  const listing=await listingState(targetId);
+  assert.equal(listing.id,targetId);
+  assert.equal(listing.ownerId,owner.sub);
+  assert.equal(listing.status,'APPROVED');
+  assert.equal(listing.availabilityStatus,'COMPLETED');
+  return completed;
+}
+
+export function verifySingleCompletionEvent(entries,transaction){
+  const relevant=entries.filter(item=>item.event?.type==='transaction.completed'&&
+    item.event.data?.targetListingId===transaction.targetListingId);
+  if(!relevant.length)return false;
+  assert.equal(relevant.length,1,'Exactly one completion event');
+  const event=relevant[0].event;
+  assert.ok(event.eventId);
+  assert.equal(event.data.transactionId,transaction.id);
+  for(const key of ['proposalId','targetListingId','offeredListingId','ownerId','requesterId']){
+    assert.equal(event.data[key],transaction[key]);
+  }
+  return true;
+}
+
+/** Capture the exact completed DON and TROC records before and after each real reload. */
+export async function verifyCompletedReloads({ read, reload, owner, requester, donated, traded, offered }) {
+  assert.ok(owner.sub && requester.sub && owner.sub!==requester.sub);
+  assert.ok([donated,traded,offered].every(item=>item.id && item.title));
+  assert.equal(new Set([donated.id,traded.id,offered.id]).size,3);
+  const cases=[
+    {target:donated,offer:null,type:'DONATION_REQUEST'},
+    {target:traded,offer:offered,type:'TRADE_OFFER'},
+  ];
+  async function snapshot(){
+    const [incoming,outgoing,ownerTransactions,requesterTransactions]=await Promise.all([
+      read(owner,'/api/proposals/received'),read(requester,'/api/proposals/me'),
+      read(owner,'/api/transactions/me'),read(requester,'/api/transactions/me'),
+    ]);
+    const one=(rows,id)=>{
+      const matches=rows.filter(row=>row.targetListingId===id);
+      assert.equal(matches.length,1,'Exactly one persisted record for '+id);
+      return matches[0];
+    };
+    const records=cases.map(({target,offer,type})=>{
+      const proposal=one(incoming,target.id);
+      const transaction=one(ownerTransactions,target.id);
+      assert.deepEqual(one(outgoing,target.id),proposal);
+      assert.deepEqual(one(requesterTransactions,target.id),transaction);
+      assert.ok(proposal.id && transaction.id);
+      assert.equal(proposal.status,'ACCEPTED');
+      assert.equal(proposal.type,type);
+      assert.equal(proposal.requesterId,requester.sub);
+      assert.equal(proposal.offeredListingId,offer?.id??null);
+      assert.equal(transaction.proposalId,proposal.id);
+      assert.equal(transaction.ownerId,owner.sub);
+      assert.equal(transaction.requesterId,requester.sub);
+      assert.equal(transaction.offeredListingId,offer?.id??null);
+      assert.equal(transaction.status,'COMPLETED');
+      for(const field of ['ownerConfirmedAt','requesterConfirmedAt','completedAt']){
+        assert.ok(typeof transaction[field]==='string'&&Number.isFinite(Date.parse(transaction[field])),field+' must persist');
+      }
+      return {proposal,transaction};
+    });
+    const listings=await Promise.all([donated,traded,offered].map(async (item,index)=>{
+      const listing=await read(requester,'/api/listings/'+encodeURIComponent(item.id));
+      assert.equal(listing.id,item.id);
+      assert.equal(listing.title,item.title);
+      assert.equal(listing.ownerId,index===2?requester.sub:owner.sub);
+      assert.equal(listing.status,'APPROVED');
+      assert.equal(listing.availabilityStatus,'COMPLETED');
+      return {id:listing.id,title:listing.title,ownerId:listing.ownerId,status:listing.status,availabilityStatus:listing.availabilityStatus};
+    }));
+    return {records,listings};
+  }
+  const before=await snapshot();
+  for(const [role,actor] of [['owner',owner],['requester',requester]]){
+    await reload(actor,role,cases);
+    assert.deepEqual(await snapshot(),before,'Persisted records changed after '+role+' browser reload');
+  }
+  return before;
+}

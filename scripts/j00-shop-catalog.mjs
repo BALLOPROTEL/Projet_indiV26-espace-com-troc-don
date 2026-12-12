@@ -113,4 +113,5 @@ export async function runJ00ShopCatalog({
   assert.equal(variant.action, 'Se connecter pour ajouter');
   await journeyScreenshot('j00-shop-product-detail');
   console.log('[J00.1 Chrome] Real catalogue category, search, empty state, detail, image, variant and anonymous purchase gate: PASS');
+  return a;
 }

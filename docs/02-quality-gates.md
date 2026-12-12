@@ -36,33 +36,17 @@ Le protocole de charge doit documenter :
 - p50/p95/p99 si disponibles ;
 - limites de l'interprétation.
 
-## Dette technique
 
-Toute dérogation à un Quality Gate doit être explicite, justifiée et rattachée à une issue de remédiation. Une dégradation répétée doit être traitée avant l'ajout de nouvelles fonctionnalités.
+## Contrôles et commandes
 
-## Politique de preuve
-
-Une affirmation de soutenance doit être accompagnée d'au moins un des éléments suivants :
-
-- test reproductible ;
-- rapport CI ;
-- log ;
-- métrique ;
-- capture d'état ;
-- configuration versionnée ;
-- démonstration ;
-- décision d'architecture documentée.
-
-## Carte des preuves actuelles
-
-| Contrôle | Commande ou workflow de référence |
+| Contrôle | Commande ou workflow |
 | --- | --- |
 | Métier et M1 | `pnpm marketplace:validate`, `pnpm publication:validate`, `pnpm --filter catalog-service test:coverage` |
 | Qualité backend / Web | `pnpm services:lint`, `pnpm services:typecheck`, `pnpm web:quality`, Sonar/CodeQL |
-| Stockage / migration historique | `pnpm storage:validate` (fixture locale isolée), Build hosted PG/MinIO et copie SQL synthétique |
-| Runtime et contrats | Build, `pnpm m8:contracts:validate`, Compose/Kind isolés CI |
-| Résilience / UI | Integration & Browser E2E, Chrome réel ; recette J00 distincte |
-| Sécurité dynamique | DAST ZAP isolé |
-| Livraison V2 | Workflow manuel, 7 contrôles réussis sur SHA main exact, preuve ci-evidence.json |
+| Stockage / migrations | `pnpm storage:validate` (fixture locale isolée), Build PostgreSQL/MinIO et copie SQL synthétique |
+| Runtime / contrats | Build, `pnpm m8:contracts:validate`, Compose/Kind isolés CI |
+| Résilience / UI | Integration & Browser E2E, Chrome réel |
+| Sécurité dynamique | [DAST ZAP isolé](43-devsecops-dast.md) |
+| Livraison V2 | Workflow manuel, sept contrôles réussis sur SHA main exact, preuve ci-evidence.json |
 
-Baseline main [0c8ab2d](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/commit/0c8ab2da799b1e6802cfe0bc4b0563b2ce5376f8) : [Build 47836599417](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/actions/runs/47836599417), 65 étapes, 20 scans et 10 manifestes vérifiés. [PR #238](https://github.com/BALLOPROTEL/Projet_indiV26-espace-com-troc-don/pull/238) : 7/7 CI et preuve E2E/DAST sur son merge-test. Aucun nouveau verdict sur un autre SHA ne doit être déduit de ces résultats. Les preuves synthétiques ne démontrent pas la migration d'une installation utilisateur réelle.
+Ne pas affaiblir les seuils pour obtenir une CI verte. Examiner les risques et traiter les défauts dans les tickets associés. Les mesures historiques, rapports CESI et preuves de soutenance sont conservés dans Drive PROJET_INDIV_M2 ; consulter les runs GitHub sur le SHA réellement exécuté. Les preuves synthétiques ne démontrent pas la migration d'une installation utilisateur réelle.

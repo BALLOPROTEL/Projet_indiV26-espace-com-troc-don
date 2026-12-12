@@ -6,6 +6,10 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { verifyBusinessRbac } from './simp-business-rbac.mjs';
+import { verifyCommerceCoherence } from './j006-commerce-coherence.mjs';
+import { createOutboxCreationChecks } from './j05-outbox-creation.mjs';
+import { createOutboxAcceptanceChecks } from './j05-outbox-acceptance.mjs';
+import { createOutboxCompletionChecks } from './j05-outbox-completion.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'M8 integration refuses to touch an unisolated Compose project');
@@ -25,7 +29,7 @@ function info(message) {
   process.stdout.write('[M8-B] ' + message + '\n');
 }
 
-async function request(base, route, options = {}, expected = 200) {
+async function call(base, route, options = {}) {
   const response = await fetch(new URL(route, base), {
     ...options,
     signal: AbortSignal.timeout(12000),
@@ -37,6 +41,12 @@ async function request(base, route, options = {}, expected = 200) {
   } catch {
     body = raw;
   }
+  return {status: response.status, body};
+}
+
+async function request(base, route, options = {}, expected = 200) {
+  const response = await call(base,route,options);
+  const body = response.body;
   assert.equal(response.status, expected,
     (options.method ?? 'GET') + ' ' + route + ' -> HTTP ' + response.status +
     ', expected ' + expected + ': ' + JSON.stringify(body).slice(0, 400));
@@ -535,6 +545,46 @@ async function run() {
   );
   info('Commerce Order drafts: JWT isolation + idempotency + frozen price snapshot + no reservation: PASS');
 
+  // Read only the two exact synthetic reservations, using the existing isolated
+  // Catalog container. No database mutation or clock manipulation.
+  await verifyCommerceCoherence({
+    projectName: process.env.COMPOSE_PROJECT_NAME, gateway, catalog,
+    product: productAfterOrder, requester, owner, internalToken, call,
+    readReservations: ids => {
+      assert.equal(process.env.COMPOSE_PROJECT_NAME,'projet-indiv26-m6-ci');
+      assert.equal(ids.length,2);
+      assert.ok(ids.every(id=>/^[a-z0-9]+$/i.test(id)));
+      // Fixed executable and command arguments; IDs are data on stdin only.
+      // The hosted Linux integration runner installs Docker at /usr/bin/docker.
+      return JSON.parse(execFileSync('/usr/bin/docker', [
+        'compose','--project-name','projet-indiv26-m6-ci','-f','compose.yaml',
+        'exec','-T','catalog-service','node','-e',`
+          const { readFileSync } = require('node:fs');
+          const { PrismaClient } = require('./generated/prisma');
+          const ids = JSON.parse(readFileSync(0, 'utf8'));
+          if (!Array.isArray(ids) || ids.length !== 2 ||
+              !ids.every(id => typeof id === 'string' && /^[a-z0-9]+$/i.test(id))) {
+            throw new Error('Invalid synthetic reservation IDs');
+          }
+          const prisma = new PrismaClient();
+          (async () => {
+            try {
+              const rows = await prisma.productStockReservation.findMany({
+                where: {orderId: {in: ids}},
+                orderBy: {orderId:'asc'},
+                select: {id:true,orderId:true,status:true,expiresAt:true,
+                  items:{select:{productId:true,variantId:true,quantity:true}}},
+              });
+              process.stdout.write(JSON.stringify(rows));
+            } finally {
+              await prisma.$disconnect();
+            }
+          })().catch(() => {process.stderr.write('J006 reservation snapshot failed\\n');process.exitCode=1;});
+        `,
+      ], {input:JSON.stringify(ids),encoding:'utf8',stdio:['pipe','pipe','inherit'],timeout:60000}));
+    },
+  });
+
   await request(
     gateway,
     '/api/admin/products/' + draftProduct.id + '/archive',
@@ -623,11 +673,9 @@ async function run() {
   assert.equal(removedFavorite.favorited, false);
   info('Catalog favorites: JWT add/read/list/remove real persistence: PASS');
 
-  const proposal = await request(gateway, '/api/proposals', {
-    method: 'POST',
-    headers: { ...auth(requester), 'content-type': 'application/json' },
-    body: JSON.stringify({ targetListingId: listingId, type: 'DONATION_REQUEST' }),
-  }, 201);
+  const outboxChecks = createOutboxCreationChecks({ env: process.env, execFileSync, request, call, auth, delay, info, gateway, notification, listingId, transientId });
+  await outboxChecks.verifyCreationRollback(requester);
+  const proposal = await outboxChecks.createDuringBrokerOutage(requester, owner);
   assert.equal(proposal.targetListingId, listingId);
   assert.equal(proposal.requesterId, requester.subject);
   assert.equal(proposal.status, 'PENDING');
@@ -637,9 +685,15 @@ async function run() {
     method: 'POST', headers: auth(requester),
   }, 403);
 
-  const transaction = await request(gateway, '/api/proposals/' + proposal.id + '/accept', {
-    method: 'POST', headers: auth(owner),
+  const competitor = await request(gateway, '/api/proposals', {
+    method: 'POST', headers: { ...auth(admin), 'content-type': 'application/json' },
+    body: JSON.stringify({ targetListingId: listingId, type: 'DONATION_REQUEST' }),
   }, 201);
+  const acceptanceChecks = createOutboxAcceptanceChecks({
+    env: process.env, execFileSync, request, call, auth, delay, info,
+    gateway, catalog, notification, internalToken, listingId,
+  });
+  const transaction = await acceptanceChecks.accept(proposal, competitor, owner);
   assert.equal(transaction.ownerId, owner.subject);
   assert.equal(transaction.requesterId, requester.subject);
   assert.equal(transaction.status, 'IN_PROGRESS');
@@ -649,14 +703,11 @@ async function run() {
   });
   assert.equal(state.availabilityStatus, 'RESERVED');
 
-  const ownerConfirmed = await request(gateway, '/api/transactions/' + transaction.id + '/confirm', {
-    method: 'POST', headers: auth(owner),
-  }, 201);
-  assert.equal(ownerConfirmed.status, 'IN_PROGRESS');
-
-  const completed = await request(gateway, '/api/transactions/' + transaction.id + '/confirm', {
-    method: 'POST', headers: auth(requester),
-  }, 201);
+  const completionChecks = createOutboxCompletionChecks({
+    env: process.env, execFileSync, request, call, auth, delay, info,
+    gateway, catalog, notification, internalToken, listingId,
+  });
+  const completed = await completionChecks.complete(transaction, owner, requester);
   assert.equal(completed.status, 'COMPLETED');
 
   const completeState = await request(catalog, '/internal/listings/' + listingId, {
@@ -665,7 +716,7 @@ async function run() {
   assert.equal(completeState.availabilityStatus, 'COMPLETED');
   info('Marketplace -> Catalog reservation + two JWT confirmations + completion: PASS');
 
-  const required = ['proposal.created', 'proposal.accepted', 'transaction.completed'];
+  const required = ['proposal.created', 'proposal.accepted', 'proposal.rejected', 'transaction.completed'];
   let events = [];
   for (let attempt = 0; attempt < 50; attempt++) {
     const received = await request(notification, '/notifications/recent', {}, 200);
@@ -708,6 +759,11 @@ async function run() {
     requesterTypes,
     new Set(['proposal.accepted', 'transaction.completed']),
     'Requester inbox must contain only requester-targeted events',
+  );
+  const competitorInbox = await request(gateway, '/api/notifications/me', { headers: auth(admin) }, 200);
+  assert.deepEqual(
+    competitorInbox.filter(item => item.event?.data?.targetListingId === listingId).map(item => item.event.type),
+    ['proposal.rejected'],
   );
   info('Gateway -> Notification JWT user inbox isolation: PASS');
   info('Marketplace -> RabbitMQ -> Notification real event delivery: PASS (' + events.length + ' unique events)');

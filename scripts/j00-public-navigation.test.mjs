@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters } from './j00-public-navigation.mjs';
+import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters, runExchangePagination } from './j00-public-navigation.mjs';
 
 // Test the orchestration contract, not the real browser or the application.
 // The separate Integration & E2E run remains the authoritative browser proof.
@@ -105,7 +105,14 @@ test('exchange orchestration requires real trade IDs, search result, empty and r
     {id:'b',title:'Donation',description:'test',tradeWishes:[],operationType:'DONATION'}];
   const states=[['/annonces/a'],['/annonces/a'],[],['/annonces/a'],['/annonces/a','/annonces/b']];
   const waits=[], captures=[];
-  const deps={publicListings,evaluate:async code=>code.startsWith('[...')?states.shift():true,
+  let displayed = [];
+  const deps={publicListings,evaluate:async code=>{
+    if (code.startsWith('[...')) { displayed = states.shift(); return displayed; }
+    if (code.includes('.pm-exchange-pagination__status')) {
+      return displayed.length ? 'Annonces 1–' + displayed.length + ' sur ' + displayed.length : '0 annonce';
+    }
+    return true;
+  },
     waitUntil:async (label,predicate)=>{waits.push([label,predicate]);},
     journeyScreenshot:async name=>captures.push(name)};
   await runJ00ExchangeSearch(deps);
@@ -128,7 +135,14 @@ test('advanced exchange filters independently narrow real fixture IDs and inters
     ['a','b','c'],['a','b'],['a'],['a','b'],['a','b','c'],all];
   const states=expected.map(ids=>ids.map(id=>'/annonces/'+id));
   const waits=[], captures=[];
-  const deps={publicListings,fixtureIds:all,evaluate:async code=>code.startsWith('[...')?states.shift():true,
+  let displayed = [];
+  const deps={publicListings,fixtureIds:all,evaluate:async code=>{
+    if (code.startsWith('[...')) { displayed = states.shift(); return displayed; }
+    if (code.includes('.pm-exchange-pagination__status')) {
+      return displayed.length ? 'Annonces 1–' + displayed.length + ' sur ' + displayed.length : '0 annonce';
+    }
+    return true;
+  },
     waitUntil:async (label,predicate)=>{waits.push([label,predicate]);},
     journeyScreenshot:async name=>captures.push(name)};
   await runJ00AdvancedExchangeFilters(deps);
@@ -137,4 +151,58 @@ test('advanced exchange filters independently narrow real fixture IDs and inters
   assert.deepEqual(captures,['j00-exchange-advanced-filters']);
   await assert.rejects(runJ00AdvancedExchangeFilters({...deps,fixtureIds:['a','b','c','missing']}),/must be public/);
   await assert.rejects(runJ00AdvancedExchangeFilters({...deps,evaluate:async()=>false}),/Missing advanced filter/);
+});
+
+
+test('exchange orchestration rejects a wrong result count even with correct visible IDs', async () => {
+  const publicListings=[
+    {id:'a',title:'Unique trade',description:'test',tradeWishes:[],operationType:'TRADE'},
+    {id:'b',title:'Donation',description:'test',tradeWishes:[],operationType:'DONATION'},
+  ];
+  await assert.rejects(runJ00ExchangeSearch({
+    publicListings,
+    evaluate:async code=>code.startsWith('[...')?['/annonces/a']:
+      code.includes('.pm-exchange-pagination__status')?'Annonces 1–1 sur 99':true,
+    waitUntil:async()=>{},
+    journeyScreenshot:async()=>{throw new Error('must not capture success');},
+  }), /Annonces 1–1 sur 1/);
+});
+
+test('pagination orchestration compares all pages and resets operation filter', async () => {
+  const publicListings = Array.from({length:13}, (_,index)=>({
+    id:String(index), operationType:index%2===0?'DONATION':'TRADE',
+  }));
+  let page=1, active=publicListings;
+  const visited=[], captures=[];
+  const evaluate=async code=>{
+    const pages=Math.max(1,Math.ceil(active.length/6));
+    if(code.includes('getAttribute("href")')) return active.slice((page-1)*6,page*6).map(item=>'/annonces/'+item.id);
+    if(code.includes('pagination__status')) return active.length
+      ? 'Annonces '+((page-1)*6+1)+'–'+Math.min(page*6,active.length)+' sur '+active.length : '0 annonce';
+    if(code.includes('[aria-current=page]')) return String(page);
+    if(code.includes('?.disabled===true')) return code.includes('Précédent')?page===1:page===pages;
+    if(code.includes('pm-filter-pills')&&code.startsWith('[...')) return ['Toutes','Échanges','Dons'];
+    if(code.includes('pm-filter-pills')&&code.includes('Dons')) {active=publicListings.filter(x=>x.operationType==='DONATION');page=1;return true;}
+    if(code.includes('pm-filter-pills')&&code.includes('Toutes')) {active=publicListings;page=1;return true;}
+    if(code.includes('pagination__nav button')) {
+      if(code.includes('Suivant')) page++;
+      else if(code.includes('Précédent')) page--;
+      else { const match=code.match(/"Page (\d+)"/); assert.ok(match); page=Number(match[1]); }
+      assert.ok(page>=1&&page<=pages); return true;
+    }
+    throw new Error('Unexpected browser expression: '+code);
+  };
+  const result=await runExchangePagination({
+    publicListings,evaluate,
+    waitUntil:async label=>{visited.push([label,page]);},
+    journeyScreenshot:async name=>captures.push(name),
+  });
+  assert.equal(page,1);
+  assert.deepEqual(visited.map(x=>x[1]),[1,2,3,2,1,2,1,1]);
+  assert.deepEqual(captures,['j02-exchange-last-page']);
+  assert.equal(result.allLinks.length,13);
+  await result.pageButton('Page 3');
+  await result.waitPage('last fixture',result.allLinks,3);
+  assert.equal(page,3);
+  await assert.rejects(runExchangePagination({publicListings:publicListings.slice(0,6)}),/at least seven/);
 });

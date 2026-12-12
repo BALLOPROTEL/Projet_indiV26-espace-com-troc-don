@@ -57,6 +57,25 @@ export async function verifyListingRejections({ http, owner, moderator, picture,
   const stored = owned.find(x => x.id === created.id);
   assert.equal(stored?.status, 'REJECTED');
   assert.equal(stored.moderationReason, reason);
+  const audit = moderation + '/decisions';
+  await http(audit, { status: 401 });
+  await http(audit, { auth: owner, status: 403 });
+  for (const limit of ['0', '101', '1.5', 'invalid']) {
+    await http(audit + '?limit=' + limit, { auth: moderator, status: 400 });
+  }
+  const decisions = await http(audit + '?limit=1', { auth: moderator });
+  assert.equal(decisions.length, 1, 'Only the persisted moderation decision is visible');
+  const decision = decisions[0];
+  assert.equal(decision.listingId, created.id);
+  assert.equal(decision.action, 'REJECT');
+  assert.equal(decision.beforeState, 'PENDING');
+  assert.equal(decision.afterState, 'REJECTED');
+  assert.equal(decision.reasonText, reason);
+  assert.equal(decision.reviewedUpdatedAt, updated.updatedAt);
+  assert.ok(typeof decision.actorId === 'string' && decision.actorId.length > 0);
+  assert.ok(Number.isFinite(Date.parse(decision.occurredAt)));
+  assert.ok(!Object.hasOwn(stored, 'moderationDecisions'));
+  assert.ok(!Object.hasOwn(stored, 'actorId'));
   await http(route, { status: 404 });
   const visible = await http('/api/listings');
   assert.ok(!visible.some(x => x.id === created.id), 'Rejected listing must remain private');
