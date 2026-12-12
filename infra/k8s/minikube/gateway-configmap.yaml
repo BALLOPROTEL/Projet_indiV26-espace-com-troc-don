@@ -9,5 +9,4 @@ data:
   MARKETPLACE_SERVICE_URL: "http://marketplace-service:3102"
   NOTIFICATION_SERVICE_URL: "http://notification-service:3103"
   COMMERCE_SERVICE_URL: "http://commerce-service:3104"
-  LEGACY_API_URL: "http://legacy-api:3099"
   WEB_ORIGIN: "https://app.projet-indiv26.test"

@@ -15,6 +15,8 @@ import {
   initKeycloak,
 } from '../lib/keycloak';
 
+import { refreshExpiredSession } from '../lib/session-refresh';
+
 type AppRole = 'USER' | 'MODERATOR' | 'ADMIN';
 
 type ParsedToken = KeycloakTokenParsed & {
@@ -130,7 +132,7 @@ export function AuthProvider({
     keycloak.onAuthSuccess = syncIdentity;
     keycloak.onAuthLogout = syncIdentity;
     keycloak.onTokenExpired = () => {
-      void keycloak.updateToken(30).then(syncIdentity);
+      void refreshExpiredSession(keycloak, syncIdentity);
     };
 
     return () => {

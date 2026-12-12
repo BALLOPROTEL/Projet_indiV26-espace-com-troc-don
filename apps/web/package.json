@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.provider=v8 --coverage.reporter=text --coverage.reporter=lcov --coverage.reportsDirectory=../../coverage/web",
     "quality": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "quality:static": "node scripts/web-quality-static.mjs"
   },
@@ -22,6 +23,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.0.1",
     "eslint": "^9.39.0",
     "eslint-config-next": "16.4.6",
     "typescript": "^5.9.3",

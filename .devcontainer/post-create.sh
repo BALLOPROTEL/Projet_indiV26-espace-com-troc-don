@@ -13,7 +13,7 @@ echo "[ProjetIndiv26] Node $(node -v)"
 echo "[ProjetIndiv26] pnpm $(pnpm -v)"
 
 pnpm install --frozen-lockfile
-pnpm db:generate
+pnpm services:prisma:generate
 node .devcontainer/prepare-codespaces.mjs
 
 echo

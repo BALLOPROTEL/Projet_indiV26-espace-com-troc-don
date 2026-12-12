@@ -1,8 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { MarketplaceTransactionStatus } from '../../generated/prisma';
 import { CatalogClientService } from '../catalog/catalog-client.service';
 import { MARKETPLACE_EVENT_TYPES } from '../events/event-contract';
-import { MarketplaceEventPublisher } from '../events/event-publisher.service';
 import { MarketplaceRulesService } from '../marketplace/marketplace-rules.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -12,7 +12,6 @@ export class TransactionsService {
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogClientService,
     private readonly rules: MarketplaceRulesService,
-    private readonly events: MarketplaceEventPublisher,
   ) {}
 
   findMine(actorId: string) {
@@ -73,9 +72,10 @@ export class TransactionsService {
         await this.catalog.completeListing(transaction.offeredListingId);
       }
 
-      const completedAt = new Date();
-      const completionClaim =
-        await this.prisma.marketplaceTransaction.updateMany({
+      const confirmed = transaction;
+      transaction = await this.prisma.$transaction(async (tx) => {
+        const completedAt = new Date();
+        const completionClaim = await tx.marketplaceTransaction.updateMany({
           where: {
             id,
             status: MarketplaceTransactionStatus.IN_PROGRESS,
@@ -88,27 +88,32 @@ export class TransactionsService {
           },
         });
 
-      transaction = await this.prisma.marketplaceTransaction.findUnique({
-        where: { id },
+        if (completionClaim.count === 1) {
+          await tx.marketplaceOutboxEvent.create({
+            data: {
+              eventId: randomUUID(),
+              type: MARKETPLACE_EVENT_TYPES.TRANSACTION_COMPLETED,
+              payload: {
+                transactionId: confirmed.id,
+                proposalId: confirmed.proposalId,
+                targetListingId: confirmed.targetListingId,
+                offeredListingId: confirmed.offeredListingId,
+                ownerId: confirmed.ownerId,
+                requesterId: confirmed.requesterId,
+              },
+              occurredAt: completedAt,
+            },
+          });
+        }
+
+        const current = await tx.marketplaceTransaction.findUnique({
+          where: { id },
+        });
+        if (!current) {
+          throw new NotFoundException('Transaction not found');
+        }
+        return current;
       });
-
-      if (!transaction) {
-        throw new NotFoundException('Transaction not found');
-      }
-
-      if (completionClaim.count === 1) {
-        await this.events.publish(
-          MARKETPLACE_EVENT_TYPES.TRANSACTION_COMPLETED,
-          {
-            transactionId: transaction.id,
-            proposalId: transaction.proposalId,
-            targetListingId: transaction.targetListingId,
-            offeredListingId: transaction.offeredListingId,
-            ownerId: transaction.ownerId,
-            requesterId: transaction.requesterId,
-          },
-        );
-      }
     }
 
     return transaction;

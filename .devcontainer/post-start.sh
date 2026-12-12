@@ -13,7 +13,7 @@ fi
 if [[ ! -d node_modules ]]; then
   echo "[ProjetIndiv26] node_modules missing; restoring workspace dependencies..."
   pnpm install --frozen-lockfile
-  pnpm db:generate
+  pnpm services:prisma:generate
 fi
 
 node .devcontainer/prepare-codespaces.mjs

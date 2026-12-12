@@ -10,6 +10,7 @@ import {
   marketplaceApi,
   notificationsApi,
   ordersApi,
+  userRequestError,
 } from '../lib/api';
 import { useAuth } from './auth-provider';
 
@@ -130,10 +131,7 @@ export function PrivacyRightsPanel() {
     } catch (reason) {
       setExportState({
         status: 'error',
-        message:
-          reason instanceof Error
-            ? reason.message
-            : 'Impossible de préparer votre export.',
+        message: userRequestError(reason, 'Impossible de préparer votre export. Vérifiez votre connexion, puis réessayez.'),
       });
     }
   }

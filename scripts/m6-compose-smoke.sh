@@ -8,7 +8,6 @@ export RABBITMQ_MANAGEMENT_HOST_PORT=15682
 export KEYCLOAK_HOST_PORT=18081
 export MINIO_API_HOST_PORT=19000
 export MINIO_CONSOLE_HOST_PORT=19001
-export LEGACY_API_HOST_PORT=13099
 export CATALOG_HOST_PORT=13101
 export MARKETPLACE_HOST_PORT=13102
 export NOTIFICATION_HOST_PORT=13103
@@ -19,9 +18,15 @@ export WEB_PUBLIC_URL=http://localhost:13001
 
 smoke_dir=".m6-smoke"
 export KEYCLOAK_REALM_FILE="./${smoke_dir}/keycloak-realm.json"
+requester_realm=""
+compose_args=(-f compose.yaml)
 
 cleanup() {
   docker compose -f compose.yaml down -v --remove-orphans >/dev/null 2>&1 || true
+  if [[ -n "${requester_realm}" ]]; then
+    rm -f -- "${requester_realm}"
+    rmdir -- "$(dirname -- "${requester_realm}")"
+  fi
   rm -rf "${smoke_dir}"
 }
 
@@ -29,6 +34,18 @@ trap cleanup EXIT
 
 rm -rf "${smoke_dir}"
 mkdir -p "${smoke_dir}"
+
+# Only the enriched browser suite requires the independent third member.
+# Reuse the jury account factory, not the jury stack or its data.
+unset JURY_REQUESTER_PASSWORD J007_PRIVACY_PASSWORD
+if [[ "${M8_RUN_INTEGRATION:-false}" == "true" && "${M9_RUN_WORKFLOWS:-false}" == "true" && "${M9_RUN_BROWSER:-false}" == "true" && "${LOT9BF_RUN_BROWSER:-false}" == "true" ]]; then
+  export JURY_REQUESTER_PASSWORD="$(openssl rand -hex 18)"
+  export J007_PRIVACY_PASSWORD="$(openssl rand -hex 18)"
+  if [[ "${GITHUB_ACTIONS:-false}" == "true" ]]; then
+    printf '::add-mask::%s\n' "${JURY_REQUESTER_PASSWORD}"
+    printf '::add-mask::%s\n' "${J007_PRIVACY_PASSWORD}"
+  fi
+fi
 
 SMOKE_WEB_URL="${WEB_PUBLIC_URL}" node - <<'NODE'
 const fs = require('node:fs');
@@ -59,10 +76,60 @@ fs.writeFileSync(
 );
 NODE
 
+if [[ -n "${JURY_REQUESTER_PASSWORD:-}" ]]; then
+  requester_realm="$(node --input-type=module - <<'NODE'
+import { readFileSync, chmodSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { prepareJuryRealm, writeDisposableRealm } from './scripts/jury-realm-prepare.mjs';
+const base = JSON.parse(readFileSync('.m6-smoke/keycloak-realm.json', 'utf8'));
+const realm = prepareJuryRealm(base, process.env.JURY_REQUESTER_PASSWORD);
+const password = process.env.J007_PRIVACY_PASSWORD;
+if (!password || password.length < 14 || realm.users.some(u => u.username === 'demo-privacy-j007')) throw new Error('Invalid isolated privacy fixture');
+realm.users.push({id:randomUUID(),username:'demo-privacy-j007',enabled:true,emailVerified:true,email:'demo-privacy-j007@example.invalid',firstName:'Privacy',lastName:'Fixture',realmRoles:['USER'],requiredActions:[],credentials:[{type:'password',value:password,temporary:false}]});
+const output = writeDisposableRealm(realm);
+chmodSync(output, 0o640);
+process.stdout.write(output);
+NODE
+)"
+  export KEYCLOAK_REALM_FILE="${requester_realm}"
+  realm_gid="$(stat -c '%g' "${requester_realm}")"
+  printf 'services:\n  keycloak:\n    group_add:\n      - "%s"\n' "${realm_gid}" > "${smoke_dir}/keycloak-requester.override.yaml"
+  compose_args+=(-f "${smoke_dir}/keycloak-requester.override.yaml")
+  echo "Disposable integration requester prepared with USER role."
+fi
+
+# J00.6-E: shorten the real TTL only in the explicitly selected disposable browser CI.
+if [[ "${J006_RUN_EXPIRY:-false}" == "true" ]]; then
+  if [[ "${M8_RUN_INTEGRATION:-false}" != "true" ||
+        "${M9_RUN_WORKFLOWS:-false}" != "true" ||
+        "${M9_RUN_BROWSER:-false}" != "true" ||
+        "${M6_CI_CAPTURE_IMAGES:-false}" == "true" ]]; then
+    echo "[FAIL] J006 expiry requires isolated integration/browser CI without image capture." >&2
+    exit 1
+  fi
+  printf 'services:\n  catalog-service:\n    environment:\n      PRODUCT_RESERVATION_TTL_SECONDS: "60"\n' > "${smoke_dir}/j006-stock.override.yaml"
+  compose_args+=(-f "${smoke_dir}/j006-stock.override.yaml")
+fi
+
 echo "=== M6 isolated Compose smoke ==="
-docker compose -f compose.yaml up -d --build
+docker compose "${compose_args[@]}" up -d --build
 
 bash scripts/m6-compose-check.sh
+
+# New isolated installations must not require the old monolith or its schema.
+services="$(docker compose -f compose.yaml config --services)"
+if grep -Eq '^legacy-(api|migrate)$' <<< "${services}"; then
+  echo "[FAIL] Legacy remains in Compose model" >&2
+  exit 1
+fi
+legacy_table="$(docker compose -f compose.yaml exec -T postgres psql -U app -d projet_indiv26 -Atqc "SELECT to_regclass('public.\"Listing\"') IS NULL;")"
+test "${legacy_table}" = "t"
+curl -fsS "http://127.0.0.1:${GATEWAY_HOST_PORT}/api/health/ready" >/dev/null
+for route in auth auth/protected auth/user auth/moderator auth/admin; do
+  status="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${GATEWAY_HOST_PORT}/api/${route}")"
+  test "${status}" = "404"
+done
+echo "SIMP-02 fresh Compose without Legacy schema/services; Gateway ready and retired routes 404: PASS"
 
 echo "[INFO] Validating the Web OIDC redirect registered by the smoke realm..."
 verifier="m6-compose-smoke-pkce-verifier-2026"
@@ -162,4 +229,9 @@ if [[ "${M8_RUN_INTEGRATION:-false}" == "true" ]]; then
       node scripts/m9-browser-visual.mjs
     fi
   fi
+fi
+
+# Capture only in the hosted Build job, before the existing isolated cleanup.
+if [[ "${M6_CI_CAPTURE_IMAGES:-false}" == true ]]; then
+  bash scripts/ci-capture-compose-images.sh
 fi

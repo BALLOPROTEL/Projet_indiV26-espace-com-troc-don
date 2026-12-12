@@ -23,7 +23,15 @@ export class HealthController {
 
   @Get('ready')
   async ready() {
-    await this.prisma.ping();
+    try {
+      await this.prisma.ping();
+    } catch {
+      throw new ServiceUnavailableException({
+        status: 'unavailable',
+        service: 'marketplace-service',
+        unavailable: ['postgresql:marketplace'],
+      });
+    }
 
     if (!this.events.isReady()) {
       throw new ServiceUnavailableException({

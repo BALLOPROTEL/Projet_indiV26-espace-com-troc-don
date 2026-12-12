@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { verifyConcurrentAcceptance, verifyCompetingAcceptance, verifyCompetingEvents, verifyConcurrentConfirmation, verifySingleCompletionEvent } from './simp-trade-relations.mjs';
 
 assert.equal(process.env.COMPOSE_PROJECT_NAME, 'projet-indiv26-m6-ci',
   'Refusing M8-C against a non-isolated Compose project');
@@ -20,6 +21,7 @@ const internalToken = 'local_internal_change_me_2026_very_long_token';
 const tradeTarget = 'm8-trade-target-' + randomUUID();
 const tradeOffer = 'm8-trade-offer-' + randomUUID();
 const recoveryTarget = 'm8-recovery-' + randomUUID();
+const competingTarget = 'm8-competing-donation-' + randomUUID();
 
 const say = value => console.log('[M8-C] ' + value);
 function compose(...args) {
@@ -75,6 +77,7 @@ const { PrismaClient } = require('./generated/prisma');
       [process.env.M8_TARGET, process.env.M8_OWNER, 'TRADE'],
       [process.env.M8_OFFER, process.env.M8_REQUESTER, 'TRADE'],
       [process.env.M8_RECOVERY, process.env.M8_OWNER, 'DONATION'],
+      [process.env.M8_COMPETING, process.env.M8_REQUESTER, 'DONATION'],
     ]) {
       await prisma.listing.create({
         data: { id, ownerId, operationType, title: 'M8-C E2E disposable listing',
@@ -90,6 +93,7 @@ function seed(owner, requester) {
     'compose', '-f', 'compose.yaml', 'exec', '-T',
     '-e', 'M8_TARGET=' + tradeTarget, '-e', 'M8_OFFER=' + tradeOffer,
     '-e', 'M8_RECOVERY=' + recoveryTarget,
+    '-e', 'M8_COMPETING=' + competingTarget,
     '-e', 'M8_OWNER=' + owner.sub,
     '-e', 'M8_REQUESTER=' + requester.sub,
     'catalog-service', 'node', '-',
@@ -107,6 +111,20 @@ function requestTrade(requester, targetListingId, offeredListingId) {
     }),
     expected: 201,
   });
+}
+
+async function acceptProposal(owner, id) {
+  // Only a Prisma CUID can be interpolated into this fixed local route.
+  assert.match(id, /^c[a-z0-9]{24}$/, 'Expected synthetic proposal CUID');
+  const endpoint = new URL(gateway);
+  endpoint.pathname = '/api/proposals/' + id + '/accept';
+  assert.equal(endpoint.hostname, '127.0.0.1');
+  assert.equal(endpoint.protocol, 'http:');
+  const response = await fetch(endpoint, {
+    method: 'POST', headers: jwtHeader(owner), redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  });
+  return { status: response.status, body: await response.json() };
 }
 
 async function listingState(id) {
@@ -296,9 +314,12 @@ async function run() {
   await call(gateway, '/api/proposals/' + proposal.id + '/accept', {
     method: 'POST', headers: jwtHeader(requester), expected: 403,
   });
-  const transaction = await call(gateway, '/api/proposals/' + proposal.id + '/accept', {
-    method: 'POST', headers: jwtHeader(owner), expected: 201,
+  const transaction = await verifyConcurrentAcceptance({
+    owner, requester, proposal,
+    read: (actor, route) => call(gateway, route, { headers: jwtHeader(actor) }),
+    accept: id => acceptProposal(owner, id),
   });
+  say('J00.4 concurrent same-proposal acceptance: one 201, one 409, one persisted transaction: PASS');
   assert.equal(transaction.ownerId, owner.sub);
   assert.equal(transaction.requesterId, requester.sub);
   assert.equal(transaction.status, 'IN_PROGRESS');
@@ -486,6 +507,53 @@ async function run() {
   });
   assert.equal(recoveredProposal.targetListingId, recoveryTarget);
   say('Catalog outage -> HTTP 502; recovery -> authorized proposal succeeds: PASS');
+
+  // Keep the browser suite's demo-user proposal quota unchanged: this actor
+  // owns the separate donation while the other two actors submit requests.
+  const competingOwner = requester;
+  const requesters = [owner, other];
+  const proposals = await Promise.all(requesters.map(actor=>call(gateway, '/api/proposals', {
+    method: 'POST', headers: jsonHeaders(actor),
+    body: JSON.stringify({ targetListingId: competingTarget, type: 'DONATION_REQUEST' }),
+    expected: 201,
+  })));
+  const race = await verifyCompetingAcceptance({
+    owner: competingOwner, requesters, proposals, listingState,
+    accept: id => acceptProposal(competingOwner, id),
+    read: (actor, route) => call(gateway, route, { headers: jwtHeader(actor) }),
+  });
+  await poll('competing donation acceptance and auto-rejection', async () =>
+    verifyCompetingEvents(await recent(), race, competingOwner));
+  say('J00.4 competing donation proposals: one 201/one 409, ACCEPTED/REJECTED, one transaction, RESERVED, events: PASS');
+
+  const winner = requesters.find(actor=>actor.sub===race.winner.requesterId);
+  const loser = requesters.find(actor=>actor.sub===race.loser.requesterId);
+  const confirmDonation = async (actor,id) => {
+    // The existing call helper enforces HTTP 201 and a bounded request timeout.
+    assert.match(id, /^c[a-z0-9]{24}$/, 'Expected synthetic transaction CUID');
+    const body = await call(gateway, '/api/transactions/' + id + '/confirm', {
+      method: 'POST', headers: jwtHeader(actor), expected: 201, redirect: 'error',
+    });
+    return { status: 201, body };
+  };
+  await call(gateway, '/api/transactions/' + race.transaction.id + '/confirm', {
+    method: 'POST', headers: jwtHeader(loser), expected: 403,
+  });
+  const completed = await verifyConcurrentConfirmation({
+    owner: competingOwner, winner, loser, transaction: race.transaction, listingState,
+    confirm: confirmDonation,
+    read: (actor,route) => call(gateway, route, { headers: jwtHeader(actor) }),
+  });
+  for (const actor of [competingOwner,winner]) {
+    await call(gateway, '/api/transactions/' + completed.id + '/confirm', {
+      method: 'POST', headers: jwtHeader(actor), expected: 409,
+    });
+  }
+  await poll('competing DON completion notification',async () =>
+    verifySingleCompletionEvent(await recent(),completed));
+  await delay(700);
+  assert.equal(verifySingleCompletionEvent(await recent(),completed),true);
+  say('J00.4 simultaneous DON confirmations: two 201, COMPLETED, timestamps persisted, loser isolated, one completion event, replay 409: PASS');
 
   const beforeRestartSub = owner.sub;
   compose('restart', 'keycloak');

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { listingsApi } from '../lib/api';
-import { filterPublicListings } from '../lib/home-pagination';
+import { filterPublicListings, paginateListings, paginationNumbers } from '../lib/home-pagination';
 import type { Listing, ListingCondition, ListingOperationType } from '../lib/types';
 import { EmptyState } from './empty-state';
 import { ExchangeListingCard } from './exchange-listing-card';
@@ -14,6 +14,7 @@ export function ExchangeSpace() {
   const [items, setItems] = useState<Listing[]>([]);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [query, setQuery] = useState('');
+  const [requestedPage, setRequestedPage] = useState(1);
   const [category, setCategory] = useState('');
   const [city, setCity] = useState('');
   const [condition, setCondition] = useState<ListingCondition | ''>('');
@@ -60,6 +61,8 @@ export function ExchangeSpace() {
       ),
     [items, query, filter, category, city, condition],
   );
+  const pagination = paginateListings(filtered, requestedPage);
+  const pageNumbers = paginationNumbers(pagination.page, pagination.pages);
 
   return (
     <div className="pm-exchange-page">
@@ -99,19 +102,19 @@ export function ExchangeSpace() {
               type="search"
               value={query}
               placeholder="Titre ou description…"
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => { setQuery(event.target.value); setRequestedPage(1); }}
             />
           </label>
           <label>
             <span>Catégorie</span>
-            <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            <select value={category} onChange={(event) => { setCategory(event.target.value); setRequestedPage(1); }}>
               <option value="">Toutes</option>
               {categories.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
           <label>
             <span>Ville</span>
-            <select value={city} onChange={(event) => setCity(event.target.value)}>
+            <select value={city} onChange={(event) => { setCity(event.target.value); setRequestedPage(1); }}>
               <option value="">Toutes</option>
               {cities.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
@@ -120,7 +123,7 @@ export function ExchangeSpace() {
             <span>État</span>
             <select
               value={condition}
-              onChange={(event) => setCondition(event.target.value as ListingCondition | '')}
+              onChange={(event) => { setCondition(event.target.value as ListingCondition | ''); setRequestedPage(1); }}
             >
               <option value="">Tous</option>
               <option value="NEW">Neuf</option>
@@ -143,7 +146,7 @@ export function ExchangeSpace() {
               key={value}
               className={filter === value ? 'is-active' : ''}
               aria-pressed={filter === value}
-              onClick={() => setFilter(value)}
+              onClick={() => { setFilter(value); setRequestedPage(1); }}
             >
               {label}
             </button>
@@ -175,12 +178,46 @@ export function ExchangeSpace() {
 
         {!loading && !error && filtered.length > 0 ? (
           <div className="pm-listing-grid pm-exchange-grid">
-            {filtered.map((listing) => (
+            {pagination.items.map((listing) => (
               <ExchangeListingCard
                 key={listing.id}
                 listing={listing}
               />
             ))}
+          </div>
+        ) : null}
+
+        {!loading && !error ? (
+          <div className="pm-exchange-pagination">
+            <p role="status" aria-atomic="true" className="pm-exchange-pagination__status">
+              {pagination.total === 0
+                ? '0 annonce'
+                : `Annonces ${pagination.start}–${pagination.end} sur ${pagination.total}`}
+            </p>
+            {pagination.pages > 1 ? (
+              <nav aria-label="Pagination des annonces" className="pm-exchange-pagination__nav">
+                <button type="button" disabled={pagination.page === 1}
+                  onClick={() => setRequestedPage(pagination.page - 1)}>
+                  Précédent
+                </button>
+                {pageNumbers.map((page, index) => (
+                  <span key={page} className="pm-exchange-pagination__number">
+                    {index > 0 && page - pageNumbers[index - 1] > 1 ? (
+                      <span aria-hidden="true">…</span>
+                    ) : null}
+                    <button type="button" aria-label={`Page ${page}`}
+                      aria-current={page === pagination.page ? 'page' : undefined}
+                      onClick={() => setRequestedPage(page)}>
+                      {page}
+                    </button>
+                  </span>
+                ))}
+                <button type="button" disabled={pagination.page === pagination.pages}
+                  onClick={() => setRequestedPage(pagination.page + 1)}>
+                  Suivant
+                </button>
+              </nav>
+            ) : null}
           </div>
         ) : null}
 

@@ -10,13 +10,9 @@ import { RoadmapBadge } from './design-system';
 import { ListingCard } from './listing-card';
 import { PrivacyRightsPanel } from './privacy-rights-panel';
 
-type PendingAccountView = 'orders' | 'favorites' | 'notifications' | 'settings';
+type PendingAccountView = 'favorites' | 'notifications' | 'settings';
 
 const copy: Record<PendingAccountView, { heading: string; description: string }> = {
-  orders: {
-    heading: 'Mes commandes',
-    description: 'Retrouvez le suivi de vos achats réels.',
-  },
   favorites: {
     heading: 'Mes favoris',
     description: 'Retrouvez les produits que vous souhaitez conserver.',
@@ -68,26 +64,6 @@ function PendingAccountShell({
     >
       {children}
     </AccountShell>
-  );
-}
-
-export function OrdersPlaceholderPage() {
-  return (
-    <PendingAccountShell view="orders">
-      <section className="pm-account-placeholder">
-        <RoadmapBadge>BACKEND COMMANDES REQUIS</RoadmapBadge>
-        <h2>Mes commandes</h2>
-        <p>
-          Aucune commande fictive n’est affichée. Les achats apparaîtront ici
-          lorsque le vrai parcours e-commerce sera disponible.
-        </p>
-        <div className="pm-empty-table" role="status">
-          <span aria-hidden="true">📦</span>
-          <strong>Aucune commande réelle</strong>
-        </div>
-        <Link className="pm-button pm-button--outline" href="/boutique">Voir la boutique</Link>
-      </section>
-    </PendingAccountShell>
   );
 }
 

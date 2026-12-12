@@ -7,7 +7,7 @@ Ce dépôt est une application **Next.js 16 / React 19 / TypeScript** connectée
 - Exécuter lint, typecheck, tests, CI E2E réelles et obtenir une revue Codex ; corriger les remarques avant une nouvelle revue.
 - **Ne jamais fusionner ni activer l'auto-merge sans accord explicite du propriétaire.**
 - Ne pas lancer de nettoyage destructif en Codespaces, ni modifier les PVC / volumes utilisateur.
-- Ne pas entamer la consolidation des preuves ni la préparation des slides tant que le frontend V2 n'est pas validé.
+- Les rapports, preuves, audits, études, maquettes et supports CESI sont tenus dans le dossier Google Drive privé PROJET_INDIV_M2, index à la racine. GitHub conserve le code, les configurations, les tests, les guides d'exécution et les entrées techniques de release. Ne pas ajouter de rapport académique au dépôt. Lier les preuves à leurs SHA/runs ; ne pas publier de liens Drive privés dans le dépôt public.
 
 ## UI et qualité
 Choisir les skills projet dans `.agents/skills/` **selon la tâche**, et non les déclencher automatiquement tous les trois :

@@ -1,0 +1,3 @@
+ALTER TYPE "ModerationDecisionAction" ADD VALUE 'REPORT_REVIEWED';
+ALTER TYPE "ModerationDecisionAction" ADD VALUE 'REPORT_DISMISSED';
+ALTER TYPE "ModerationDecisionAction" ADD VALUE 'REPORT_ACTIONED';

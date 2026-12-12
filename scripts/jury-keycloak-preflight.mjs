@@ -18,14 +18,20 @@ const asActor = value => typeof value === 'string' ? value.trim() : '';
 // Access a VERIFIED disposable Keycloak by running in that sandbox, or establish
 // a separately reviewed local port forward to its port 8081 first.
 export function validateAdminEndpoint(input) {
-  const address = new URL(input);
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(address.hostname);
-  if (!loopback || address.protocol !== 'http:' || address.port !== '8081' ||
-      address.pathname !== '/' || address.username || address.password ||
-      address.search || address.hash) {
-    throw new Error('Keycloak Admin API must be the verified loopback port 8081');
+  // Return constant origins, never an address derived from untrusted URL text.
+  switch (input) {
+    case 'http://127.0.0.1:8081':
+    case 'http://127.0.0.1:8081/':
+      return 'http://127.0.0.1:8081';
+    case 'http://localhost:8081':
+    case 'http://localhost:8081/':
+      return 'http://localhost:8081';
+    case 'http://[::1]:8081':
+    case 'http://[::1]:8081/':
+      return 'http://[::1]:8081';
+    default:
+      throw new Error('Keycloak Admin API must be the verified loopback port 8081');
   }
-  return address.origin;
 }
 
 export async function checkJuryKeycloakActors(plan, {
@@ -50,7 +56,7 @@ export async function checkJuryKeycloakActors(plan, {
   try { root = validateAdminEndpoint(baseUrl); }
   catch { return { errors: ['Invalid Keycloak Admin API base URL'], checked: 0 }; }
   if (!token || typeof token !== 'string' ||
-      !/^[a-zA-Z0-9_-]+$/.test(realm)) {
+      typeof realm !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(realm)) {
     return { errors: ['Admin access token and valid realm are required'], checked: 0 };
   }
   // Unauthenticated OIDC discovery FIRST. Never send any Admin bearer token

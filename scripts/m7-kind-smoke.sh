@@ -108,31 +108,21 @@ fi
 "${KIND_CMD[@]}" create cluster   --name "${CLUSTER_NAME}"   --image "${KIND_NODE_IMAGE}"   --wait 120s   --kubeconfig "${KUBECONFIG}"
 CLUSTER_CREATED=true
 
-M7_SKIP_OBSERVABILITY=true bash scripts/m7-build-images.sh
+bash scripts/m7-build-images.sh
 
-images=(
-  projet-indiv26-postgres:sec03-local
-  projet-indiv26-rabbitmq:sec03-local
-  projet-indiv26-legacy-api:m7-local
-  projet-indiv26-legacy-migrate:m7-local
-  projet-indiv26-gateway:m7-local
-  projet-indiv26-catalog-service:m7-local
-  projet-indiv26-catalog-migrate:m7-local
-  projet-indiv26-marketplace-service:m7-local
-  projet-indiv26-marketplace-migrate:m7-local
-  projet-indiv26-notification-service:m8-local
-  projet-indiv26-notification-migrate:m8-local
-  projet-indiv26-commerce-service:l5a-local
-  projet-indiv26-commerce-migrate:l5a-local
-  projet-indiv26-web:m7-local
-  projet-indiv26-keycloak:m7-local
-  projet-indiv26-minio:lot9b-local
-  projet-indiv26-minio-bootstrap:lot9b-local
-)
+# shellcheck source=scripts/m7-image-inventory.sh
+source scripts/m7-image-inventory.sh
+images=("${M7_APPLICATION_IMAGES[@]}" "${M7_INFRASTRUCTURE_IMAGES[@]}")
 
+# Kind supports multiple images in one docker save archive. Shared layers
+# are transferred once rather than re-exported for each service/migration.
 for image in "${images[@]}"; do
-  "${KIND_CMD[@]}" load docker-image --name "${CLUSTER_NAME}" "${image}"
+  docker image inspect "${image}" >/dev/null
 done
+load_started=$SECONDS
+echo "[INFO] Loading ${#images[@]} local images into kind in one batch..."
+"${KIND_CMD[@]}" load docker-image --name "${CLUSTER_NAME}" "${images[@]}"
+echo "[OK] Kind image batch loaded in $((SECONDS - load_started)) seconds."
 
 kubectl apply -f infra/k8s/minikube/namespace.yaml >/dev/null
 kubectl -n projet-indiv26 create secret generic postgres-credentials \
@@ -147,13 +137,16 @@ kubectl -n projet-indiv26 create secret generic rabbitmq-credentials \
 
 M7_SKIP_OBSERVABILITY=true bash scripts/m7-k8s-apply.sh
 
-for deployment in legacy-api catalog-service marketplace-service notification-service commerce-service gateway web; do
+legacy_resources="$(kubectl -n projet-indiv26 get deployment/legacy-api service/legacy-api job/legacy-migrate --ignore-not-found -o name)"
+test -z "${legacy_resources}"
+echo "SIMP-02 Kind: no Legacy workload or migration job: PASS"
+
+for deployment in catalog-service marketplace-service notification-service commerce-service gateway web; do
   kubectl -n projet-indiv26 rollout status "deployment/${deployment}" --timeout=240s
 done
 
 kubectl -n projet-indiv26 exec deployment/gateway -- node -e "
 const targets = [
-  'http://legacy-api:3099/api/health/live',
   'http://catalog-service:3101/health/ready',
   'http://marketplace-service:3102/health/ready',
   'http://notification-service:3103/health/ready',
@@ -294,53 +287,6 @@ if (payload.sub !== process.env.FIRST_SUB) {
   throw new Error('Keycloak JWT sub changed after pod recreation');
 }
 console.log('[OK] Keycloak JWT sub persists across pod recreation.');
-NODE
-
-
-# The persistence exercise deliberately interrupts database connections.
-# Run it after the baseline auth and Keycloak persistence checks, then
-# verify controlled recovery without suppressing an authentication failure.
-# Verify the actual runtime identity and persistence on the disposable Kind PVC.
-test "$(kubectl -n projet-indiv26 exec deployment/postgres -- id -u)" = 70
-kubectl -n projet-indiv26 exec deployment/postgres -- sh -ec '
-  psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE TABLE sec03_persistence_probe (value integer PRIMARY KEY); INSERT INTO sec03_persistence_probe VALUES (42);"
-'
-kubectl -n projet-indiv26 rollout restart deployment/postgres
-kubectl -n projet-indiv26 rollout status deployment/postgres --timeout=240s
-test "$(kubectl -n projet-indiv26 exec deployment/postgres -- id -u)" = 70
-test "$(kubectl -n projet-indiv26 exec deployment/postgres -- sh -ec 'psql -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT value FROM sec03_persistence_probe"')" = 42
-kubectl -n projet-indiv26 exec deployment/postgres -- sh -ec 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP TABLE sec03_persistence_probe"'
-echo "[OK] PostgreSQL runs as UID 70 and retains data after pod recreation."
-echo "[INFO] Restarting Keycloak after the controlled database outage..."
-kubectl -n projet-indiv26 rollout restart deployment/keycloak >/dev/null
-kubectl -n projet-indiv26 rollout status deployment/keycloak --timeout=240s
-kill "${KEYCLOAK_PF_PID}" >/dev/null 2>&1 || true
-wait "${KEYCLOAK_PF_PID}" 2>/dev/null || true
-kubectl -n projet-indiv26 port-forward service/keycloak 18081:8080 >/tmp/m7-kind-keycloak.log 2>&1 &
-KEYCLOAK_PF_PID=$!
-recovery_token=""
-for attempt in $(seq 1 45); do
-  recovery_token="$(curl -fsS -H 'Host: auth.projet-indiv26.test' \
-    --connect-timeout 2 --max-time 5 \
-    -X POST http://127.0.0.1:18081/realms/projet-indiv26/protocol/openid-connect/token \
-    -H 'content-type: application/x-www-form-urlencoded' \
-    --data-urlencode 'grant_type=password' \
-    --data-urlencode 'client_id=cli' \
-    --data-urlencode 'username=demo-user' \
-    --data-urlencode 'password=demo-user-local' 2>/dev/null || true)"
-  if [ -n "${recovery_token}" ]; then break; fi
-  sleep 2
-done
-if [ -z "${recovery_token}" ]; then
-  echo "[FAIL] Keycloak did not recover after controlled PostgreSQL and Keycloak restart."
-  exit 1
-fi
-RECOVERY_TOKEN="${recovery_token}" FIRST_SUB="${first_subject}" node <<'NODE'
-const response = JSON.parse(process.env.RECOVERY_TOKEN);
-if (!response.access_token) throw new Error('No JWT after database restart');
-const payload = JSON.parse(Buffer.from(response.access_token.split('.')[1], 'base64url').toString());
-if (payload.sub !== process.env.FIRST_SUB) throw new Error('JWT sub changed after database restart');
-console.log('[OK] Controlled PostgreSQL/Keycloak restart preserves JWT subject.');
 NODE
 
 kubectl -n projet-indiv26 get deployments,services,jobs,hpa

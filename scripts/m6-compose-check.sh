@@ -38,7 +38,6 @@ postgres_port="${POSTGRES_HOST_PORT:-5433}"
 rabbitmq_management_port="${RABBITMQ_MANAGEMENT_HOST_PORT:-15672}"
 keycloak_port="${KEYCLOAK_HOST_PORT:-8081}"
 minio_api_port="${MINIO_API_HOST_PORT:-9000}"
-legacy_port="${LEGACY_API_HOST_PORT:-3099}"
 catalog_port="${CATALOG_HOST_PORT:-3101}"
 marketplace_port="${MARKETPLACE_HOST_PORT:-3102}"
 notification_port="${NOTIFICATION_HOST_PORT:-3103}"
@@ -51,7 +50,6 @@ echo "=== M6 Compose services ==="
 
 wait_for_url "Keycloak realm" "http://127.0.0.1:${keycloak_port}/realms/projet-indiv26/.well-known/openid-configuration"
 wait_for_url "MinIO" "http://127.0.0.1:${minio_api_port}/minio/health/live"
-wait_for_url "Legacy API" "http://127.0.0.1:${legacy_port}/api/health/live"
 wait_for_url "Catalog Service" "http://127.0.0.1:${catalog_port}/health/ready"
 wait_for_url "Marketplace Service" "http://127.0.0.1:${marketplace_port}/health/ready"
 wait_for_url "Notification Service" "http://127.0.0.1:${notification_port}/health/ready"
@@ -65,16 +63,16 @@ echo "PostgreSQL: PASS"
 "${compose[@]}" exec -T rabbitmq rabbitmq-diagnostics -q ping >/dev/null
 echo "RabbitMQ: PASS"
 
-for schema_table in 'public."Listing"' 'catalog."Listing"' 'catalog."ListingFavorite"' 'catalog."Product"' 'catalog."ProductVariant"' 'catalog."ProductImage"' 'catalog."ProductStockReservation"' 'catalog."ProductStockReservationItem"' 'marketplace."Proposal"' 'marketplace."MarketplaceTransaction"' 'marketplace."Conversation"' 'marketplace."ConversationMessage"' 'notification."notification_events"' 'commerce."Cart"' 'commerce."CartItem"' 'commerce."Order"' 'commerce."OrderItem"' 'commerce."PaymentWebhookEvent"'; do
+for schema_table in 'catalog."Listing"' 'catalog."ListingFavorite"' 'catalog."Product"' 'catalog."ProductVariant"' 'catalog."ProductImage"' 'catalog."ProductStockReservation"' 'catalog."ProductStockReservationItem"' 'marketplace."Proposal"' 'marketplace."MarketplaceTransaction"' 'marketplace."Conversation"' 'marketplace."ConversationMessage"' 'notification."notification_events"' 'commerce."Cart"' 'commerce."CartItem"' 'commerce."Order"' 'commerce."OrderItem"' 'commerce."PaymentWebhookEvent"'; do
   exists="$("${compose[@]}" exec -T postgres psql -U app -d projet_indiv26 -Atqc "SELECT to_regclass('${schema_table}') IS NOT NULL;")"
   if [[ "${exists}" != "t" ]]; then
     echo "[FAIL] Missing migrated table: ${schema_table}"
     exit 1
   fi
 done
-echo "PostgreSQL public/catalog/marketplace/notification/commerce ownership: PASS"
+echo "PostgreSQL catalog/marketplace/notification/commerce ownership: PASS"
 
-for migration in legacy-migrate catalog-migrate marketplace-migrate notification-migrate commerce-migrate minio-init; do
+for migration in catalog-migrate marketplace-migrate notification-migrate commerce-migrate minio-init; do
   container_id="$("${compose[@]}" ps -aq "${migration}" | head -n 1)"
   if [[ -z "${container_id}" ]]; then
     echo "[FAIL] Missing one-shot service: ${migration}"
@@ -91,7 +89,6 @@ echo "Migration/bootstrap jobs: PASS"
 
 "${compose[@]}" exec -T gateway node - <<'NODE'
 const targets = [
-  ['legacy', 'http://legacy-api:3099/api/health/live'],
   ['catalog', 'http://catalog-service:3101/health/ready'],
   ['marketplace', 'http://marketplace-service:3102/health/ready'],
   ['notification', 'http://notification-service:3103/health/ready'],

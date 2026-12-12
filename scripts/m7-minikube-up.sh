@@ -86,9 +86,6 @@ if [ "${M7_PRUNE_BUILD_CACHE:-false}" = "true" ]; then
 fi
 
 images=(
-  projet-indiv26-postgres:sec03-local
-  projet-indiv26-legacy-api:m7-local
-  projet-indiv26-legacy-migrate:m7-local
   projet-indiv26-gateway:m7-local
   projet-indiv26-catalog-service:m7-local
   projet-indiv26-catalog-migrate:m7-local
@@ -96,15 +93,13 @@ images=(
   projet-indiv26-marketplace-migrate:m7-local
   projet-indiv26-notification-service:m8-local
   projet-indiv26-notification-migrate:m8-local
+  projet-indiv26-commerce-service:l5a-local
+  projet-indiv26-commerce-migrate:l5a-local
   projet-indiv26-web:m7-local
   projet-indiv26-keycloak:m7-local
   projet-indiv26-minio:lot9b-local
   projet-indiv26-minio-bootstrap:lot9b-local
 )
-
-if [ "${M7_SKIP_OBSERVABILITY:-false}" != "true" ]; then
-  images+=(projet-indiv26-prometheus:sec03-local projet-indiv26-grafana:sec03-local)
-fi
 
 # A long Docker build can be interrupted by a Codespaces/Minikube restart.
 # Recover the existing profile once before importing images; never delete it.

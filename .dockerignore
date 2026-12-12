@@ -9,7 +9,10 @@ dist
 **/dist
 build
 .next
+**/.next
+**/*.tsbuildinfo
 out
+**/out
 *.log
 **/*.log
 .env
@@ -27,3 +30,6 @@ test-results
 .nyc_output
 tmp
 temp
+# Disposable CI output is never a Docker build input.
+reports
+.m6-smoke

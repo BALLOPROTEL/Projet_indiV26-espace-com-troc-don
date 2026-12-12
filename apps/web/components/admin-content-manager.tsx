@@ -477,18 +477,19 @@ export function AdminContentManager() {
                     aria-label={'Statut de la demande ' + item.id}
                     value={item.status}
                     disabled={Boolean(busy)}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const status = event.currentTarget.value as 'NEW' | 'IN_PROGRESS' | 'CLOSED';
                       void execute(
                         'contact-' + item.id,
                         async () =>
                           adminContentApi.updateContactStatus(
                             await getToken(),
                             item.id,
-                            event.target.value as 'NEW' | 'IN_PROGRESS' | 'CLOSED',
+                            status,
                           ),
                         'Statut de la demande mis à jour.',
-                      )
-                    }
+                      );
+                    }}
                   >
                     <option value="NEW">NEW</option>
                     <option value="IN_PROGRESS">IN_PROGRESS</option>

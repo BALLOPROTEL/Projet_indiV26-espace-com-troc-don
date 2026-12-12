@@ -7,7 +7,8 @@ const detail = readFileSync(new URL('../components/listing-detail.tsx', import.m
 const header = readFileSync(new URL('../components/site-header.tsx', import.meta.url), 'utf8');
 const exchanges = readFileSync(new URL('../components/marketplace-dashboard.tsx', import.meta.url), 'utf8');
 const exchangePage = readFileSync(new URL('../components/exchange-space.tsx', import.meta.url), 'utf8');
-const showcase = readFileSync(new URL('../components/prototype-showcase-pages.tsx', import.meta.url), 'utf8');
+const editorial = readFileSync(new URL('../components/connected-editorial-pages.tsx', import.meta.url), 'utf8');
+const productCatalog = readFileSync(new URL('../components/product-catalog.tsx', import.meta.url), 'utf8');
 const admin = readFileSync(new URL('../components/admin-dashboard.tsx', import.meta.url), 'utf8');
 const moderation = readFileSync(new URL('../components/moderation-space.tsx', import.meta.url), 'utf8');
 const accountShell = readFileSync(new URL('../components/account-shell.tsx', import.meta.url), 'utf8');
@@ -30,14 +31,19 @@ describe('#149 dedicated-page navigation', () => {
     expect(home).not.toContain('id="actualites"');
   });
 
-  it('keeps future commercial and editorial pages honest', () => {
-    expect(showcase).toContain('BoutiqueShowcase');
-    expect(showcase).toContain('FanzinesShowcase');
-    expect(showcase).toContain('FestivalShowcase');
-    expect(showcase).toContain('Les produits, prix, stocks, favoris, panier et commandes');
-    expect(showcase).toContain('Aucun article fictif');
-    expect(showcase).not.toContain('39,90');
-    expect(showcase).not.toContain('29,00');
+  it('uses actual catalogue and editorial data with honest empty states', () => {
+    expect(productCatalog).toContain('productsApi');
+    expect(productCatalog).toContain('Aucun produit publié pour le moment.');
+    expect(productCatalog).toContain('Aucun article fictif');
+    expect(editorial).toContain('editorialApi.fanzines()');
+    expect(editorial).toContain('editorialApi.festival()');
+    expect(editorial).toContain('Aucun fanzine publié pour le moment.');
+    expect(editorial).toContain('Aucune actualité publiée pour le moment.');
+    expect(editorial).toContain('Aucun faux événement');
+    for (const source of [productCatalog, editorial]) {
+      expect(source).not.toContain('39,90');
+      expect(source).not.toContain('29,00');
+    }
   });
 
   it('keeps catalogue CTAs and edit dialogs clear of fixed navigation', () => {

@@ -31,7 +31,7 @@ Ils ne doivent jamais être remplacés dans Git par des secrets de production.
 
 ## Vulnérabilités
 
-Les vulnérabilités et risques constatés pendant le projet sont documentés et priorisés dans `docs/14-lot9-security-audit.md`.
+Les vulnérabilités et risques constatés sont suivis dans les tickets de remédiation (notamment #181/#182, #185 et #197) ; les audits et preuves détaillés sont conservés dans Drive PROJET_INDIV_M2.
 
 Une vulnérabilité Critical/High non corrigée doit faire l'objet d'une acceptation explicite et justifiée avant livraison du POC.
 

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { editorialApi } from '../lib/api';
+import { editorialApi, userRequestError } from '../lib/api';
 import type { Fanzine, FestivalEntry } from '../lib/types';
 
 function Breadcrumb({ current }: { current: string }) {
@@ -40,9 +40,7 @@ export function FanzinesConnectedPage() {
       .catch((reason: unknown) => {
         if (!active) return;
         setError(
-          reason instanceof Error
-            ? reason.message
-            : 'Impossible de charger les fanzines.',
+          userRequestError(reason, 'Impossible de charger les fanzines. Vérifiez votre connexion, puis rechargez la page.'),
         );
       })
       .finally(() => {
@@ -214,9 +212,7 @@ export function FestivalConnectedPage() {
       .catch((reason: unknown) => {
         if (!active) return;
         setError(
-          reason instanceof Error
-            ? reason.message
-            : 'Impossible de charger le festival et les actualités.',
+          userRequestError(reason, 'Impossible de charger le festival et les actualités. Vérifiez votre connexion, puis rechargez la page.'),
         );
       })
       .finally(() => {

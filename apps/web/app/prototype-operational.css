@@ -320,6 +320,58 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.pm-exchange-pagination {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.pm-exchange-pagination__status {
+  margin: 0;
+  color: var(--pm-navy);
+  font-size: .875rem;
+}
+
+.pm-exchange-pagination__nav,
+.pm-exchange-pagination__number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pm-exchange-pagination__nav button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #687786;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--pm-navy);
+  cursor: pointer;
+  font: inherit;
+  font-size: .875rem;
+}
+
+.pm-exchange-pagination__nav button[aria-current="page"] {
+  border-color: var(--pm-navy);
+  background: var(--pm-navy);
+  color: #fff;
+  font-weight: 700;
+}
+
+.pm-exchange-pagination__nav button:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.pm-exchange-pagination__nav button:focus-visible {
+  outline: 3px solid var(--pm-navy);
+  outline-offset: 3px;
+}
+
 .pm-exchange-note {
   margin: 22px 0 0;
   border-radius: 10px;
@@ -1899,7 +1951,7 @@ body {
   border: 1px solid #d8e1e8;
   border-radius: 9px;
   background: #f8fafb;
-  color: #8c97a4;
+  color: #334155;
   padding: 10px 12px;
   font: inherit;
   font-size: 16px;
@@ -4413,4 +4465,99 @@ body {
   height: 18px;
   margin-top: 2px;
   flex: 0 0 auto;
+}
+
+
+
+/* J00.8-A — scoped keyboard focus and narrow-screen editorial forms. */
+.pm-privacy-rights p {
+  color: #475569;
+}
+
+.pm-editorial-hero > div,
+.pm-festival-hero > div,
+.pm-editorial-real-card,
+.pm-reader-real__article,
+.pm-contact-form,
+.pm-contact-aside {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-contact-form :is(input, select, textarea) {
+  min-width: 0;
+}
+
+@media (max-width: 700px) {
+  .pm-editorial-hero,
+  .pm-festival-hero,
+  .pm-news-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .pm-contact-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.pm-contact-form input::placeholder,
+.pm-contact-form textarea::placeholder {
+  color: #475569;
+  opacity: 1;
+}
+
+.pm-contact-form :is(input, select, textarea, button):focus-visible,
+.pm-privacy-rights :is(a, button, input):focus-visible,
+.pm-admin-content :is(input, select, textarea, button):focus-visible,
+.pm-editorial-real-card :is(a, summary):focus-visible {
+  outline: 3px solid #0b6842;
+  outline-offset: 3px;
+}
+
+.pm-admin-content__form :is(input, textarea),
+.pm-admin-contact-list select {
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.pm-admin-content__list button {
+  min-height: 44px;
+}
+
+.pm-admin-content__panel,
+.pm-admin-content__list article > div,
+.pm-admin-contact-list article > div,
+.pm-privacy-rights {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-admin-content__list article > div:last-child {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .pm-contact-form,
+  .pm-admin-content__panel,
+  .pm-privacy-rights {
+    padding: 14px;
+  }
+
+  .pm-privacy-rights .pm-button,
+  .pm-admin-content .pm-button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* #271 — error states must not inherit the green success palette. */
+.pm-contact-form .notice--error,
+.pm-privacy-rights .notice--error,
+.pm-prototype-section .notice--error {
+  border-left-color: #be123c;
+  background: #fff1f2;
+  color: #881337;
+  overflow-wrap: anywhere;
 }

@@ -1,8 +1,46 @@
-# Environnement local — LOT 0 (Windows + WSL2)
+# Environnement local — démarrage actuel et référence WSL2
 
 Le poste hôte est Windows, mais **l'environnement de développement principal du projet est Linux sous WSL2**. Les commandes Node.js, pnpm, Git, kubectl, Minikube et JMeter doivent donc être vérifiées et utilisées depuis la distribution Linux WSL.
 
 Docker peut être fourni par **Docker Desktop avec intégration WSL2**. Le daemon peut rester côté Docker Desktop tandis que le client `docker` est utilisé depuis WSL.
+
+## Démarrage actuel (7 décembre 2026)
+
+Node 24 et pnpm 10.24.0 sont les versions de référence CI. Sur un checkout neuf, utiliser les commandes du runtime actif. Avant toute intervention sur une ancienne installation, sauvegarder et vérifier une copie jetable des données ; ne pas rejouer les migrations archivées ni supprimer de volume/PVC.
+
+### Local Linux / WSL2
+
+```bash
+pnpm install --frozen-lockfile
+pnpm compose:up
+pnpm compose:check
+pnpm compose:logs
+```
+
+Web : http://localhost:3001 ; Gateway : http://localhost:3000 ; identité locale : http://localhost:8081. `Ctrl+C` arrête l'affichage des logs. Arrêt sans suppression de volumes : `pnpm compose:down`.
+
+### GitHub Codespaces
+
+```bash
+pnpm install --frozen-lockfile
+pnpm codespaces:up
+pnpm codespaces:check
+```
+
+Ouvrir le port Web 3001 via PORTS ; utiliser le guide [Codespaces](18-codespaces.md), pas la configuration générique localhost. Arrêt sans suppression de volumes : `pnpm codespaces:down`.
+
+### Diagnostic et preuves
+
+```bash
+git status --short
+pnpm services:lint
+pnpm services:prisma:generate
+pnpm services:typecheck
+pnpm storage:validate:manifests
+pnpm k8s:validate:manifests
+```
+
+Les commandes manifest-only ne déploient pas de cluster. `pnpm storage:validate` utilise une fixture PostgreSQL/MinIO isolée avec ports dédiés et nettoyage limité à son projet temporaire ; elle ne doit pas viser une base existante. Les smokes M6/M7 CI restent des recettes jetables, pas des procédures à lancer sur une stack utilisateur. Ne jamais utiliser un nettoyage destructif de volumes. Pour les preuves de livraison, consulter [Quality Gates](02-quality-gates.md).
 
 ## Cible
 
@@ -57,10 +95,10 @@ Si Corepack existe mais pnpm n'est pas activé :
 
 ```bash
 corepack enable
-corepack prepare pnpm@latest --activate
+corepack prepare pnpm@10.24.0 --activate
 ```
 
-La version exacte de pnpm sera figée dans `package.json` au LOT 1.
+La version exacte de pnpm est figée dans `package.json` : 10.24.0.
 
 ### Docker depuis WSL
 

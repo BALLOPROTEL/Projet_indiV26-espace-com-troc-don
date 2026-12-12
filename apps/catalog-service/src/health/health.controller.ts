@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
 
@@ -17,7 +17,13 @@ export class HealthController {
   @Get('ready')
   async ready() {
     await Promise.all([
-      this.prisma.ping(),
+      this.prisma.ping().catch(() => {
+        throw new ServiceUnavailableException({
+          status: 'unavailable',
+          service: 'catalog-service',
+          unavailable: ['postgresql:catalog'],
+        });
+      }),
       this.storage.assertReady(),
     ]);
 

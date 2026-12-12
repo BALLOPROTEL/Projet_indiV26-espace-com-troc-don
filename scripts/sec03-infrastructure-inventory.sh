@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Resolve the currently declared infrastructure images without starting services.
+# The application and migration images are already scanned in Bootstrap.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source scripts/m7-image-inventory.sh
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+export KEYCLOAK_PUBLIC_URL=https://auth.example.invalid
+export KEYCLOAK_REALM_FILE=./infra/keycloak/projet-indiv26-realm.json
+export JURY_REALM_GID=1000
+
+expected_services="$(printf '%s\n' "${M6_APPLICATION_SERVICES[@]}" postgres rabbitmq keycloak minio minio-init | sort -u)"
+for variant in local codespaces jury; do
+  args=(-f compose.yaml)
+  case "$variant" in
+    codespaces) args+=(-f .devcontainer/compose.codespaces.yml);;
+    jury) args+=(-f demo/jury/compose.jury.yml);;
+  esac
+  docker compose --env-file /dev/null "${args[@]}" config --format json > "$work/$variant.json"
+  [[ "$(jq -r '.services | keys[]' "$work/$variant.json" | sort -u)" == "$expected_services" ]]
+  # Compare only the image/build definition, not environment values or secrets.
+  jq -Sc '[.services | to_entries[] |
+    select(.key == "postgres" or .key == "rabbitmq" or .key == "keycloak" or .key == "minio" or .key == "minio-init") |
+    {name: .key, image: .value.image, build: .value.build}] | sort_by(.name)' \
+    "$work/$variant.json" > "$work/$variant.images"
+  cmp -s "$work/local.images" "$work/$variant.images"
+done
+compose="$work/local.json"
+upstream() {
+  jq -er --arg service "$1" '
+    .services[$service] | select(.build == null) | .image |
+    select(type == "string" and length > 0)' "$compose"
+}
+postgres="$(upstream postgres)"
+rabbitmq="$(upstream rabbitmq)"
+keycloak="$(upstream keycloak)"
+[[ "$postgres" =~ ^postgres:[A-Za-z0-9._-]+$ ]]
+[[ "$rabbitmq" =~ ^rabbitmq:[A-Za-z0-9._-]+$ ]]
+[[ "$keycloak" =~ ^quay\.io/keycloak/keycloak:[A-Za-z0-9._-]+$ ]]
+jq -e '
+  .services.minio.image == "projet-indiv26-minio:lot9b-local" and
+  .services.minio.build.dockerfile == "infra/minio/Dockerfile.server" and
+  .services["minio-init"].image == "projet-indiv26-minio-bootstrap:lot9b-local" and
+  .services["minio-init"].build.dockerfile == "infra/minio/Dockerfile.mc-bootstrap"
+' "$compose" >/dev/null
+
+# Kustomize emits simple image scalars for the tracked workloads. Fail closed
+# when a new workload appears or the declared local image inventory drifts.
+kubectl kustomize infra/k8s/minikube > "$work/k8s.yaml"
+awk '/^[[:space:]]+image: / {print $2}' "$work/k8s.yaml" | sort -u > "$work/k8s-images"
+prometheus="$(awk '/^[[:space:]]+image: / {print $2}' infra/k8s/minikube/prometheus-deployment.yaml)"
+grafana="$(awk '/^[[:space:]]+image: / {print $2}' infra/k8s/minikube/grafana-deployment.yaml)"
+[[ "$prometheus" =~ ^prom/prometheus:[A-Za-z0-9._-]+$ ]]
+[[ "$grafana" =~ ^grafana/grafana:[A-Za-z0-9._-]+$ ]]
+printf '%s\n' "${M7_APPLICATION_IMAGES[@]}" "${M7_INFRASTRUCTURE_IMAGES[@]}" "$postgres" "$rabbitmq" "$prometheus" "$grafana" | sort -u > "$work/expected"
+diff -u "$work/expected" "$work/k8s-images" >&2
+grep -Fxq "ARG KEYCLOAK_IMAGE=$keycloak" infra/keycloak/Dockerfile.k8s
+grep -Fxq 'build_image projet-indiv26-keycloak:m7-local -f infra/keycloak/Dockerfile.k8s' scripts/m7-build-images.sh
+grep -Fxq 'build_image projet-indiv26-minio:lot9b-local -f infra/minio/Dockerfile.server' scripts/m7-build-images.sh
+grep -Fxq 'build_image projet-indiv26-minio-bootstrap:lot9b-local -f infra/minio/Dockerfile.mc-bootstrap' scripts/m7-build-images.sh
+for path in infra/keycloak/Dockerfile.k8s infra/minio/Dockerfile.server infra/minio/Dockerfile.mc-bootstrap tests/load/Dockerfile.jmeter; do
+  test -f "$path" && test ! -L "$path"
+done
+
+jq -cn --arg postgres "$postgres" --arg rabbitmq "$rabbitmq" --arg keycloak "$keycloak" \
+  --arg prometheus "$prometheus" --arg grafana "$grafana" '
+  {include: [
+    {name:"postgres", image:$postgres},
+    {name:"rabbitmq", image:$rabbitmq},
+    {name:"keycloak-upstream", image:$keycloak},
+    {name:"keycloak-custom", dockerfile:"infra/keycloak/Dockerfile.k8s"},
+    {name:"minio", dockerfile:"infra/minio/Dockerfile.server"},
+    {name:"minio-init", dockerfile:"infra/minio/Dockerfile.mc-bootstrap"},
+    {name:"prometheus", image:$prometheus},
+    {name:"grafana", image:$grafana},
+    {name:"jmeter", dockerfile:"tests/load/Dockerfile.jmeter"}
+  ]}'
