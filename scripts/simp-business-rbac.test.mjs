@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { verifyBusinessRbac } from './simp-business-rbac.mjs';
+import { verifyBusinessRbac, verifyModerationAuditRbac } from './simp-business-rbac.mjs';
 
 const requester = { subject: 'user', value: 'user' };
 const owner = { subject: 'moderator', value: 'moderator' };
@@ -69,4 +69,49 @@ test('rejects invalid response contracts and failed HTTP checks', async () => {
   }
   const { input } = fixture();
   await assert.rejects(verifyBusinessRbac({ ...input, request: async () => { throw new Error('HTTP mismatch'); } }), /HTTP mismatch/);
+});
+
+
+function auditFixture(override) {
+  const calls = [];
+  const created = { id: 'audit-fixture', ownerId: requester.subject, status: 'PENDING', updatedAt: '2026-12-12T00:00:00Z' };
+  let listing = created;
+  let decisions = [];
+  const route = '/api/moderation/listings/' + created.id;
+  const request = async (path, options, status) => {
+    const actor = options.headers?.authorization?.replace('Bearer ', '') ?? 'anonymous';
+    const body = options.body ? JSON.parse(options.body) : undefined;
+    calls.push({ path, actor, status, body });
+    const overridden = override?.(path, actor, status);
+    if (overridden !== undefined) return overridden;
+    if (status >= 400) return {};
+    if (path === '/api/listings') return created;
+    if (path === '/api/listings/me') return [listing];
+    if (path === route + '/reject') {
+      listing = { ...created, status: 'REJECTED' };
+      decisions = [{ id: 'decision-1', actorId: actor, listingId: created.id, action: 'REJECT', reasonText: body.reason, reviewedUpdatedAt: body.reviewedUpdatedAt }];
+      return listing;
+    }
+    if (path === route + '/decisions') return decisions;
+    return [];
+  };
+  return { calls, route, input: { request, requester, owner, admin, seededIds, suffix: 'unit' } };
+}
+
+test('audit recipe verifies forged identity, blank reason, exact authenticated actor and isolation', async () => {
+  const { calls, route, input } = auditFixture();
+  await verifyModerationAuditRbac(input);
+  const rejected = calls.filter(c => c.path === route + '/reject');
+  assert.deepEqual(rejected.map(c => [c.actor,c.status]), [['user',403],['moderator',400],['moderator',400],['moderator',200]]);
+  assert.equal(rejected[1].body.actorId, admin.subject);
+  assert.equal(rejected[2].body.reason, '   ');
+  assert.ok(calls.some(c=>c.path===route+'/approve'&&c.status===400&&c.body.actorId===admin.subject));
+  assert.ok(calls.some(c=>c.path===route+'/decisions'&&c.actor==='admin'&&c.status===200));
+});
+test('audit recipe detects a missing owner row, invalid mutation and leaked object history', async () => {
+  for (const [override, message] of [
+    [(path)=>path==='/api/listings/me'?[]:undefined,/Missing owner fixture/],
+    [(path)=>path==='/api/listings/me'?[{id:'audit-fixture',status:'REJECTED'}]:undefined,/Invalid moderation changed listing/],
+    [(path)=>path==='/api/moderation/listings/first/decisions'?[{listingId:'audit-fixture'}]:undefined,/Audit object isolation failed/],
+  ]) await assert.rejects(verifyModerationAuditRbac(auditFixture(override).input),message);
 });
