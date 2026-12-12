@@ -106,7 +106,7 @@ function boundaryFixture(override) {
       row.status = 'APPROVED';
       return structuredClone(row);
     }
-    if (opts.binary) return { bytes: bytes.get(path.split('/')[4]) };
+    if (opts.binary) return { bytes: bytes.get(path.split('/')[5]) };
     return structuredClone(row);
   };
   return { calls, rows, input: { http, owner, moderator, picture: color => Buffer.from([color]), suffix: 'unit' } };
