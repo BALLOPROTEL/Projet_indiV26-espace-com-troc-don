@@ -454,8 +454,11 @@ async function browserToken(username) {
 }
 
 async function browserApi(token, path) {
+  // Independent GET snapshots use a fresh HTTP connection rather than reusing
+  // a potentially closed idle socket after synchronous fixture operations.
+  // Never retry or suppress HTTP, JSON, or business assertion failures.
   const response = await fetch(browserGateway + path, {
-    headers: { authorization: 'Bearer ' + token.value },
+    headers: { authorization: 'Bearer ' + token.value, connection: 'close' },
     signal: AbortSignal.timeout(12000),
   });
   assert.equal(response.status, 200, 'M9 UI verification GET ' + path + ': HTTP ' + response.status);
