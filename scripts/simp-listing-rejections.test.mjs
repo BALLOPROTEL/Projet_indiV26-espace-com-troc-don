@@ -24,6 +24,7 @@ function fixture(override) {
     if (path === '/api/listings/me' || path === queue) return [listing];
     if (path === route && method === 'PATCH') { listing = revised; return listing; }
     if (path === mod + '/reject') { listing = rejected; return listing; }
+    if (path === mod + '/decisions?limit=1') return [{ id: 'decision-1', listingId: id, action: 'REJECT', beforeState: 'PENDING', afterState: 'REJECTED', reasonText: rejected.moderationReason, reviewedUpdatedAt: revised.updatedAt, actorId: 'moderator-sub', occurredAt: revised.updatedAt }];
     if (path === '/api/listings') return [];
     throw new Error('Unexpected successful test request: ' + path);
   };
@@ -50,10 +51,13 @@ test('replays negative HTTP contracts, followed by a persisted private rejection
     [mod + '/reject', 200, input.moderator, revised.updatedAt],
   ]);
   assert.ok(calls.some(c => c.path === route && c.status === 404));
+  const audit = calls.filter(c => c.path.startsWith(mod + '/decisions'));
+  assert.deepEqual(audit.map(c => [c.status, c.auth]), [[401, undefined], [403, input.owner], ...Array.from({ length: 4 }, () => [400, input.moderator]), [200, input.moderator]]);
 });
 
 test('rejects invalid upload metadata, stale edits, and public leakage', async () => {
   const cases = [
+    [(path) => path === mod + '/decisions?limit=1' ? [] : undefined, /Only the persisted moderation decision/],
     [(path, method, status, listing) => path === '/api/listings/me' && listing === initial ? [{ ...initial, images: [{ id: 'unexpected' }] }] : undefined, /Invalid upload must not persist/],
     [(path, method) => path === route && method === 'PATCH' ? initial : undefined, /Owner edit must change reviewed revision/],
     [(path, method) => path === '/api/listings' && method === 'GET' ? [rejected] : undefined, /Rejected listing must remain private/],

@@ -1,7 +1,9 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -43,6 +45,24 @@ export class ModerationController {
     return this.listings.findForModeration(
       query.status ?? ListingStatus.PENDING,
     );
+  }
+
+  @Get(':id/decisions')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Consulter les décisions de modération d’une annonce' })
+  findDecisions(
+    @Param('id') id: string,
+    @Query('limit') limit: unknown,
+  ) {
+    // Keep the raw query value: global numeric transformation can turn invalid
+    // input into NaN before a default pipe sees it. Only absence gets a default.
+    if (limit === undefined) {
+      return this.listings.findModerationDecisions(id, 50);
+    }
+    if (typeof limit !== 'string' || !/^[0-9]{1,3}$/.test(limit)) {
+      throw new BadRequestException('Audit limit must be an integer between 1 and 100');
+    }
+    return this.listings.findModerationDecisions(id, Number(limit));
   }
 
   @Post(':id/approve')

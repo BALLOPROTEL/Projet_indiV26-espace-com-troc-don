@@ -344,6 +344,30 @@ export class ListingsService {
     });
   }
 
+  findModerationDecisions(listingId: string, limit = 50) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new BadRequestException('Audit limit must be an integer between 1 and 100');
+    }
+    return this.prisma.moderationDecision.findMany({
+      where: { listingId },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+      select: {
+        id: true,
+        listingId: true,
+        reportId: true,
+        actorId: true,
+        occurredAt: true,
+        action: true,
+        beforeState: true,
+        afterState: true,
+        reasonCode: true,
+        reasonText: true,
+        reviewedUpdatedAt: true,
+      },
+    });
+  }
+
   async findForModeration(
     status: ListingStatus = ListingStatus.PENDING,
   ): Promise<ListingView[]> {
