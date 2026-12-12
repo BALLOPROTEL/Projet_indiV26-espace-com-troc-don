@@ -84,6 +84,7 @@ function auditFixture(override) {
     calls.push({ path, actor, status, body });
     const overridden = override?.(path, actor, status);
     if (overridden !== undefined) return overridden;
+    if (status === 400 && body?.actorId) return { message: ['property actorId should not exist'] };
     if (status >= 400) return {};
     if (path === '/api/listings') return created;
     if (path === '/api/listings/me') return [listing];
@@ -110,6 +111,7 @@ test('audit recipe verifies forged identity, blank reason, exact authenticated a
 });
 test('audit recipe detects a missing owner row, invalid mutation and leaked object history', async () => {
   for (const [override, message] of [
+    [(path,actor,status)=>path.endsWith('/approve')&&status===400?{message:'Missing images'}:undefined,/must identify the forbidden actorId field/],
     [(path)=>path==='/api/listings/me'?[]:undefined,/Missing owner fixture/],
     [(path)=>path==='/api/listings/me'?[{id:'audit-fixture',status:'REJECTED'}]:undefined,/Invalid moderation changed listing/],
     [(path)=>path==='/api/moderation/listings/first/decisions'?[{listingId:'audit-fixture'}]:undefined,/Audit object isolation failed/],
