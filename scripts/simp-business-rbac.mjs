@@ -65,8 +65,12 @@ export async function verifyModerationAuditRbac({ request, requester, owner, adm
   const reviewedUpdatedAt = created.updatedAt;
   const reason = 'Synthetic reason for rejection.';
   await post(route + '/reject', requester, { reviewedUpdatedAt, reason }, 403);
-  await post(route + '/reject', owner, { reviewedUpdatedAt, reason, actorId: admin.subject }, 400);
-  await post(route + '/approve', owner, { reviewedUpdatedAt, actorId: admin.subject }, 400);
+  for (const [action, payload] of [['reject', { reviewedUpdatedAt, reason }], ['approve', { reviewedUpdatedAt }]]) {
+    const refused = await post(route + '/' + action, owner, { ...payload, actorId: admin.subject }, 400);
+    // A generic 400 is insufficient: this draft also lacks publication images.
+    assert.ok(Array.isArray(refused?.message) && refused.message.includes('property actorId should not exist'),
+      'HTTP rejection must identify the forbidden actorId field: ' + action);
+  }
   await post(route + '/reject', owner, { reviewedUpdatedAt, reason: '   ' }, 400);
   assert.deepEqual(await readOwned(), created, 'Invalid moderation changed listing');
   assert.deepEqual(await readAudit(owner), [], 'Invalid moderation created audit records');
