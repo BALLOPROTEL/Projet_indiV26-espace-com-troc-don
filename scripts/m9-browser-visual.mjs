@@ -10,6 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { runKeycloakDesktopChecks } from './m9-keycloak-desktop.mjs';
 import { discoverLocalChromePageSocket } from './m9-chrome-target.mjs';
 import { accountMenuReady, anonymousHeaderReady } from './m9-session-state.mjs';
 import { runJ00PublicNavigation, verifyPersistedContact, verifyPublicHttpNotFound, runJ00ExchangeSearch, runJ00AdvancedExchangeFilters, runExchangePagination } from './j00-public-navigation.mjs';
@@ -701,6 +702,8 @@ async function assertKeycloakPasswordLayout(viewport) {
     viewport + ': ' + JSON.stringify(visibility));
 }
 
+let shortDesktopLoginChecked = false;
+
 async function journeySwitchUser(username) {
   await waitUntil('authenticated account menu before logout', accountMenuReady(new URL(base).origin), 120);
   const logout = '(() => {const root=document.querySelector(".pm-account-menu");' +
@@ -718,31 +721,8 @@ async function journeySwitchUser(username) {
   // A CSS build alone cannot detect PatternFly compressing the login to 290px.
   if (username === 'demo-user') {
     const restoreMetrics = currentDeviceMetrics ? { ...currentDeviceMetrics } : null;
-    await command('Emulation.setDeviceMetricsOverride', {
-      width: 1280, height: 860, deviceScaleFactor: 1, mobile: false,
-    });
-    await waitUntil('desktop Keycloak page laid out', '!!document.querySelector(".pf-v5-c-login__main")', 60);
-    const desktopLogin = await evaluate('(() => {' +
-      'const form=document.querySelector(".pf-v5-c-login__main"),' +
-      'brand=document.querySelector("#kc-header")||document.querySelector(".pf-v5-c-login__header"),' +
-      'container=document.querySelector(".pf-v5-c-login__container");' +
-      'if(!form||!brand||!container)return null;' +
-      'return {form:form.getBoundingClientRect().width,' +
-      'left:form.getBoundingClientRect().left,' +
-      'brandRight:brand.getBoundingClientRect().right,' +
-      'brandWidth:brand.getBoundingClientRect().width,containerHeight:container.getBoundingClientRect().height,' +
-      'viewportHeight:innerHeight,scrollHeight:document.documentElement.scrollHeight,' +
-      'submitBottom:document.querySelector("#kc-login")?.getBoundingClientRect().bottom,' +
-      'container:container.getBoundingClientRect().width};})()');
-    assert.ok(desktopLogin && desktopLogin.form >= 380 &&
-      desktopLogin.container >= 850 && desktopLogin.left >= desktopLogin.brandRight - 14 &&
-      desktopLogin.brandWidth >= desktopLogin.container * .4 &&
-      desktopLogin.containerHeight <= desktopLogin.viewportHeight - 32 &&
-      desktopLogin.scrollHeight <= desktopLogin.viewportHeight + 2 &&
-      desktopLogin.submitBottom <= desktopLogin.viewportHeight - 12,
-      'Keycloak desktop must show balanced columns and the full login without vertical scrolling: ' + JSON.stringify(desktopLogin));
-    await assertKeycloakPasswordLayout('desktop-1280');
-    await journeyScreenshot('uxv3-keycloak-desktop-1280');
+    await runKeycloakDesktopChecks({ command, evaluate, waitUntil, assertPasswordLayout: assertKeycloakPasswordLayout, screenshot: journeyScreenshot, includeShort: !shortDesktopLoginChecked });
+    shortDesktopLoginChecked = true;
     await command('Emulation.setDeviceMetricsOverride', {
       width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
     });
