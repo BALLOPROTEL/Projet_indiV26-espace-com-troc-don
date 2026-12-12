@@ -3,6 +3,45 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { assertShopTarget } from './j00-shop-catalog.mjs';
 
+export async function verifyHistoricalNotificationReplay(p,x,load){
+  const assert=load('node:assert/strict');
+  const {NotificationStore}=load('./dist/notifications/notification.store');
+  const {PrivacyService}=load('./dist/privacy/privacy.service');
+  const {privacySubjectKey}=load('./dist/privacy/privacy-subject-lock');
+  const {connect}=load('amqplib');
+  const store=new NotificationStore(p);
+  const privacy=new PrivacyService(p);
+  const cutoff=await p.notificationPrivacyCutoff.findUniqueOrThrow({where:{subjectKey:privacySubjectKey(x.user)}});
+  assert.ok(new Date(x.oldEvent.occurredAt)<=cutoff.cutoff);
+  assert.equal(await store.record(x.oldEvent),false);
+  const unseen={...x.oldEvent,eventId:x.event+'-unseen',data:{...x.oldEvent.data,ownerId:x.other,requesterId:x.user}};
+  assert.equal(await store.record(unseen),false);
+  assert.equal(await p.notificationEvent.count({where:{eventId:{in:[x.event,unseen.eventId]}}}),0);
+
+  // Anonymization permits legitimate new activity after the historical cutoff.
+  const freshTime=new Date(cutoff.cutoff.getTime()+1).toISOString();
+  const fresh={...unseen,eventId:x.event+'-new',occurredAt:freshTime};
+  assert.equal(await store.record(fresh),true);
+  assert.equal(await store.record(fresh),false);
+  const raceSubject=x.event+'-race-subject';
+  const race={...unseen,eventId:x.event+'-race',data:{...unseen.data,requesterId:raceSubject}};
+  await Promise.all([store.record(race),privacy.anonymize(raceSubject)]);
+  assert.equal(await p.notificationEvent.findUnique({where:{eventId:race.eventId}}),null);
+  assert.equal(await store.record(race),false);
+
+  // Real broker replay of the exact old envelope. The host checks consumer
+  // acknowledgement logs and reads PostgreSQL again after consumption.
+  const connection=await connect(process.env.RABBITMQ_URL);
+  try{
+    const channel=await connection.createConfirmChannel();
+    try{
+      channel.publish('marketplace.events',x.oldEvent.type,Buffer.from(JSON.stringify(x.oldEvent)),{persistent:true});
+      await channel.waitForConfirms();
+    }finally{await channel.close();}
+  }finally{await connection.close();}
+  return true;
+}
+
 export function createPrivacyFixture({projectName,base,gateway,issuer,member,other,png,runCommand=spawnSync}){
   for(const origin of [base,gateway,issuer])assertShopTarget(projectName,origin);
   assert.equal(member.username,'demo-privacy-j007');
@@ -17,7 +56,7 @@ export function createPrivacyFixture({projectName,base,gateway,issuer,member,oth
   function exec(service,operation){
     assert.ok(['catalog-service','marketplace-service','commerce-service','notification-service'].includes(service));
     const source='const {PrismaClient}=require("./generated/prisma");const x='+JSON.stringify(x)+';const p=new PrismaClient();'+
-      '(async()=>{try{const result=await ('+operation.toString()+')(p,x);process.stdout.write(JSON.stringify(result??null));}finally{await p.$disconnect();}})().catch(()=>{process.exitCode=1;});';
+      '(async()=>{try{const result=await ('+operation.toString()+')(p,x,require);process.stdout.write(JSON.stringify(result??null));}finally{await p.$disconnect();}})().catch(()=>{process.exitCode=1;});';
     const result=runCommand('/usr/bin/docker',['--host','unix:///var/run/docker.sock','compose','--project-name',projectName,'-f','compose.yaml','exec','-T',service,'node','-'],{input:source,encoding:'utf8',timeout:60000,env:{...process.env,DOCKER_HOST:'unix:///var/run/docker.sock',DOCKER_CONTEXT:''}});
     assert.equal(result.status,0,'Isolated privacy fixture operation failed: '+service);
     return JSON.parse(result.stdout);
@@ -73,5 +112,22 @@ export function createPrivacyFixture({projectName,base,gateway,issuer,member,oth
       exec('commerce-service',async(p,x)=>p.order.update({where:{id:x.order},data:{status:'CANCELLED'}}));
     }else assert.fail('Unexpected privacy guard fixture stage');
   }
-  return {seed,snapshot,guard,bindContact:id=>{assert.match(id,/^[a-z0-9-]+$/i);x.contactId=id;},listing:x.listing,image:x.image};
+  async function replayAfterPurge(oldEvent){
+    assert.equal(oldEvent.eventId,x.event);
+    assert.equal(oldEvent.data.ownerId,x.user);
+    x.oldEvent=oldEvent;
+    exec('notification-service',verifyHistoricalNotificationReplay);
+    const deadline=Date.now()+20000;
+    let consumed=false;
+    do{
+      const logs=runCommand('/usr/bin/docker',['--host','unix:///var/run/docker.sock','compose','--project-name',projectName,'-f','compose.yaml','logs','--no-color','--tail','500','notification-service'],{encoding:'utf8',timeout:10000,env:{...process.env,DOCKER_HOST:'unix:///var/run/docker.sock',DOCKER_CONTEXT:''}});
+      assert.equal(logs.status,0,'Isolated notification log read failed');
+      consumed=logs.stdout.includes('Duplicate RabbitMQ event ignored: '+x.event);
+      if(!consumed)await new Promise(resolve=>setTimeout(resolve,200));
+    }while(!consumed&&Date.now()<deadline);
+    assert.ok(consumed,'Historical broker replay was not acknowledged');
+    const target=exec('notification-service',async(p,x)=>p.notificationEvent.findUnique({where:{eventId:x.event}}));
+    assert.equal(target,null,'Purged notification returned after broker replay');
+  }
+  return {seed,snapshot,guard,replayAfterPurge,bindContact:id=>{assert.match(id,/^[a-z0-9-]+$/i);x.contactId=id;},listing:x.listing,image:x.image};
 }

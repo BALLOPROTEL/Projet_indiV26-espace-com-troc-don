@@ -5,7 +5,7 @@ import {runJ007Privacy,verifyPrivacyResult,createPrivacyBrowserActions} from './
 const member={sub:'target-sub',username:'demo-privacy-j007',roles:['USER']},admin={sub:'admin-sub',roles:['ADMIN']},other={sub:'control-sub',username:'demo-user',roles:['USER']};
 const replacements={catalogReplacementId:'anon-catalog-00000000-0000-4000-8000-000000000001',marketplaceReplacementId:'anon-marketplace-00000000-0000-4000-8000-000000000002',commerceReplacementId:'anon-commerce-00000000-0000-4000-8000-000000000003'};
 function initial(){
-  return {catalog:{ledger:null,listing:{id:'listing',ownerId:member.sub,title:'Synthetic',description:'Synthetic',status:'APPROVED',category:'Livres',city:'Paris',condition:'GOOD',images:[{id:'image'}],tradeWishes:[{id:'wish'}]},control:{id:'control'},favorites:[{id:'1'},{id:'2'}],objectExists:true},marketplace:{proposal:{requesterId:member.sub,message:'private'},transaction:{id:'transaction',ownerId:other.sub,requesterId:member.sub,status:'COMPLETED'},conversation:{ownerId:other.sub,requesterId:member.sub,messages:[{id:'message',senderId:member.sub,body:'private'},{id:'other-message',senderId:other.sub,body:'preserve'}]}},commerce:{cart:{id:'cart'},order:{id:'order',userId:member.sub,status:'CANCELLED',subtotalCents:1000,currency:'EUR',createdAt:'date',items:[{id:'item'}]}},notification:{target:{id:'event'},control:{id:'control-event'}}};
+  return {catalog:{ledger:null,listing:{id:'listing',ownerId:member.sub,title:'Synthetic',description:'Synthetic',status:'APPROVED',category:'Livres',city:'Paris',condition:'GOOD',images:[{id:'image'}],tradeWishes:[{id:'wish'}]},control:{id:'control'},favorites:[{id:'1'},{id:'2'}],objectExists:true},marketplace:{proposal:{requesterId:member.sub,message:'private'},transaction:{id:'transaction',ownerId:other.sub,requesterId:member.sub,status:'COMPLETED'},conversation:{ownerId:other.sub,requesterId:member.sub,messages:[{id:'message',senderId:member.sub,body:'private'},{id:'other-message',senderId:other.sub,body:'preserve'}]}},commerce:{cart:{id:'cart'},order:{id:'order',userId:member.sub,status:'CANCELLED',subtotalCents:1000,currency:'EUR',createdAt:'date',items:[{id:'item'}]}},notification:{target:{id:'event',event:{eventId:'event'}},control:{id:'control-event'}}};
 }
 function completed(before,contactId='contact'){
   const a=structuredClone(before);
@@ -25,7 +25,7 @@ function setup(){
   let state=initial(),rows=[{id:'unrelated',message:'keep'}],stage=0;
   const calls=[];
   const errors=['Reserved listings','Active marketplace transaction','Order awaiting payment'];
-  const fixture={seed:()=>calls.push('seed'),snapshot:()=>structuredClone(state),guard:s=>{calls.push(s);stage++;},bindContact:id=>calls.push(id),listing:'listing',image:'image'};
+  const fixture={seed:()=>calls.push('seed'),snapshot:()=>structuredClone(state),guard:s=>{calls.push(s);stage++;},replayAfterPurge:async event=>{assert.equal(event.eventId,'event');calls.push('historical-replay');},bindContact:id=>calls.push(id),listing:'listing',image:'image'};
   const args={projectName:'projet-indiv26-m6-ci',base:'http://localhost:13001',gateway:'http://127.0.0.1:13000',member,admin,other,fixture,read:async()=>structuredClone(rows),
     submit:async message=>rows.unshift({id:'contact',message,userId:member.sub,subject:'PRIVACY',privacyAction:'ANONYMIZE',status:'NEW',name:'fixture',email:null}),
     execute:async row=>{state=completed(state,row.id);rows[0]={...rows[0],status:'CLOSED',userId:null,name:null,email:null,message:'[contenu retiré après anonymisation du compte]'};},
@@ -39,6 +39,7 @@ test('real orchestration contract checks three refusals, final anonymization and
   await runJ007Privacy(args);
   assert.deepEqual(calls.filter(v=>typeof v==='number'),[200,200,401,403,409,409,409,404,404,201]);
   assert.deepEqual(calls.filter(v=>['marketplace','commerce','ready'].includes(v)),['marketplace','commerce','ready']);
+  assert.ok(calls.includes('historical-replay'));
 });
 test('refuses nonlocal target and non-disposable actor before seeding',async()=>{
   const {args,calls}=setup();

@@ -17,3 +17,11 @@ model NotificationEvent {
   @@index([receivedAt])
   @@map("notification_events")
 }
+
+// Historic events at or before this cutoff must not restore a purged identity.
+model NotificationPrivacyCutoff {
+  subjectKey String   @id @db.VarChar(64)
+  cutoff     DateTime @db.Timestamptz(3)
+
+  @@map("notification_privacy_cutoffs")
+}
