@@ -637,30 +637,11 @@ jobs:
           set -euo pipefail
           mkdir -p reports/security
 
-          # pnpm may return a non-zero status when lower-severity advisories are
-          # present even though this project's gate is HIGH/CRITICAL only.
-          pnpm audit --prod --json > reports/security/pnpm-audit.json || true
-
-          node <<'NODE'
-          const fs = require('node:fs');
-          const report = JSON.parse(
-            fs.readFileSync('reports/security/pnpm-audit.json', 'utf8'),
-          );
-          const vulnerabilities = report.metadata?.vulnerabilities ?? {};
-          const high = Number(vulnerabilities.high ?? 0);
-          const critical = Number(vulnerabilities.critical ?? 0);
-
-          console.log(
-            `Production audit summary: moderate=${vulnerabilities.moderate ?? 0}, high=${high}, critical=${critical}`,
-          );
-
-          if (high > 0 || critical > 0) {
-            console.error('Production dependency audit: FAIL (HIGH/CRITICAL found)');
-            process.exit(1);
-          }
-
-          console.log('Production dependency audit: PASS');
-          NODE
+          # Preserve the production-only audit; only a validated report may pass.
+          status=0
+          pnpm audit --prod --json > reports/security/pnpm-audit.json || status=$?
+          bash scripts/ci-pnpm-audit-policy.sh reports/security/pnpm-audit.json "$status"
+          echo "Production dependency audit: PASS"
 
       - name: Install pinned Trivy for active image gate
         uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
