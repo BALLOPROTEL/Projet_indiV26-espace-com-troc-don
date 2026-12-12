@@ -27,7 +27,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: grafana
-          image: grafana/grafana:11.2.2
+          image: projet-indiv26-grafana:sec03-local
+          imagePullPolicy: Never
           env:
             - name: GF_AUTH_ANONYMOUS_ENABLED
               value: "true"
