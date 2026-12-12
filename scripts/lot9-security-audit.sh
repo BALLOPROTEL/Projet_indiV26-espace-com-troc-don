@@ -304,8 +304,14 @@ PY
 
 echo "[CHECK] CI keeps dependency and image vulnerability gates"
 grep -q "pnpm audit --prod --json"   .github/workflows/bootstrap-ci.yml
-grep -q "vulnerabilities.high"   .github/workflows/bootstrap-ci.yml
-grep -q "vulnerabilities.critical"   .github/workflows/bootstrap-ci.yml
+grep -Fq 'bash scripts/ci-pnpm-audit-policy.sh reports/security/pnpm-audit.json "$status"' .github/workflows/bootstrap-ci.yml
+grep -Fq 'pnpm audit --json --audit-level=high' .github/workflows/dependency-security.yml
+grep -Fq 'bash scripts/ci-pnpm-audit-policy.sh reports/sca/pnpm-audit-all.json "$status"' .github/workflows/dependency-security.yml
+grep -Fq 'bash scripts/test-ci-pnpm-audit-policy.sh' .github/workflows/dependency-security.yml
+grep -Fq '(.high | count) and (.critical | count)' scripts/ci-pnpm-audit-policy.sh
+grep -Fq '.high == 0 and .critical == 0' scripts/ci-pnpm-audit-policy.sh
+bash -n scripts/ci-pnpm-audit-policy.sh
+bash -n scripts/test-ci-pnpm-audit-policy.sh
 grep -Fq 'aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514' .github/workflows/bootstrap-ci.yml
 grep -Fq 'CI_SCAN_COMPOSE:' .github/workflows/bootstrap-ci.yml
 grep -Fq 'bash scripts/ci-scan-active-images.sh' .github/workflows/bootstrap-ci.yml
