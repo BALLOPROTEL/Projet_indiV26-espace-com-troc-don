@@ -80,3 +80,76 @@ export async function verifyListingRejections({ http, owner, moderator, picture,
   const visible = await http('/api/listings');
   assert.ok(!visible.some(x => x.id === created.id), 'Rejected listing must remain private');
 }
+
+
+// US02-CA05: existing minimum cases are exercised by LOT9B-F. Qualify
+// the upper boundaries and prove invalid submissions leave persisted state intact.
+export async function verifyPublicationBoundaries({ http, owner, moderator, picture, suffix }) {
+  const wishes = Array.from({ length: 10 }, (_, i) => 'Synthetic wish ' + (i + 1));
+  const body = { title: 'J05 boundary ' + suffix, description: 'Disposable boundary fixture for DON and TROC.', operationType: 'TRADE' };
+  const mine = () => http('/api/listings/me', { auth: owner });
+  const before = await mine();
+  for (const invalid of [
+    { operationType: 'DONATION', tradeWishes: [wishes[0]] },
+    { tradeWishes: wishes.slice(0, 4) },
+    { tradeWishes: [...wishes.slice(0, 4), '  SYNTHETIC WISH 1  '] },
+    { tradeWishes: [...wishes, 'Eleventh wish'] },
+  ]) {
+    await http('/api/listings', { method: 'POST', auth: owner, status: 400, body: { ...body, ...invalid } });
+    assert.deepEqual(await mine(), before, 'Invalid creation mutated owner listings');
+  }
+
+  const form = assets => {
+    const data = new FormData();
+    assets.forEach((png, i) => data.append('images', new Blob([png], { type: 'image/png' }), 'boundary-' + i + '.png'));
+    return data;
+  };
+  for (const operationType of ['DONATION', 'TRADE']) {
+    const tradeWishes = operationType === 'TRADE' ? wishes : [];
+    const created = await http('/api/listings', { method: 'POST', auth: owner, status: 201, body: {
+      ...body, title: body.title + ' ' + operationType, operationType, tradeWishes,
+    } });
+    const route = '/api/listings/' + created.id;
+    const mod = '/api/moderation/listings/' + created.id;
+    const readOwned = async () => {
+      const row = (await mine()).find(item => item.id === created.id);
+      assert.ok(row, 'Boundary listing must persist for its owner');
+      return row;
+    };
+    assert.equal(created.status, 'PENDING');
+    assert.equal(created.operationType, operationType);
+    assert.deepEqual(created.tradeWishes.map(wish => wish.label), tradeWishes);
+    const assets = Array.from({ length: 8 }, (_, i) => picture(8 + i * 19 + (operationType === 'TRADE' ? 3 : 0)));
+    await http(route + '/images', { method: 'PUT', auth: moderator, status: 403, body: form(assets) });
+    assert.deepEqual(await readOwned(), created, 'Unauthorized upload changed listing');
+    const saved = await http(route + '/images', { method: 'PUT', auth: owner, body: form(assets) });
+    assert.equal(saved.length, 8);
+    assert.deepEqual(saved.map(image => image.position), [0, 1, 2, 3, 4, 5, 6, 7]);
+    const pending = await readOwned();
+    assert.equal(pending.status, 'PENDING');
+    assert.deepEqual(pending.images, saved);
+    for (const invalid of [assets.slice(0, 4), [...assets, picture(250)]]) {
+      await http(route + '/images', { method: 'PUT', auth: owner, status: 400, body: form(invalid) });
+      assert.deepEqual(await readOwned(), pending, 'Invalid image count mutated existing listing');
+    }
+    await http(route, { status: 404 });
+    for (const [i, image] of saved.entries()) {
+      const content = route + '/images/' + image.id + '/content';
+      await http(content, { status: 404 });
+      const privateImage = await http(content + '/authorized', { auth: owner, binary: true });
+      assert.deepEqual(privateImage.bytes, assets[i], 'Invalid upload changed stored bytes');
+    }
+    const approved = await http(mod + '/approve', { method: 'POST', auth: moderator, body: { reviewedUpdatedAt: pending.updatedAt } });
+    assert.equal(approved.status, 'APPROVED');
+    const visible = await http(route);
+    assert.equal(visible.operationType, operationType);
+    assert.deepEqual(visible.tradeWishes.map(wish => wish.label), tradeWishes);
+    assert.deepEqual(visible.images, saved);
+    for (const [i, image] of visible.images.entries()) {
+      const served = await http(route + '/images/' + image.id + '/content', { binary: true });
+      assert.deepEqual(served.bytes, assets[i], 'Public boundary image bytes changed');
+    }
+    await http(route + '/images', { method: 'PUT', auth: owner, status: 409, body: form(assets) });
+    assert.deepEqual(await http(route), visible, 'Approved listing mutated after forbidden replacement');
+  }
+}

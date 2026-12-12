@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyListingRejections } from './simp-listing-rejections.mjs';
+import { verifyListingRejections, verifyPublicationBoundaries } from './simp-listing-rejections.mjs';
 
 const id = 'negative-test';
 const route = '/api/listings/' + id;
@@ -65,4 +65,71 @@ test('rejects invalid upload metadata, stale edits, and public leakage', async (
   for (const [override, message] of cases) {
     await assert.rejects(verifyListingRejections(fixture(override).input), message);
   }
+});
+
+
+function boundaryFixture(override) {
+  const calls = [];
+  const rows = new Map();
+  const bytes = new Map();
+  const owner = 'boundary-owner';
+  const moderator = 'boundary-moderator';
+  const http = async (path, opts = {}) => {
+    const method = opts.method ?? 'GET';
+    const status = opts.status ?? 200;
+    calls.push({ path, method, status, ...opts });
+    const overridden = override?.(path, opts, rows);
+    if (overridden !== undefined) return overridden;
+    if (status >= 400) return {};
+    if (path === '/api/listings/me') return structuredClone([...rows.values()]);
+    if (path === '/api/listings' && method === 'POST') {
+      const row = { id: 'listing-' + rows.size, status: 'PENDING', operationType: opts.body.operationType,
+        updatedAt: '2026-12-11T00:00:00Z', images: [], tradeWishes: opts.body.tradeWishes.map(label => ({ label })) };
+      rows.set(row.id, row);
+      return structuredClone(row);
+    }
+    const match = path.match(/\/listings\/([^/]+)/);
+    const row = rows.get(match?.[1]);
+    assert.ok(row, 'Unexpected fixture route: ' + path);
+    if (method === 'PUT') {
+      row.updatedAt = '2026-12-11T00:00:01Z';
+      const files = opts.body.getAll('images');
+      row.images = await Promise.all(files.map(async (file, position) => {
+        const id = row.id + '-image-' + position;
+        bytes.set(id, Buffer.from(await file.arrayBuffer()));
+        return { id, position };
+      }));
+      return structuredClone(row.images);
+    }
+    if (path.endsWith('/approve')) {
+      assert.equal(opts.body.reviewedUpdatedAt, row.updatedAt);
+      row.status = 'APPROVED';
+      return structuredClone(row);
+    }
+    if (opts.binary) return { bytes: bytes.get(path.split('/')[5]) };
+    return structuredClone(row);
+  };
+  return { calls, rows, input: { http, owner, moderator, picture: color => Buffer.from([color]), suffix: 'unit' } };
+}
+
+test('DON and TROC boundary recipe checks invalid creation, eight images, exact wishes, byte preservation and ownership', async () => {
+  const { calls, rows, input } = boundaryFixture();
+  await verifyPublicationBoundaries(input);
+  const creations = calls.filter(c => c.method === 'POST' && c.path === '/api/listings');
+  assert.deepEqual(creations.map(c => [c.status, c.body.tradeWishes.length]), [[400, 1], [400, 4], [400, 5], [400, 11], [201, 0], [201, 10]]);
+  const uploads = calls.filter(c => c.method === 'PUT');
+  assert.deepEqual(uploads.map(c => [c.auth, c.status, c.body.getAll('images').length]), Array.from({ length: 2 }, () => [
+    [input.moderator, 403, 8], [input.owner, 200, 8], [input.owner, 400, 4], [input.owner, 400, 9], [input.owner, 409, 8],
+  ]).flat());
+  assert.equal(calls.filter(c => c.binary).length, 32);
+  assert.deepEqual([...rows.values()].map(row => [row.status, row.images.length, row.tradeWishes.length]), [['APPROVED', 8, 0], ['APPROVED', 8, 10]]);
+});
+
+test('boundary recipe detects invalid mutations, missing persisted row and corrupted image bytes', async () => {
+  const cases = [
+    [(path, opts, rows) => { if (path === '/api/listings' && opts.status === 400) rows.set('unexpected', { id: 'unexpected' }); }, /Invalid creation mutated/],
+    [(path, opts, rows) => { if (opts.method === 'PUT' && opts.status === 403) rows.clear(); }, /Boundary listing must persist/],
+    [(path, opts) => opts.binary ? { bytes: Buffer.from('corrupt') } : undefined, /Invalid upload changed stored bytes/],
+  ];
+  for (const [override, message] of cases) await assert.rejects(verifyPublicationBoundaries(boundaryFixture(override).input), message);
 });
