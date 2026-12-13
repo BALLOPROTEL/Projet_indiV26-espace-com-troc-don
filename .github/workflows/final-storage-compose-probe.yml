@@ -1,0 +1,76 @@
+name: FINAL - SeaweedFS isolated real Compose integration
+on:
+  push:
+    branches: [feat/final-storage-compose-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.70.0
+      - name: Require fresh hosted runner and scan exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=projet-indiv26-m6-ci)"
+          test -z "$(docker volume ls -q --filter label=com.docker.compose.project=projet-indiv26-m6-ci)"
+          mkdir -p reports/probe
+          printf '%s\n' "$GITHUB_SHA" > reports/probe/revision.txt
+          image=docker.io/chrislusf/seaweedfs@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+          docker pull "$image"
+          trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null --exit-code 1 --format json --output reports/probe/trivy.json "$image"
+          jq -e 'any(.Results[]?; .Type=="gobinary")' reports/probe/trivy.json
+      - name: Create restricted synthetic IAM and isolated Compose environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          ak="probe-app-$(openssl rand -hex 8)"
+          sk="$(openssl rand -hex 24)"
+          admin="probe-admin-$(openssl rand -hex 8)"
+          secret="$(openssl rand -hex 24)"
+          printf '::add-mask::%s\n' "$sk" "$secret"
+          iam="$RUNNER_TEMP/seaweedfs-probe-iam.json"
+          jq -n --arg ak "$ak" --arg sk "$sk" --arg admin "$admin" --arg secret "$secret" '
+            {identities:[
+             {name:"probe-admin",credentials:[{accessKey:$admin,secretKey:$secret}],actions:["Admin","Read","Write","List","Tagging"]},
+             {name:"probe-app",credentials:[{accessKey:$ak,secretKey:$sk}],actions:["Read:listing-images","Write:listing-images","List:listing-images"]}
+            ]}
+          ' > "$iam"
+          sudo chown 1000:1000 "$iam"
+          sudo chmod 0400 "$iam"
+          printf 'SEAWEEDFS_PROBE_IAM_FILE=%s\nSEAWEEDFS_PROBE_ADMIN_KEY=%s\nSEAWEEDFS_PROBE_ADMIN_SECRET=%s\nSEAWEEDFS_PROBE_ACCESS_KEY=%s\nSEAWEEDFS_PROBE_SECRET_KEY=%s\n' "$iam" "$admin" "$secret" "$ak" "$sk" >> "$GITHUB_ENV"
+      - name: Preload official images
+        run: bash scripts/ci-preload-images.sh
+      - name: Existing real Compose DON TROC and fifteen-image publication tests
+        shell: bash
+        env:
+          M8_RUN_INTEGRATION: 'true'
+          M8_RUN_E2E: 'true'
+          M9_RUN_WORKFLOWS: 'true'
+          LOT9BF_RUN_MEDIA: 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/m6-compose-smoke.sh 2>&1 | tee reports/probe/compose-integration.txt
+          printf 'Existing Compose integration and media tests PASS on candidate; no production deployment\n' > reports/probe/verdict.txt
+      - name: Remove synthetic IAM only
+        if: always()
+        run: sudo rm -f "$RUNNER_TEMP/seaweedfs-probe-iam.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: seaweedfs-real-compose-qualification
+          path: reports/probe/
+          if-no-files-found: warn
+          retention-days: 30
