@@ -241,3 +241,34 @@ echo "Kind SeaweedFS PVC restart and private object bytes: PASS"
 kubectl -n projet-indiv26 get deployments,services,jobs,hpa
 ''')
 print("Prepared experimental Kind workspace; no active manifests changed in Git")
+
+
+# Kind upstream documents this platform-specific export workaround for
+# Docker's containerd image store. Keep all eighteen images and verify
+# the configuration digest of each imported image against the archive.
+replace("scripts/m7-kind-smoke.sh", '"$'+'{KIND_CMD[@]}" load docker-image --name "$'+'{CLUSTER_NAME}" "$'+'{images[@]}"', r'''[[ "$(uname -m)" == x86_64 ]]
+archive="$(mktemp -p "$KIND_KUBECONFIG_DIR" images.XXXXXX.tar)"
+docker image save --platform linux/amd64 --output "$archive" "${images[@]}"
+python3 - "$archive" <<'PY'
+import hashlib, json, sys, tarfile
+with tarfile.open(sys.argv[1]) as archive:
+    manifest=json.load(archive.extractfile("manifest.json"))
+    with open("reports/probe/kind-image-configs.tsv","w") as out:
+        for entry in manifest:
+            digest=hashlib.sha256(archive.extractfile(entry["Config"]).read()).hexdigest()
+            for tag in entry.get("RepoTags") or []:
+                out.write(tag+"\tsha256:"+digest+"\n")
+PY
+"${KIND_CMD[@]}" load image-archive --name "$CLUSTER_NAME" "$archive"
+node="$("${KIND_CMD[@]}" get nodes --name "$CLUSTER_NAME")"
+test "$node" = "$CLUSTER_NAME-control-plane"
+for image in "${images[@]}"; do
+  expected="$(awk -F '\t' -v tag="$image" '$1==tag || $1=="docker.io/library/"tag {print $2}' reports/probe/kind-image-configs.tsv)"
+  [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]
+  actual="$(docker exec "$node" crictl inspecti "$image" | jq -er '.status.id')"
+  test "$actual" = "$expected"
+  printf '%s\t%s\tPASS\n' "$image" "$actual" >> reports/probe/kind-loaded-images.tsv
+done
+test "$(wc -l < reports/probe/kind-loaded-images.tsv)" -eq "${#images[@]}"
+rm -f -- "$archive"
+echo "Kind platform archive and all image config digests: PASS"''')
