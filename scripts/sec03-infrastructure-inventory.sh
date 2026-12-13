@@ -27,14 +27,12 @@ for variant in local codespaces jury; do
   cmp -s "$work/local.images" "$work/$variant.images"
 done
 compose="$work/local.json"
-upstream() {
-  jq -er --arg service "$1" '
-    .services[$service] | select(.build == null) | .image |
-    select(type == "string" and length > 0)' "$compose"
-}
-keycloak="$(upstream keycloak)"
+keycloak="$(sed -n 's/^ARG KEYCLOAK_IMAGE=//p' infra/keycloak/Dockerfile.k8s)"
 [[ "$keycloak" =~ ^quay\.io/keycloak/keycloak:[A-Za-z0-9._-]+$ ]]
 jq -e '
+  .services.keycloak.image == "projet-indiv26-keycloak:sec03-dev" and
+  .services.keycloak.build.dockerfile == "infra/keycloak/Dockerfile.k8s" and
+  .services.keycloak.build.target == "keycloak-dev" and
   .services.postgres.image == "projet-indiv26-postgres:sec03-local" and
   .services.postgres.build.dockerfile == "infra/postgres/Dockerfile" and
   .services.rabbitmq.image == "projet-indiv26-rabbitmq:sec03-local" and
@@ -56,6 +54,8 @@ grafana="$(awk '/^[[:space:]]+image: / {print $2}' infra/k8s/minikube/grafana-de
 printf '%s\n' "${M7_APPLICATION_IMAGES[@]}" "${M7_INFRASTRUCTURE_IMAGES[@]}" | sort -u > "$work/expected"
 diff -u "$work/expected" "$work/k8s-images" >&2
 grep -Fxq "ARG KEYCLOAK_IMAGE=$keycloak" infra/keycloak/Dockerfile.k8s
+grep -Fxq "FROM keycloak-base AS keycloak-dev" infra/keycloak/Dockerfile.k8s
+grep -Fxq "FROM keycloak-dev AS keycloak-k8s" infra/keycloak/Dockerfile.k8s
 grep -Fxq 'build_image projet-indiv26-prometheus:sec03-local -f infra/prometheus/Dockerfile' scripts/m7-build-images.sh
 grep -Fxq 'build_image projet-indiv26-grafana:sec03-local -f infra/grafana/Dockerfile' scripts/m7-build-images.sh
 grep -Fxq 'build_image projet-indiv26-postgres:sec03-local -f infra/postgres/Dockerfile' scripts/m7-build-images.sh
@@ -73,6 +73,7 @@ jq -cn --arg keycloak "$keycloak" '
     {name:"rabbitmq", dockerfile:"infra/rabbitmq/Dockerfile"},
     {name:"keycloak-upstream", image:$keycloak},
     {name:"keycloak-custom", dockerfile:"infra/keycloak/Dockerfile.k8s"},
+    {name:"keycloak-compose", dockerfile:"infra/keycloak/Dockerfile.k8s", target:"keycloak-dev"},
     {name:"minio", dockerfile:"infra/minio/Dockerfile.server"},
     {name:"minio-init", dockerfile:"infra/minio/Dockerfile.mc-bootstrap"},
     {name:"prometheus", dockerfile:"infra/prometheus/Dockerfile"},

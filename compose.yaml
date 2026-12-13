@@ -40,7 +40,11 @@ services:
       retries: 30
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    build:
+      context: .
+      dockerfile: infra/keycloak/Dockerfile.k8s
+      target: keycloak-dev
+    image: projet-indiv26-keycloak:sec03-dev
     restart: unless-stopped
     command: ["start-dev", "--import-realm"]
     environment:

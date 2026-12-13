@@ -13,9 +13,16 @@ if [[ -n "${DOCKERFILE:-}" && -z "${UPSTREAM_IMAGE:-}" ]]; then
     infra/prometheus/Dockerfile|infra/grafana/Dockerfile|infra/postgres/Dockerfile|infra/rabbitmq/Dockerfile|infra/keycloak/Dockerfile.k8s|infra/minio/Dockerfile.server|infra/minio/Dockerfile.mc-bootstrap|tests/load/Dockerfile.jmeter) ;;
     *) echo "[FAIL] Unexpected infrastructure build recipe" >&2; exit 1;;
   esac
-  docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" -f "$DOCKERFILE" -t "$ref" .
+  target_args=()
+  if [[ -n "${BUILD_TARGET:-}" ]]; then
+    [[ "$MATRIX_NAME" == keycloak-compose && "$DOCKERFILE" == infra/keycloak/Dockerfile.k8s && "$BUILD_TARGET" == keycloak-dev ]]
+    target_args=(--target "$BUILD_TARGET")
+  else
+    [[ "$MATRIX_NAME" != keycloak-compose ]]
+  fi
+  docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" "${target_args[@]}" -f "$DOCKERFILE" -t "$ref" .
   [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")" == "$GITHUB_SHA" ]]
-elif [[ -z "${DOCKERFILE:-}" && -n "${UPSTREAM_IMAGE:-}" ]]; then
+elif [[ -z "${DOCKERFILE:-}" && -n "${UPSTREAM_IMAGE:-}" && -z "${BUILD_TARGET:-}" ]]; then
   docker pull "$UPSTREAM_IMAGE"
   docker tag "$UPSTREAM_IMAGE" "$ref"
 else
@@ -27,6 +34,7 @@ id="$(docker image inspect --format '{{.Id}}' "$ref")"
 docker image inspect --format 'id={{.Id}} digests={{json .RepoDigests}} architecture={{.Architecture}}' "$ref" > "$out/image-identity.txt"
 printf '%s\n' "$GITHUB_SHA" > "$out/revision.txt"
 printf '%s\n' "${DOCKERFILE:-${UPSTREAM_IMAGE:-}}" > "$out/source.txt"
+printf '%s\n' "${BUILD_TARGET:-}" > "$out/build-target.txt"
 trivy --version > "$out/trivy-version.txt"
 status=0
 trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL \

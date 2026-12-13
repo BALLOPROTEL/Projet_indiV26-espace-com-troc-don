@@ -1,5 +1,5 @@
 # Project monitoring image: the provisioned LOT 7 dashboard uses Prometheus only.
-FROM grafana/grafana:13.3.2
+FROM grafana/grafana:13.4.0
 
 USER root
 # Refresh the Alpine security packages together to keep OpenSSL ABI compatibility.

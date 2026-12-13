@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           matrix="$(bash scripts/sec03-infrastructure-inventory.sh)"
-          jq -e '.include | length == 9 and ([.[].name] | unique | length == 9)' <<< "$matrix" >/dev/null
+          jq -e '.include | length == 10 and ([.[].name] | unique | length == 10)' <<< "$matrix" >/dev/null
           printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
           jq . <<< "$matrix"
 
@@ -58,6 +58,7 @@ jobs:
         env:
           MATRIX_NAME: ${{ matrix.name }}
           DOCKERFILE: ${{ matrix.dockerfile }}
+          BUILD_TARGET: ${{ matrix.target }}
           UPSTREAM_IMAGE: ${{ matrix.image }}
           TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
           TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1
@@ -102,4 +103,4 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$INVENTORY_RESULT" == success && "$SCAN_RESULT" == success ]]
-          echo "All nine infrastructure image scans passed. Application and migration scans remain in Bootstrap."
+          echo "All ten infrastructure image scans passed (nine active targets and Keycloak base). Application and migration scans remain in Bootstrap."

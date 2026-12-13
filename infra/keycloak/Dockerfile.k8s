@@ -23,7 +23,7 @@ RUN set -eux; \
     dnf -y --installroot /mnt/rootfs --releasever 9 clean all; \
     rm -rf /mnt/rootfs/var/cache/dnf
 
-FROM keycloak-base
+FROM keycloak-base AS keycloak-dev
 # Preserve the original image metadata, entrypoint and UID.
 COPY --from=ubi-security-patch /mnt/rootfs/ /
 
@@ -43,5 +43,8 @@ RUN set -eu; \
     printf '%s  %s\n' b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c "$1" | sha256sum -c -; \
     rm /tmp/guava-patched.jar
 
-# Pre-build the PostgreSQL configuration; runtime must not re-augment Quarkus.
+# Separate runtime targets: Compose retains start-dev and the default dev DB.
+# Kubernetes keeps the existing optimized PostgreSQL build.
+FROM keycloak-dev AS keycloak-k8s
+USER 1000
 RUN /opt/keycloak/bin/kc.sh build --db=postgres
