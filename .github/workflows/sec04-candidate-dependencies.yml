@@ -8,7 +8,12 @@ permissions:
 jobs:
   qualify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      CATALOG_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=catalog
+      MARKETPLACE_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=marketplace
+      NOTIFICATION_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=notification
+      COMMERCE_DATABASE_URL: postgresql://app:example@localhost:5432/projet_indiv26?schema=commerce
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -35,6 +40,10 @@ jobs:
           cp apps/web/package.json reports/sec04-candidate/web-package.json
           cp pnpm-lock.yaml reports/sec04-candidate/pnpm-lock.yaml
           (cd reports/sec04-candidate && sha256sum web-package.json pnpm-lock.yaml > manifest.sha256)
+      - name: Verify identical candidate lock and manifest
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 58fd443bf0cd044af8de8beabe513951035eeb0c5b75cf6b8ea9498b81466eb2 apps/web/package.json f6af4eb1f90a018baa921ae90c41149af99b229db389940a69b56eaf47e41f5b pnpm-lock.yaml | sha256sum --check
       - name: Install exact candidate and verify audit
         shell: bash
         run: |
@@ -53,6 +62,33 @@ jobs:
           set -euo pipefail
           pnpm --filter web quality
           pnpm --filter web test:coverage
+      - name: Verify backend build, lint and types on candidate lock
+        run: |
+          set -euo pipefail
+          pnpm services:prisma:generate
+          pnpm services:lint
+          pnpm services:typecheck
+          pnpm services:build
+      - name: Generate real backend coverage
+        run: |
+          set -euo pipefail
+          pnpm --filter catalog-service test:coverage
+          pnpm --filter marketplace-service test:coverage
+          pnpm --filter commerce-service test:coverage
+          pnpm --filter notification-service test --coverage --coverageDirectory=../../coverage/notification-service --coverageReporters=lcov
+          pnpm --filter gateway test:coverage
+          node scripts/sonar-normalize-lcov.mjs
+          for source in listings/moderation.controller.ts contact/moderation-audit-privacy.ts contact/privacy-execution.service.ts; do
+            grep -Fx "SF:apps/catalog-service/src/$source" reports/sonar/catalog-service.lcov
+          done
+      - name: Retain coverage evidence and ensure lock unchanged
+        run: |
+          set -euo pipefail
+          test -s coverage/web/lcov.info
+          cp coverage/web/lcov.info reports/sec04-candidate/web.lcov
+          cp reports/sonar/*.lcov reports/sec04-candidate/
+          cmp apps/web/package.json reports/sec04-candidate/web-package.json
+          cmp pnpm-lock.yaml reports/sec04-candidate/pnpm-lock.yaml
       - name: Upload candidate evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
