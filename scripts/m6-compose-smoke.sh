@@ -2,6 +2,21 @@
 set -euo pipefail
 
 export COMPOSE_PROJECT_NAME="projet-indiv26-m6-ci"
+
+if [[ "${J08_RUN_PAGINATION_BASELINE:-false}" == true ]]; then
+  [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || {
+    echo "[FAIL] J08 benchmark requires a disposable GitHub-hosted runner." >&2; exit 1;
+  }
+  if ! j08_containers="$(docker ps -aq --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}")"; then
+    echo "[FAIL] J08 could not inspect containers; refusing cleanup." >&2; exit 1
+  fi
+  if ! j08_volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}")"; then
+    echo "[FAIL] J08 could not inspect volumes; refusing cleanup." >&2; exit 1
+  fi
+  [[ -z "${j08_containers}" && -z "${j08_volumes}" ]] || {
+    echo "[FAIL] J08 refuses an existing Compose project or volume." >&2; exit 1;
+  }
+fi
 export POSTGRES_HOST_PORT=55433
 export RABBITMQ_AMQP_HOST_PORT=55672
 export RABBITMQ_MANAGEMENT_HOST_PORT=15682
@@ -215,6 +230,11 @@ fi
 echo "Keycloak JWT -> Gateway -> Marketplace: PASS"
 
 echo "M6 isolated Compose smoke: PASS"
+
+# Opt-in only on a fresh hosted CI stack; no production data or live cluster.
+if [[ "${J08_RUN_PAGINATION_BASELINE:-false}" == true ]]; then
+  node scripts/j08-pagination-baseline.mjs
+fi
 
 # M8-B opt-in: reuse the same disposable and health-checked Compose stack,
 # including real Keycloak, PostgreSQL migrations and RabbitMQ connections.
