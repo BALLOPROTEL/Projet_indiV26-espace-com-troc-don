@@ -7,8 +7,13 @@ if [[ "${J08_RUN_PAGINATION_BASELINE:-false}" == true ]]; then
   [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || {
     echo "[FAIL] J08 benchmark requires a disposable GitHub-hosted runner." >&2; exit 1;
   }
-  [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}")" &&
-     -z "$(docker volume ls -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}")" ]] || {
+  if ! j08_containers="$(docker ps -aq --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}")"; then
+    echo "[FAIL] J08 could not inspect containers; refusing cleanup." >&2; exit 1
+  fi
+  if ! j08_volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT_NAME}")"; then
+    echo "[FAIL] J08 could not inspect volumes; refusing cleanup." >&2; exit 1
+  fi
+  [[ -z "${j08_containers}" && -z "${j08_volumes}" ]] || {
     echo "[FAIL] J08 refuses an existing Compose project or volume." >&2; exit 1;
   }
 fi

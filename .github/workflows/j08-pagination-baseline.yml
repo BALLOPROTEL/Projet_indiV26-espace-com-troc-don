@@ -3,7 +3,8 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'scripts/j08-pagination-baseline.mjs'
+      - 'scripts/j08-pagination-baseline*.mjs'
+      - 'scripts/m6-compose-smoke.sh'
       - '.github/workflows/j08-pagination-baseline.yml'
   workflow_dispatch:
 permissions:
@@ -25,6 +26,7 @@ jobs:
           node-version: '24'
       - name: Validate benchmark and smoke syntax
         run: |
+          node --test scripts/j08-pagination-baseline.test.mjs
           node --check scripts/j08-pagination-baseline.mjs
           bash -n scripts/m6-compose-smoke.sh
       - name: Preload official Docker images
