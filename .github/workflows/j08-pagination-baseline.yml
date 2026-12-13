@@ -1,0 +1,43 @@
+name: CI - J08 Pagination Baseline
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/j08-pagination-baseline.mjs'
+      - '.github/workflows/j08-pagination-baseline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: j08-pagination-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  baseline:
+    name: Measure public listings on isolated synthetic data
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Validate benchmark and smoke syntax
+        run: |
+          node --check scripts/j08-pagination-baseline.mjs
+          bash -n scripts/m6-compose-smoke.sh
+      - name: Preload official Docker images
+        run: bash scripts/ci-preload-images.sh
+      - name: Execute isolated stack and collect baseline
+        env:
+          J08_RUN_PAGINATION_BASELINE: 'true'
+        run: bash scripts/m6-compose-smoke.sh
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: j08-pagination-baseline-${{ github.sha }}
+          path: reports/j08-pagination/baseline.json
+          if-no-files-found: warn
+          retention-days: 30
