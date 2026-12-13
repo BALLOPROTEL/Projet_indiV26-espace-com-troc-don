@@ -87,7 +87,25 @@ jobs:
               --mount "type=volume,source=$volume,target=/data" \
               -v "$work/iam.json:/config/iam.json:ro" \
               docker.io/chrislusf/seaweedfs@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f \
-              server -dir=/data -ip=probe-s3 -ip.bind=0.0.0.0 -s3 -s3.port=8333 -s3.config=/config/iam.json >/dev/null
+              server -dir=/data -ip=probe-s3 -ip.bind=0.0.0.0 -master.telemetry=false -s3 -s3.port=8333 -s3.config=/config/iam.json >/dev/null
+            # A responding S3 ListBuckets is insufficient: the Raft leader and
+            # volume registration must be observed for this exact container.
+            local ready=0
+            for i in $(seq 1 90); do
+              docker logs probe-s3 > "$work/startup.log" 2>&1 || true
+              if grep -Fq 'becomes leader.' "$work/startup.log" \
+                && grep -Fq 'added volume server' "$work/startup.log" \
+                && grep -Fq 'LockRing: applying master ring update' "$work/startup.log" \
+                && docker exec probe-s3 curl -fsS --max-time 3 http://127.0.0.1:9333/dir/status > "$work/topology.json" \
+                && jq -e '.Topology != null' "$work/topology.json" >/dev/null; then
+                ready=1
+                break
+              fi
+              sleep 2
+            done
+            test "$ready" = 1
+            printf '%s %s readiness PASS after %s checks\n' "$volume" "$(docker inspect --format '{{.Id}}' probe-s3)" "$i" | tee -a reports/probe/storage-readiness.txt
+            cp "$work/topology.json" "reports/probe/topology-$(date +%s).json"
           }
           stop_s3() {
             docker stop --time 60 probe-s3 >/dev/null
