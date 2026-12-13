@@ -2463,7 +2463,13 @@ async function runAdminDashboardBrowser() {
   const privacyFixture=createPrivacyFixture({projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,issuer:process.env.KEYCLOAK_PUBLIC_URL??'http://localhost:18081',member:privacyMember,other:privacyOther,png:enrichedPng(91)});
   await runJ007Privacy({
     projectName:process.env.COMPOSE_PROJECT_NAME,base,gateway:browserGateway,
-    member:privacyMember,admin:privacyAdmin,other:privacyOther,fixture:privacyFixture,read:browserApi,
+    member:privacyMember,admin:privacyAdmin,other:privacyOther,fixture:privacyFixture,
+    read:async(actor,path)=>{
+      assert.equal(path,'/api/admin/contact');
+      const response=await fetch(browserGateway+path,{headers:{authorization:'Bearer '+actor.value,connection:'close'},redirect:'error',signal:AbortSignal.timeout(12000)});
+      assert.equal(response.status,200,'J007 privacy contact GET: HTTP '+response.status);
+      return response.json();
+    },
     request:async(actor,path,method,status)=>{
       assert.ok(method==='POST'&&/^\/api\/admin\/contact\/[a-z0-9-]+\/anonymize$/i.test(path)||method==='GET'&&/^\/api\/listings\/[a-z0-9-]+(?:\/images\/[a-z0-9-]+\/content)?$/i.test(path));
       const response=await fetch(browserGateway+path,{method,headers:actor?{authorization:'Bearer '+actor.value}:{},redirect:'error',signal:AbortSignal.timeout(12000)});
