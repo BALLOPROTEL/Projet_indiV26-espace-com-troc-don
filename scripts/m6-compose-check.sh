@@ -49,8 +49,8 @@ echo "=== M6 Compose services ==="
 "${compose[@]}" ps -a
 
 wait_for_url "Keycloak realm" "http://127.0.0.1:${keycloak_port}/realms/projet-indiv26/.well-known/openid-configuration"
-test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${minio_api_port}/listing-images/")" = 403
-echo "SeaweedFS S3 private bucket: PASS"
+"${compose[@]}" exec -T minio curl -fsS --max-time 10 http://127.0.0.1:9333/dir/status >/dev/null
+echo "SeaweedFS internal master readiness: PASS"
 wait_for_url "Catalog Service" "http://127.0.0.1:${catalog_port}/health/ready"
 wait_for_url "Marketplace Service" "http://127.0.0.1:${marketplace_port}/health/ready"
 wait_for_url "Notification Service" "http://127.0.0.1:${notification_port}/health/ready"
@@ -97,7 +97,7 @@ const connect = port => new Promise(resolve => {
   const finish = result => {s.destroy();resolve(result)};
   s.setTimeout(1500);s.once("connect",()=>finish(true));s.once("error",()=>finish(false));s.once("timeout",()=>finish(false));
 });
-(async()=>{assert.equal(await connect(9000),true);for(const port of [9333,8080,8888,19333,18080,18888,19000,8181,9101]) assert.equal(await connect(port),false,`Unexpected storage admin port ${port}`);console.log("SeaweedFS S3-only network reachability: PASS")})().catch(e=>{console.error(e);process.exit(1)});
+(async()=>{assert.equal(await connect(9000),true);assert.equal((await fetch("http://minio:9000/listing-images/")).status,403);for(const port of [9333,8080,8888,19333,18080,18888,19000,8181,9101]) assert.equal(await connect(port),false,`Unexpected storage admin port ${port}`);console.log("SeaweedFS S3-only network reachability: PASS")})().catch(e=>{console.error(e);process.exit(1)});
 NODE
 
 "${compose[@]}" exec -T gateway node - <<'NODE'

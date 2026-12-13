@@ -83,14 +83,12 @@ services:
       - -s3.port.lance=0
       - -s3.iam=false
       - -s3.config=/config/iam.json
-    ports:
-      - "127.0.0.1:19000:9000"
     networks: [storage]
     volumes:
       - projet_indiv26_seaweedfs_probe_data:/data
       - ${SEAWEEDFS_PROBE_IAM_FILE:?hosted CI only}:/config/iam.json:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS --max-time 3 http://127.0.0.1:9333/dir/status >/dev/null && curl -fsS --max-time 3 http://127.0.0.1:9000/health >/dev/null || test \"$$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/)\" = 403"]
+      test: ["CMD-SHELL", "curl -fsS --max-time 3 http://127.0.0.1:9333/dir/status >/dev/null && test \"$$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/)\" = 403"]
       interval: 3s
       timeout: 5s
       retries: 60
