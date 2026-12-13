@@ -12,12 +12,13 @@ RUN git init \
   && git checkout --detach FETCH_HEAD \
   && test "$(git rev-parse HEAD)" = "${SOURCE_COMMIT}"
 
-# The exact Go dependency files are taken from the successful run #8 build.
+# Reviewed dependency files from SEC-03 run 49094956618; candidate artifacts
+# verified byte-for-byte before adoption, including the public Go checksum DB.
 # Fail if resolution or compilation changes the reviewed dependency graph.
 COPY infra/minio/locks/server/go.mod infra/minio/locks/server/go.sum ./
 RUN printf '%s  %s\n' \
-      'd6d4d3a3c9ca9e53c6f6858515d0fe86a7edba1462fee31acf331009079d9177' go.mod \
-      '7f8a6d4dbfd1b1600f4d6a71d08491ea5573d3dd8ba8dc13b71282008225b07c' go.sum > /tmp/minio-lock.sha256 \
+      'e97281a120c237b8be90af4de8bfab5e624afb6bf97b6d2bce39bc3e1e4b0e0a' go.mod \
+      'e6abc0cd6749767bd149f7bc31560c9046dde2b42642c63f30aaa6a6839de5ec' go.sum > /tmp/minio-lock.sha256 \
   && sha256sum -c /tmp/minio-lock.sha256 \
   && go mod download \
   && go mod verify \

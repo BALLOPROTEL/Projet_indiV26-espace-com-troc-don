@@ -61,11 +61,11 @@ from pathlib import Path
 
 for recipe, name, source, mod_hash, sum_hash in [
     ("Dockerfile.server", "server", "9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a",
-     "d6d4d3a3c9ca9e53c6f6858515d0fe86a7edba1462fee31acf331009079d9177",
-     "7f8a6d4dbfd1b1600f4d6a71d08491ea5573d3dd8ba8dc13b71282008225b07c"),
+     "e97281a120c237b8be90af4de8bfab5e624afb6bf97b6d2bce39bc3e1e4b0e0a",
+     "e6abc0cd6749767bd149f7bc31560c9046dde2b42642c63f30aaa6a6839de5ec"),
     ("Dockerfile.mc-bootstrap", "mc", "7394ce0dd2a80935aded936b09fa12cbb3cb8096",
-     "e9d979c5552e7fcd520d0940dcf27208569232395ba9dca52f67f5e1b3aff0de",
-     "34b357900b9cc858a2dc70c6d31b273f189d68794a82b1947f4e0d5f0a803ec0"),
+     "7ae86292f4be707a15eaf8ac6ed8ee260a2ac07583a918f9bc3e3b19d7542d57",
+     "ad05378c0080c0233b7b4ba865d41ecfb38307d9c827cf97f7e7e6b74ed7d2cc"),
 ]:
     base = Path("infra/minio")
     dockerfile = (base / recipe).read_text(encoding="utf-8")
