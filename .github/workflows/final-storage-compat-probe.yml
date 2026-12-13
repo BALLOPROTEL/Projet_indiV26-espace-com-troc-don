@@ -1,0 +1,108 @@
+name: FINAL - SeaweedFS application compatibility probe
+on:
+  push:
+    branches: [feat/final-storage-compat-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.70.0
+      - name: Scan exact candidate before execution
+        run: |
+          set -euo pipefail
+          mkdir -p reports/probe
+          printf '%s\n' "$GITHUB_SHA" > reports/probe/revision.txt
+          image=docker.io/chrislusf/seaweedfs@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+          docker pull --platform linux/amd64 "$image"
+          docker image inspect "$image" > reports/probe/image-inspect.json
+          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --format json --output reports/probe/trivy.json "$image"
+      - name: Install unchanged application dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run existing Catalog integration on isolated synthetic storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          db="simp03_storage_$(printf '%s_%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT")"
+          export CATALOG_DATABASE_URL="postgresql://app:app_ci_password@127.0.0.1:5432/$db?schema=catalog"
+          export S3_ENDPOINT=http://127.0.0.1:9000 S3_REGION=us-east-1 S3_BUCKET=listing-images S3_FORCE_PATH_STYLE=true
+          export S3_ACCESS_KEY="probe-app-$(openssl rand -hex 8)"
+          export S3_SECRET_KEY="$(openssl rand -hex 24)"
+          export PROBE_ADMIN_KEY="probe-admin-$(openssl rand -hex 8)"
+          export PROBE_ADMIN_SECRET="$(openssl rand -hex 24)"
+          echo "::add-mask::$S3_SECRET_KEY"
+          echo "::add-mask::$PROBE_ADMIN_SECRET"
+          work="$(mktemp -d)"
+          cleanup() {
+            docker rm -f probe-s3 probe-pg >/dev/null 2>&1 || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          jq -n --arg ak "$S3_ACCESS_KEY" --arg sk "$S3_SECRET_KEY" --arg admin "$PROBE_ADMIN_KEY" --arg secret "$PROBE_ADMIN_SECRET" '
+            {identities:[
+             {name:"probe-admin",credentials:[{accessKey:$admin,secretKey:$secret}],actions:["Admin","Read","Write","List","Tagging"]},
+             {name:"probe-app",credentials:[{accessKey:$ak,secretKey:$sk}],actions:["Read:listing-images","Write:listing-images","List:listing-images"]}
+            ]}
+          ' > "$work/iam.json"
+          chmod 600 "$work/iam.json"
+          docker run -d --name probe-pg --publish 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app_ci_password -e POSTGRES_DB="$db" postgres:16-alpine >/dev/null
+          docker run -d --name probe-s3 --publish 127.0.0.1:9000:8333 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -v "$work/iam.json:/config/iam.json:ro" \
+            --entrypoint /usr/bin/weed \
+            docker.io/chrislusf/seaweedfs@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f \
+            server -dir=/data -s3 -filer -s3.port=8333 -s3.config=/config/iam.json >/dev/null
+          for i in $(seq 1 60); do
+            if docker exec probe-pg pg_isready -U app -d "$db" >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec probe-pg pg_isready -U app -d "$db"
+          test "$(docker port probe-s3 8333/tcp)" = "127.0.0.1:9000"
+          test "$(docker port probe-pg 5432/tcp)" = "127.0.0.1:5432"
+          pnpm --filter catalog-service exec node --input-type=module <<'JS' | tee reports/probe/iam-smoke.txt
+          import assert from 'node:assert/strict';
+          import {S3Client,ListBucketsCommand,CreateBucketCommand,HeadBucketCommand,PutObjectCommand} from '@aws-sdk/client-s3';
+          const make=(accessKeyId,secretAccessKey)=>new S3Client({endpoint:process.env.S3_ENDPOINT,region:'us-east-1',forcePathStyle:true,credentials:{accessKeyId,secretAccessKey},maxAttempts:1});
+          const admin=make(process.env.PROBE_ADMIN_KEY,process.env.PROBE_ADMIN_SECRET);
+          const app=make(process.env.S3_ACCESS_KEY,process.env.S3_SECRET_KEY);
+          let ready=false;
+          for(let i=0;i<60;i++){
+            try{await admin.send(new ListBucketsCommand({}));ready=true;break;}catch{}
+            await new Promise(r=>setTimeout(r,2000));
+          }
+          assert.ok(ready,'S3 admin API not ready');
+          for(const Bucket of ['listing-images','probe-forbidden'])await admin.send(new CreateBucketCommand({Bucket}));
+          await app.send(new HeadBucketCommand({Bucket:'listing-images'}));
+          await assert.rejects(app.send(new HeadBucketCommand({Bucket:'probe-forbidden'})),e=>e.$metadata?.httpStatusCode===403);
+          await assert.rejects(app.send(new PutObjectCommand({Bucket:'probe-forbidden',Key:'test',Body:Buffer.from('fixture')})),e=>e.$metadata?.httpStatusCode===403);
+          const res=await fetch(process.env.S3_ENDPOINT+'/listing-images/');
+          assert.equal(res.status,403);
+          await res.body?.cancel();
+          console.log('Scoped access, cross-bucket rejection and anonymous listing rejection PASS');
+          JS
+          pnpm catalog:migrate:deploy
+          pnpm --filter catalog-service prisma:generate
+          pnpm --filter catalog-service exec jest --config jest.config.cjs --testRegex '/test/.*\.integration-spec\.ts$' --runInBand --runTestsByPath test/object-storage.integration-spec.ts 2>&1 | tee reports/probe/catalog-integration.txt
+          printf 'Existing Catalog tests and synthetic isolated IAM checks PASS; no migration or production data used\n' > reports/probe/verdict.txt
+          git diff --exit-code -- package.json pnpm-lock.yaml apps/catalog-service
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: seaweedfs-application-qualification
+          path: reports/probe/
+          if-no-files-found: error
+          retention-days: 30
