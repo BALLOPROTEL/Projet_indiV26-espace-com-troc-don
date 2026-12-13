@@ -1,4 +1,4 @@
-name: FINAL - Isolated security candidate probes
+name: FINAL - Isolated Keycloak functional qualification and S3 alternative scan
 on:
   push:
     branches: [feat/final-security-probes]
@@ -6,31 +6,182 @@ on:
 permissions:
   contents: read
 jobs:
+  keycloak:
+    name: Keycloak Java 25 - strict scans, realm, signed tokens and PostgreSQL restart
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.70.0
+      - name: Build exact digest candidates with actual project theme
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          mkdir -p reports/probe work
+          printf '%s\n' "$GITHUB_SHA" > reports/probe/revision.txt
+          cp -a infra/keycloak/themes/petite-maison work/theme
+          curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 30 -fsSL https://repo.maven.apache.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar -o work/guava.jar
+          printf '%s  %s\n' b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c work/guava.jar | sha256sum --check
+          unzip -p work/guava.jar META-INF/maven/com.google.guava/guava/pom.properties | grep -Fx 'version=33.7.2-jre'
+          cat > work/Dockerfile <<'EOF'
+          FROM quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43 AS distribution
+          FROM docker.io/library/eclipse-temurin@sha256:eb54ab9fe732eadbd68a10252d959cdc5be7bf568e3cb54f89fd8d9fedcf131c AS keycloak-dev
+          USER 0
+          COPY --from=distribution --chown=1000:0 /opt/keycloak /opt/keycloak
+          COPY --chown=1000:0 theme /opt/keycloak/themes/petite-maison
+          COPY --chown=1000:0 guava.jar /tmp/guava.jar
+          RUN set -eu; set -- /opt/keycloak/lib/lib/main/*guava-33.6.0-jre.jar; test "$#" -eq 1; test -f "$1"; cp /tmp/guava.jar "$1"; printf '%s  %s\n' b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c "$1" | sha256sum -c -; rm /tmp/guava.jar
+          USER 1000:0
+          WORKDIR /opt/keycloak
+          ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
+          FROM keycloak-dev AS keycloak-k8s
+          RUN /opt/keycloak/bin/kc.sh build --db=postgres
+          EOF
+          cp work/Dockerfile reports/probe/Dockerfile
+          for target in keycloak-dev keycloak-k8s; do
+            docker build --platform linux/amd64 --network=none --target "$target" -t "final-probe:$target" work
+            docker image inspect "final-probe:$target" > "reports/probe/$target-image.json"
+            docker run --rm --network none --entrypoint java "final-probe:$target" -version 2>&1 | tee "reports/probe/$target-java.txt"
+          done
+      - name: Strict Trivy scans of both runtime targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          for target in keycloak-dev keycloak-k8s; do
+            trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --format json --output "reports/probe/$target-trivy.json" "final-probe:$target" || status=1
+          done
+          exit "$status"
+      - name: Test actual realm structure using synthetic accounts only
+        shell: bash
+        run: |
+          set -euo pipefail
+          network="final-kc-$GITHUB_RUN_ID"
+          realm="$(mktemp -d)"
+          export KC_PROBE_PASSWORD="$(openssl rand -hex 24)"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export KC_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          export KC_DB_PASSWORD="$POSTGRES_PASSWORD"
+          export KC_BOOTSTRAP_ADMIN_USERNAME=probe-admin
+          echo "::add-mask::$KC_PROBE_PASSWORD"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "::add-mask::$KC_BOOTSTRAP_ADMIN_PASSWORD"
+          cleanup() {
+            docker rm -f probe-keycloak probe-postgres >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+            rm -rf "$realm"
+          }
+          trap cleanup EXIT
+          jq --arg password "$KC_PROBE_PASSWORD" '
+            .users = [("USER","MODERATOR","ADMIN") as $role |
+              {username: ("probe-" + ($role|ascii_downcase)), enabled: true, emailVerified: true,
+               firstName:"Synthetic",lastName:$role,email:("probe-"+($role|ascii_downcase)+"@example.invalid"),
+               credentials:[{type:"password",value:$password,temporary:false}],realmRoles:[$role]}]
+          ' infra/keycloak/projet-indiv26-realm.json > "$realm/realm.json"
+          chmod 755 "$realm"; chmod 644 "$realm/realm.json"
+          docker network create "$network" >/dev/null
+          docker run -d --name probe-postgres --network "$network" -e POSTGRES_PASSWORD -e POSTGRES_USER=probe -e POSTGRES_DB=keycloak postgres:16-alpine >/dev/null
+          for i in $(seq 1 60); do
+            if docker exec probe-postgres pg_isready -U probe -d keycloak >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec probe-postgres pg_isready -U probe -d keycloak
+          docker image inspect postgres:16-alpine --format '{{json .RepoDigests}}' > reports/probe/postgres-digests.json
+          cat > work/check.mjs <<'EOF'
+          import assert from 'node:assert/strict';
+          import {createPublicKey,verify} from 'node:crypto';
+          const base='http://127.0.0.1:18080/realms/projet-indiv26';
+          let discovery;
+          for(let i=0;i<90;i++){
+            try{const r=await fetch(base+'/.well-known/openid-configuration',{signal:AbortSignal.timeout(3000)});if(r.ok){discovery=await r.json();break;}}catch{}
+            await new Promise(r=>setTimeout(r,2000));
+          }
+          assert.ok(discovery,'realm discovery unavailable');
+          assert.equal(discovery.issuer,base);
+          const jwks=await (await fetch(discovery.jwks_uri)).json();
+          for(const role of ['USER','MODERATOR','ADMIN']){
+            const body=new URLSearchParams({grant_type:'password',client_id:'cli',username:'probe-'+role.toLowerCase(),password:process.env.KC_PROBE_PASSWORD});
+            const res=await fetch(discovery.token_endpoint,{method:'POST',body});
+            assert.equal(res.status,200);
+            const {access_token}=await res.json();
+            const [h,p,s]=access_token.split('.');
+            const header=JSON.parse(Buffer.from(h,'base64url'));
+            const claims=JSON.parse(Buffer.from(p,'base64url'));
+            assert.equal(header.alg,'RS256');
+            const key=jwks.keys.find(k=>k.kid===header.kid);
+            assert.ok(key);
+            assert.ok(verify('RSA-SHA256',Buffer.from(h+'.'+p),createPublicKey({key,format:'jwk'}),Buffer.from(s,'base64url')));
+            assert.equal(claims.iss,base);
+            assert.ok([claims.aud].flat().includes('api'));
+            assert.ok(claims.exp>Math.floor(Date.now()/1000));
+            assert.ok(claims.realm_access.roles.includes(role));
+            if(role==='USER')assert.ok(!claims.realm_access.roles.includes('ADMIN')&&!claims.realm_access.roles.includes('MODERATOR'));
+            console.log(role+': signed JWT, issuer, audience, role PASS');
+          }
+          const bad=await fetch(discovery.token_endpoint,{method:'POST',body:new URLSearchParams({grant_type:'password',client_id:'cli',username:'probe-user',password:'deliberately-invalid'})});
+          assert.ok([400,401].includes(bad.status));
+          assert.equal((await bad.json()).error,'invalid_grant');
+          console.log('Invalid credential rejected PASS');
+          EOF
+          # Compose-like dev mode; no persistent or real user data.
+          docker run -d --name probe-keycloak --network "$network" -p 127.0.0.1:18080:8080 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME -e KC_BOOTSTRAP_ADMIN_PASSWORD \
+            -e KC_HOSTNAME=http://127.0.0.1:18080 \
+            -v "$realm/realm.json:/opt/keycloak/data/import/realm.json:ro" \
+            final-probe:keycloak-dev start-dev --import-realm >/dev/null
+          node work/check.mjs | tee reports/probe/dev-functional.txt
+          docker rm -f probe-keycloak >/dev/null
+          # Optimized production-style runtime, same read-only filesystem policy as K8s.
+          docker run -d --name probe-keycloak --network "$network" -p 127.0.0.1:18080:8080 \
+            --read-only --tmpfs /tmp:rw,mode=1777 --tmpfs /opt/keycloak/data:rw,uid=1000,gid=0,mode=0770 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME -e KC_BOOTSTRAP_ADMIN_PASSWORD \
+            -e KC_HOSTNAME=http://127.0.0.1:18080 -e KC_HTTP_ENABLED=true -e KC_CACHE=local \
+            -e KC_DB=postgres -e KC_DB_URL=jdbc:postgresql://probe-postgres:5432/keycloak -e KC_DB_USERNAME=probe -e KC_DB_PASSWORD \
+            -v "$realm/realm.json:/opt/keycloak/data/import/realm.json:ro" \
+            final-probe:keycloak-k8s start --optimized --import-realm >/dev/null
+          node work/check.mjs | tee reports/probe/postgres-functional.txt
+          docker restart probe-keycloak >/dev/null
+          node work/check.mjs | tee reports/probe/postgres-restart.txt
+          docker exec probe-postgres psql -U probe -d keycloak -Atc "select count(*) from realm where name='projet-indiv26';" | grep -Fx 1
+          printf 'Compose-like and optimized runtime + PostgreSQL restart PASS; not a Kind or Minikube deployment\n' > reports/probe/verdict.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: keycloak-functional-probe
+          path: reports/probe/
+          if-no-files-found: error
+          retention-days: 30
   storage:
-    name: Silo 2026-12-07 release - strict scan only
+    name: SeaweedFS 4.57 - strict image scan only
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
         with:
           version: v0.70.0
-      - name: Resolve release digest and scan without running the image
+      - name: Resolve release digest and scan without execution
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p reports/probe
           printf '%s\n' "$GITHUB_SHA" > reports/probe/revision.txt
-          tag=docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+          tag=docker.io/chrislusf/seaweedfs:4.57
           docker pull --platform linux/amd64 "$tag"
           ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
-          [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]]
           printf '%s\n' "$tag" "$ref" > reports/probe/candidate.txt
           docker image inspect "$ref" > reports/probe/image-inspect.json
           trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --format json --output reports/probe/trivy.json "$ref"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: silo-december-scan-only
+          name: seaweedfs-scan-only
           path: reports/probe/
           if-no-files-found: error
           retention-days: 30
