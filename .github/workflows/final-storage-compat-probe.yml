@@ -8,7 +8,7 @@ permissions:
 jobs:
   qualify:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -183,7 +183,90 @@ jobs:
           pnpm --filter catalog-service exec node .s3-persistence-probe.mjs source-recheck | tee reports/probe/persistence-source-recheck.txt
           rm -f apps/catalog-service/.s3-persistence-probe.mjs
           printf 'Synthetic object backup, container recreation, isolated restore and preserved source PASS\n' > reports/probe/persistence-verdict.txt
-          printf 'Existing Catalog tests and synthetic isolated IAM checks PASS; no migration or production data used\n' > reports/probe/verdict.txt
+          # Legacy MinIO is a synthetic migration source only; never a deployment candidate.
+          # No real volume, production credential, public listener or external service is used.
+          docker build --platform linux/amd64 -f infra/minio/Dockerfile.server -t final-probe:minio-source .
+          export LEGACY_ACCESS="probe-legacy-$(openssl rand -hex 8)"
+          export LEGACY_SECRET="$(openssl rand -hex 24)"
+          echo "::add-mask::$LEGACY_SECRET"
+          legacy_network="probe-legacy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker network create --internal "$legacy_network" >/dev/null
+          docker run -d --name probe-legacy --network "$legacy_network" --publish 127.0.0.1:19000:9000 \
+            --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 \
+            -e MINIO_ROOT_USER="$LEGACY_ACCESS" -e MINIO_ROOT_PASSWORD="$LEGACY_SECRET" \
+            final-probe:minio-source server /data >/dev/null
+          trap 'docker rm -f probe-legacy >/dev/null 2>&1 || true; docker network rm "$legacy_network" >/dev/null 2>&1 || true; rm -f apps/catalog-service/.s3-migration-probe.mjs; cleanup' EXIT
+          cat > apps/catalog-service/.s3-migration-probe.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash,randomBytes} from 'node:crypto';
+          import {S3Client,ListBucketsCommand,CreateBucketCommand,ListObjectsV2Command,PutObjectCommand,GetObjectCommand} from '@aws-sdk/client-s3';
+          const client=(endpoint,accessKeyId,secretAccessKey)=>new S3Client({endpoint,region:'us-east-1',forcePathStyle:true,credentials:{accessKeyId,secretAccessKey},maxAttempts:1});
+          const legacy=client('http://127.0.0.1:19000',process.env.LEGACY_ACCESS,process.env.LEGACY_SECRET);
+          const target=client(process.env.S3_ENDPOINT,process.env.S3_ACCESS_KEY,process.env.S3_SECRET_KEY);
+          const Bucket='listing-images';
+          const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+          let ready=false;
+          for(let i=0;i<60;i++){
+            try{await legacy.send(new ListBucketsCommand({}));ready=true;break;}catch{}
+            await new Promise(r=>setTimeout(r,2000));
+          }
+          assert.ok(ready,'Legacy fixture readiness failed');
+          await legacy.send(new CreateBucketCommand({Bucket}));
+          const expected=new Map();
+          for(let i=0;i<5;i++){
+            const Key='probe-migration/listing-'+i+'/image.bin';
+            const bytes=randomBytes(4096+i*1024);
+            const ContentType='application/octet-stream';
+            const CacheControl='private, max-age=0, no-store';
+            await legacy.send(new PutObjectCommand({Bucket,Key,Body:bytes,ContentType,CacheControl,ContentLength:bytes.length}));
+            expected.set(Key,{sha:sha(bytes),size:bytes.length,ContentType,CacheControl});
+          }
+          async function inventory(s3){
+            let next,rows=[];
+            do{
+              const response=await s3.send(new ListObjectsV2Command({Bucket,Prefix:'probe-migration/',ContinuationToken:next,MaxKeys:2}));
+              rows.push(...(response.Contents||[]).map(x=>x.Key));
+              next=response.IsTruncated?response.NextContinuationToken:undefined;
+              if(response.IsTruncated)assert.ok(next);
+            }while(next);
+            return rows.sort();
+          }
+          const keys=await inventory(legacy);
+          assert.deepEqual(keys,[...expected.keys()].sort());
+          assert.deepEqual(await inventory(target),[],'Destination namespace must be empty');
+          for(const Key of keys){
+            const old=await legacy.send(new GetObjectCommand({Bucket,Key}));
+            const bytes=Buffer.from(await old.Body.transformToByteArray());
+            assert.equal(sha(bytes),expected.get(Key).sha);
+            await target.send(new PutObjectCommand({Bucket,Key,Body:bytes,ContentType:old.ContentType,CacheControl:old.CacheControl,ContentLength:bytes.length}));
+          }
+          async function verify(s3,label){
+            assert.deepEqual(await inventory(s3),keys);
+            for(const Key of keys){
+              const value=await s3.send(new GetObjectCommand({Bucket,Key}));
+              const bytes=Buffer.from(await value.Body.transformToByteArray());
+              const e=expected.get(Key);
+              assert.equal(sha(bytes),e.sha);
+              assert.equal(value.ContentLength,e.size);
+              assert.equal(value.ContentType,e.ContentType);
+              assert.equal(value.CacheControl,e.CacheControl);
+              console.log(JSON.stringify({check:label,key:Key,sha256:e.sha,bytes:e.size}));
+            }
+          }
+          await verify(target,'target');
+          await verify(legacy,'source-retained');
+          for(const Key of keys){
+            const response=await fetch(process.env.S3_ENDPOINT+'/'+Bucket+'/'+Key);
+            assert.equal(response.status,403);
+            await response.body?.cancel();
+          }
+          console.log('Synthetic MinIO to SeaweedFS paginated copy, source retention, metadata and private access PASS (5 objects)');
+          JS
+          pnpm --filter catalog-service exec node .s3-migration-probe.mjs | tee reports/probe/s3-migration.txt
+          rm -f apps/catalog-service/.s3-migration-probe.mjs
+          docker rm -f probe-legacy >/dev/null
+          docker network rm "$legacy_network" >/dev/null
+          printf 'Existing Catalog tests and synthetic isolated IAM checks PASS; synthetic migration only; no production data used\n' > reports/probe/verdict.txt
           git diff --exit-code -- package.json pnpm-lock.yaml apps/catalog-service
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
