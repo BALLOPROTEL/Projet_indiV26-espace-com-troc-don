@@ -61,7 +61,8 @@ jobs:
           set -euo pipefail
           status=0
           for target in keycloak-dev keycloak-k8s; do
-            trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null --exit-code 1 --format json --output "reports/probe/$target-trivy.json" "final-probe:$target" || status=1
+            trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null --list-all-pkgs --exit-code 1 --format json --output "reports/probe/$target-trivy.json" "final-probe:$target" || status=1
+            jq -e 'any(.Results[]?; any(.Packages[]?; (.Name | test("(^|:)guava$")) and (.Version == "33.7.2-jre")))' "reports/probe/$target-trivy.json"
           done
           exit "$status"
       - name: Test actual realm structure using synthetic accounts only
@@ -192,7 +193,18 @@ jobs:
           sha256sum raw/keycloak.tar.gz > reports/probe/archive-sha256.txt
           mkdir raw/distribution
           tar --extract --gzip --file raw/keycloak.tar.gz --directory raw/distribution --strip-components=1 --no-same-owner --no-same-permissions
-          trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null --exit-code 1 --format json --output reports/probe/raw-distribution-trivy.json raw/distribution
+          cat > raw/Dockerfile <<'EOF'
+          FROM docker.io/library/eclipse-temurin@sha256:eb54ab9fe732eadbd68a10252d959cdc5be7bf568e3cb54f89fd8d9fedcf131c
+          COPY --chown=1000:0 distribution /opt/keycloak
+          USER 1000:0
+          EOF
+          rm raw/keycloak.tar.gz
+          docker build --platform linux/amd64 --network=none -t final-probe:keycloak-raw-archive raw
+          docker image inspect final-probe:keycloak-raw-archive > reports/probe/raw-image.json
+          status=0
+          trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null --list-all-pkgs --exit-code 1 --format json --output reports/probe/raw-distribution-trivy.json final-probe:keycloak-raw-archive || status=$?
+          jq -e 'any(.Results[]?; any(.Packages[]?; (.Name | test("(^|:)guava$")) and (.Version == "33.6.0-jre")))' reports/probe/raw-distribution-trivy.json
+          exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
