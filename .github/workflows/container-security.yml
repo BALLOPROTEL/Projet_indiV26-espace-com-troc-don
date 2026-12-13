@@ -62,6 +62,22 @@ jobs:
           TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
           TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1
         run: bash scripts/sec03-scan-infrastructure-image.sh
+      - name: Qualify scanned monitoring image
+        if: ${{ !cancelled() && (matrix.name == 'prometheus' || matrix.name == 'grafana') }}
+        shell: bash
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          ref="sec03-ci:${MATRIX_NAME}"
+          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref")" == "$GITHUB_SHA" ]]
+          bash "scripts/sec03-${MATRIX_NAME}-smoke.sh" "$ref" 2>&1 | tee "reports/container-security/runtime-smoke.txt"
+      - name: Resolve candidate storage lockfiles for review
+        if: ${{ !cancelled() && (matrix.name == 'minio' || matrix.name == 'minio-init') }}
+        shell: bash
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+        run: bash scripts/sec03-minio-candidate-locks.sh
       - name: Upload per-image evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

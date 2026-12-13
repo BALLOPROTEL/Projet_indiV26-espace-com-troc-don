@@ -14,12 +14,12 @@ RUN apk add --no-cache ca-certificates curl unzip \
 FROM registry.access.redhat.com/ubi9/ubi:latest AS ubi-security-patch
 COPY --from=keycloak-base / /mnt/rootfs/
 RUN set -eux; \
-    rpm --root /mnt/rootfs -q sqlite-libs ca-certificates; \
+    rpm --root /mnt/rootfs -q sqlite-libs ca-certificates glibc glibc-common glibc-langpack-en; \
     dnf -y --installroot /mnt/rootfs --releasever 9 \
       --disablerepo='*' --enablerepo=ubi-9-baseos-rpms --enablerepo=ubi-9-appstream-rpms \
       --setopt=gpgcheck=1 --setopt=install_weak_deps=False \
-      upgrade sqlite-libs ca-certificates; \
-    rpm --root /mnt/rootfs -q sqlite-libs ca-certificates; \
+      upgrade sqlite-libs ca-certificates glibc glibc-common glibc-langpack-en; \
+    rpm --root /mnt/rootfs -q sqlite-libs ca-certificates glibc glibc-common glibc-langpack-en; \
     dnf -y --installroot /mnt/rootfs --releasever 9 clean all; \
     rm -rf /mnt/rootfs/var/cache/dnf
 
