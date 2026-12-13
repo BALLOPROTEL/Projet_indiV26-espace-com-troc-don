@@ -1,10 +1,30 @@
-ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.7.4
-FROM ${KEYCLOAK_IMAGE}
+ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+ARG KEYCLOAK_RUNTIME_IMAGE=docker.io/library/eclipse-temurin@sha256:eb54ab9fe732eadbd68a10252d959cdc5be7bf568e3cb54f89fd8d9fedcf131c
+FROM ${KEYCLOAK_IMAGE} AS keycloak-base
+FROM alpine:3.24.1 AS guava-fetch
+RUN apk add --no-cache ca-certificates curl unzip \
+    && curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 60 -fsSL \
+      https://repo.maven.apache.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar -o /tmp/guava.jar \
+    && echo 'b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c  /tmp/guava.jar' | sha256sum -c - \
+    && unzip -p /tmp/guava.jar META-INF/maven/com.google.guava/guava/pom.properties | grep -Fx 'version=33.7.2-jre'
 
+# Copy only the official Keycloak distribution; never copy the legacy OS/JDK.
+# Both source image and runtime base remain independently scanned by SEC-03.
+FROM ${KEYCLOAK_RUNTIME_IMAGE} AS keycloak-dev
+USER 0
+COPY --from=keycloak-base --chown=1000:0 /opt/keycloak /opt/keycloak
 COPY --chown=1000:0 infra/keycloak/themes/petite-maison /opt/keycloak/themes/petite-maison
+COPY --from=guava-fetch --chown=1000:0 /tmp/guava.jar /tmp/guava-patched.jar
+RUN set -eu; \
+    set -- /opt/keycloak/lib/lib/main/*guava-33.6.0-jre.jar; \
+    test "$#" -eq 1; test -f "$1"; \
+    cp /tmp/guava-patched.jar "$1"; \
+    printf '%s  %s\n' b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c "$1" | sha256sum -c -; \
+    rm /tmp/guava-patched.jar
+USER 1000:0
+WORKDIR /opt/keycloak
+ENV KC_HTTP_HOST=0.0.0.0
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
 
-# Keep the upstream Keycloak runtime UID explicit.
-USER 1000
-
-# Pre-build the PostgreSQL configuration; runtime must not re-augment Quarkus.
+FROM keycloak-dev AS keycloak-k8s
 RUN /opt/keycloak/bin/kc.sh build --db=postgres

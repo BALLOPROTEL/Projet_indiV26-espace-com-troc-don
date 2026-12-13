@@ -85,21 +85,9 @@ if [ "${M7_PRUNE_BUILD_CACHE:-false}" = "true" ]; then
   docker builder prune -af
 fi
 
-images=(
-  projet-indiv26-gateway:m7-local
-  projet-indiv26-catalog-service:m7-local
-  projet-indiv26-catalog-migrate:m7-local
-  projet-indiv26-marketplace-service:m7-local
-  projet-indiv26-marketplace-migrate:m7-local
-  projet-indiv26-notification-service:m8-local
-  projet-indiv26-notification-migrate:m8-local
-  projet-indiv26-commerce-service:l5a-local
-  projet-indiv26-commerce-migrate:l5a-local
-  projet-indiv26-web:m7-local
-  projet-indiv26-keycloak:m7-local
-  projet-indiv26-minio:lot9b-local
-  projet-indiv26-minio-bootstrap:lot9b-local
-)
+# shellcheck source=scripts/m7-image-inventory.sh
+source scripts/m7-image-inventory.sh
+images=("${M7_APPLICATION_IMAGES[@]}" "${M7_INFRASTRUCTURE_IMAGES[@]}")
 
 # A long Docker build can be interrupted by a Codespaces/Minikube restart.
 # Recover the existing profile once before importing images; never delete it.

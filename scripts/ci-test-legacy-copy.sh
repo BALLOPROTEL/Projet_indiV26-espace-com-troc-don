@@ -9,7 +9,7 @@ set -euo pipefail
 }
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 container=bootstrap-ci-postgres
-[[ "$(docker inspect --format '{{.HostConfig.AutoRemove}} {{.State.Health.Status}} {{.Config.Image}}' "$container")" == 'true healthy postgres:16-alpine' ]]
+[[ "$(docker inspect --format '{{.HostConfig.AutoRemove}} {{.State.Health.Status}} {{.Config.Image}}' "$container")" == 'true healthy projet-indiv26-postgres:sec03-local' ]]
 [[ "$(docker port "$container" 5432/tcp)" == '127.0.0.1:5432' ]]
 db="simp03_fixture_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
 [[ "${#db}" -le 63 ]]

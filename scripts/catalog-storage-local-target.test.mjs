@@ -16,7 +16,7 @@ function fixture(service, image, port, hostPort, mount, volume) {
     Mounts: [{ Destination: mount, Type: 'volume', Name: project + '_' + volume }],
   };
 }
-const pg = () => fixture('postgres', 'postgres:16-alpine', '5432/tcp', '55443', '/var/lib/postgresql/data', 'projet_indiv26_pgdata');
+const pg = () => fixture('postgres', 'projet-indiv26-postgres:sec03-local', '5432/tcp', '55443', '/var/lib/postgresql/data', 'projet_indiv26_pgdata');
 const minio = () => fixture('minio', 'projet-indiv26-minio:lot9b-local', '9000/tcp', '19100', '/data', 'projet_indiv26_minio_data');
 const model = () => ({
   name: project,

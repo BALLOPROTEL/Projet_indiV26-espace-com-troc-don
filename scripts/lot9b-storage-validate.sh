@@ -52,13 +52,44 @@ assert "s3:*" not in serialized
 print("[OK] Bucket policy JSON is valid and least-privilege.")
 PY
 
-grep -q 'ARG TARGETARCH' infra/minio/Dockerfile.server
-grep -q 'ARG TARGETARCH' infra/minio/Dockerfile.mc-bootstrap
-grep -q 'MINIO_SHA256_AMD64=53e2a2cb16c5366ea6fbbc479c19ddb4c6a0948273e752f740fb1fbf27bb817c' infra/minio/Dockerfile.server
-grep -q 'MINIO_SHA256_ARM64=6c2f3142c94240206123177f4ba1e360daa5d1e0a4962e90757ef4f92c3ab57c' infra/minio/Dockerfile.server
-grep -q 'MC_VERSION=RELEASE.2025-08-13T08-35-41Z' infra/minio/Dockerfile.mc-bootstrap
-grep -q 'MC_SHA256_AMD64=01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891' infra/minio/Dockerfile.mc-bootstrap
-grep -q 'MC_SHA256_ARM64=14c8c9616cfce4636add161304353244e8de383b2e2752c0e9dad01d4c27c12c' infra/minio/Dockerfile.mc-bootstrap
+# SEC-03 now builds from pinned upstream source instead of downloading release
+# executables. Verify the replacement provenance contract, not obsolete binary
+# digests. Both source identity and the exact reviewed dependency graph must hold.
+python3 - <<'PY'
+import hashlib
+from pathlib import Path
+
+for recipe, name, source, mod_hash, sum_hash in [
+    ("Dockerfile.server", "server", "9e49d5e7a648f00e26f2246f4dc28e6b07f8c84a",
+     "e97281a120c237b8be90af4de8bfab5e624afb6bf97b6d2bce39bc3e1e4b0e0a",
+     "e6abc0cd6749767bd149f7bc31560c9046dde2b42642c63f30aaa6a6839de5ec"),
+    ("Dockerfile.mc-bootstrap", "mc", "7394ce0dd2a80935aded936b09fa12cbb3cb8096",
+     "7ae86292f4be707a15eaf8ac6ed8ee260a2ac07583a918f9bc3e3b19d7542d57",
+     "ad05378c0080c0233b7b4ba865d41ecfb38307d9c827cf97f7e7e6b74ed7d2cc"),
+]:
+    base = Path("infra/minio")
+    dockerfile = (base / recipe).read_text(encoding="utf-8")
+    required = [
+        f"ARG SOURCE_COMMIT={source}",
+        'git fetch --depth 1 origin "${SOURCE_COMMIT}"',
+        'test "$(git rev-parse HEAD)" = "${SOURCE_COMMIT}"',
+        f"COPY infra/minio/locks/{name}/go.mod infra/minio/locks/{name}/go.sum ./",
+        f"'{mod_hash}' go.mod", f"'{sum_hash}' go.sum",
+        "sha256sum -c /tmp/minio-lock.sha256",
+        "GOTOOLCHAIN=local GOSUMDB=sum.golang.org",
+        "go mod verify", "go build -mod=readonly", "go version -m",
+    ]
+    for item in required:
+        assert item in dockerfile, (recipe, item)
+    assert dockerfile.count("sha256sum -c /tmp/minio-lock.sha256") == 2, recipe
+    for filename, expected in [("go.mod", mod_hash), ("go.sum", sum_hash)]:
+        path = base / "locks" / name / filename
+        assert path.is_file() and not path.is_symlink(), path
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == expected, path
+
+print("[OK] MinIO/MC pinned source and exact Go dependency integrity contract.")
+PY
+
 grep -q 'type: Recreate' infra/k8s/minikube/minio-deployment.yaml
 grep -q 'dockerfile: infra/minio/Dockerfile.mc-bootstrap' compose.yaml
 grep -q 'image: projet-indiv26-minio-bootstrap:lot9b-local' compose.yaml

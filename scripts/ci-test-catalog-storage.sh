@@ -9,7 +9,7 @@ set -euo pipefail
 }
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 container=bootstrap-ci-postgres
-[[ "$(docker inspect --format '{{.HostConfig.AutoRemove}} {{.State.Health.Status}} {{.Config.Image}}' "$container")" == 'true healthy postgres:16-alpine' ]]
+[[ "$(docker inspect --format '{{.HostConfig.AutoRemove}} {{.State.Health.Status}} {{.Config.Image}}' "$container")" == 'true healthy projet-indiv26-postgres:sec03-local' ]]
 [[ "$(docker port "$container" 5432/tcp)" == '127.0.0.1:5432' ]]
 # Reuse only the MinIO instance already bootstrapped by the preceding CI step.
 minio="$(docker compose ps -q minio)"

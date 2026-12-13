@@ -54,6 +54,8 @@ spec:
               value: "https://auth.projet-indiv26.test"
             - name: KC_PROXY_HEADERS
               value: xforwarded
+            - name: KC_HTTP_HOST
+              value: "0.0.0.0"
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
