@@ -1,4 +1,4 @@
-name: SEC-04 - Candidate Terser patch
+name: SEC-04 - Candidate typescript-eslint parent update
 on:
   push:
     branches: [feat/final-sec04-dependency-candidate]
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-      - name: Resolve targeted Terser patch against the qualified Vitest tree
+      - name: Resolve compatible typescript-eslint parent update
         shell: bash
         env:
           NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
@@ -32,19 +32,17 @@ jobs:
           [[ "$(pnpm --version)" == 10.24.0 ]]
           mkdir -p reports/sec04-candidate
           printf '%s\n' "$GITHUB_SHA" > reports/sec04-candidate/revision.txt
-          printf '%s  %s\n' 58fd443bf0cd044af8de8beabe513951035eeb0c5b75cf6b8ea9498b81466eb2 apps/web/package.json f6af4eb1f90a018baa921ae90c41149af99b229db389940a69b56eaf47e41f5b pnpm-lock.yaml | sha256sum --check
-          cp apps/web/package.json "$RUNNER_TEMP/sec04-web-before.json"
-          # Vite 8.3.3 declares optional peer terser ^5.16.0.
-          # Explicit dev-only peer pin, not a global override.
-          pnpm --filter web add -D --save-exact --lockfile-only --ignore-scripts terser@5.51.3
-          jq -e --slurpfile before "$RUNNER_TEMP/sec04-web-before.json" '. == ($before[0] | .devDependencies.terser = "5.51.3")' apps/web/package.json >/dev/null
+          printf '%s  %s\n' 2c5ee0bfb96c688d61097f829f1dc7dcad494486d5e799c6c875d045476ec5ea apps/web/package.json c25ba4b8fddd93924c5a091e879fbfc68454723db00673643b3100956b1a77d8 pnpm-lock.yaml | sha256sum --check
+          cp package.json "$RUNNER_TEMP/sec04-root-before.json"
+          pnpm add -Dw --save-exact --lockfile-only --ignore-scripts typescript-eslint@8.74.0
+          jq -e --slurpfile before "$RUNNER_TEMP/sec04-root-before.json" '. == ($before[0] | .devDependencies["typescript-eslint"] = "8.74.0")' package.json >/dev/null
           git diff --name-only | sort > reports/sec04-candidate/changed-paths.txt
-          printf '%s\n' apps/web/package.json pnpm-lock.yaml | sort > reports/sec04-candidate/expected-paths.txt
+          printf '%s\n' package.json pnpm-lock.yaml | sort > reports/sec04-candidate/expected-paths.txt
           diff -u reports/sec04-candidate/expected-paths.txt reports/sec04-candidate/changed-paths.txt
-          git diff -- apps/web/package.json pnpm-lock.yaml > reports/sec04-candidate/candidate.diff
-          cp apps/web/package.json reports/sec04-candidate/web-package.json
+          git diff -- package.json pnpm-lock.yaml > reports/sec04-candidate/candidate.diff
+          cp package.json reports/sec04-candidate/root-package.json
           cp pnpm-lock.yaml reports/sec04-candidate/pnpm-lock.yaml
-          (cd reports/sec04-candidate && sha256sum web-package.json pnpm-lock.yaml > manifest.sha256)
+          (cd reports/sec04-candidate && sha256sum root-package.json pnpm-lock.yaml > manifest.sha256)
       - name: Install exact candidate and verify audit
         shell: bash
         run: |
@@ -56,6 +54,7 @@ jobs:
           printf '%s\n' "$audit_status" > reports/sec04-candidate/audit-all-exit.txt
           jq -e '(.metadata.vulnerabilities | type == "object") and (.advisories | type == "object")' reports/sec04-candidate/audit-all.json >/dev/null
           jq -e '([.advisories[] | select(.module_name == "terser")] | length) == 0' reports/sec04-candidate/audit-all.json >/dev/null
+          jq -e '([.advisories[] | select(.module_name == "minimatch") | .findings[] | .paths[] | select(contains("typescript-eslint"))] | length) == 0' reports/sec04-candidate/audit-all.json >/dev/null
           pnpm audit --audit-level=high
           pnpm audit --prod --audit-level=high
       - name: Validate web runner and coverage
@@ -89,13 +88,14 @@ jobs:
           test -s coverage/web/lcov.info
           cp coverage/web/lcov.info reports/sec04-candidate/web.lcov
           cp reports/sonar/*.lcov reports/sec04-candidate/
-          cmp apps/web/package.json reports/sec04-candidate/web-package.json
+          cmp package.json reports/sec04-candidate/root-package.json
+          printf '%s  %s\n' 2c5ee0bfb96c688d61097f829f1dc7dcad494486d5e799c6c875d045476ec5ea apps/web/package.json | sha256sum --check
           cmp pnpm-lock.yaml reports/sec04-candidate/pnpm-lock.yaml
       - name: Upload candidate evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: sec04-terser-candidate-${{ github.sha }}
+          name: sec04-eslint-candidate-${{ github.sha }}
           path: reports/sec04-candidate/
           if-no-files-found: warn
           retention-days: 30
