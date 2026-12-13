@@ -1,4 +1,5 @@
-ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.2
+ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+ARG KEYCLOAK_RUNTIME_IMAGE=docker.io/library/eclipse-temurin@sha256:eb54ab9fe732eadbd68a10252d959cdc5be7bf568e3cb54f89fd8d9fedcf131c
 FROM ${KEYCLOAK_IMAGE} AS keycloak-base
 FROM alpine:3.24.1 AS guava-fetch
 RUN apk add --no-cache ca-certificates curl unzip \
@@ -7,34 +8,12 @@ RUN apk add --no-cache ca-certificates curl unzip \
     && echo 'b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c  /tmp/guava.jar' | sha256sum -c - \
     && unzip -p /tmp/guava.jar META-INF/maven/com.google.guava/guava/pom.properties | grep -Fx 'version=33.7.2-jre'
 
-# UBI Micro has no package manager. Update the original RPM database and
-# libraries together in a UBI builder, using only official redistributable repos.
-# Red Hat RHSB-2026-012 / CVE-2026-91403: update the system CA trust store.
-# This mitigates the certificate compromise; Trivy may still flag the JDK RPM.
-FROM registry.access.redhat.com/ubi9/ubi:latest AS ubi-security-patch
-COPY --from=keycloak-base / /mnt/rootfs/
-RUN set -eux; \
-    rpm --root /mnt/rootfs -q sqlite-libs ca-certificates glibc glibc-common glibc-langpack-en; \
-    dnf -y --installroot /mnt/rootfs --releasever 9 \
-      --disablerepo='*' --enablerepo=ubi-9-baseos-rpms --enablerepo=ubi-9-appstream-rpms \
-      --setopt=gpgcheck=1 --setopt=install_weak_deps=False \
-      upgrade sqlite-libs ca-certificates glibc glibc-common glibc-langpack-en; \
-    rpm --root /mnt/rootfs -q sqlite-libs ca-certificates glibc glibc-common glibc-langpack-en; \
-    dnf -y --installroot /mnt/rootfs --releasever 9 clean all; \
-    rm -rf /mnt/rootfs/var/cache/dnf
-
-FROM keycloak-base AS keycloak-dev
-# Preserve the original image metadata, entrypoint and UID.
-COPY --from=ubi-security-patch /mnt/rootfs/ /
-
+# Copy only the official Keycloak distribution; never copy the legacy OS/JDK.
+# Both source image and runtime base remain independently scanned by SEC-03.
+FROM ${KEYCLOAK_RUNTIME_IMAGE} AS keycloak-dev
+USER 0
+COPY --from=keycloak-base --chown=1000:0 /opt/keycloak /opt/keycloak
 COPY --chown=1000:0 infra/keycloak/themes/petite-maison /opt/keycloak/themes/petite-maison
-
-# Keep the upstream Keycloak runtime UID explicit.
-USER 1000
-
-# Keep the original Quarkus distribution path, which is referenced by its
-# serialized application model. The actual JAR content and Maven metadata
-# are 33.7.2-jre, not 33.6.0-jre; the locked digest is checked after copying.
 COPY --from=guava-fetch --chown=1000:0 /tmp/guava.jar /tmp/guava-patched.jar
 RUN set -eu; \
     set -- /opt/keycloak/lib/lib/main/*guava-33.6.0-jre.jar; \
@@ -42,9 +21,10 @@ RUN set -eu; \
     cp /tmp/guava-patched.jar "$1"; \
     printf '%s  %s\n' b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c "$1" | sha256sum -c -; \
     rm /tmp/guava-patched.jar
+USER 1000:0
+WORKDIR /opt/keycloak
+ENV KC_HTTP_HOST=0.0.0.0
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
 
-# Separate runtime targets: Compose retains start-dev and the default dev DB.
-# Kubernetes keeps the existing optimized PostgreSQL build.
 FROM keycloak-dev AS keycloak-k8s
-USER 1000
 RUN /opt/keycloak/bin/kc.sh build --db=postgres

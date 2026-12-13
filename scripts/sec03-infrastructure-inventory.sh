@@ -28,7 +28,9 @@ for variant in local codespaces jury; do
 done
 compose="$work/local.json"
 keycloak="$(sed -n 's/^ARG KEYCLOAK_IMAGE=//p' infra/keycloak/Dockerfile.k8s)"
-[[ "$keycloak" =~ ^quay\.io/keycloak/keycloak:[A-Za-z0-9._-]+$ ]]
+[[ "$keycloak" =~ ^quay\.io/keycloak/keycloak@sha256:[0-9a-f]{64}$ ]]
+runtime="$(sed -n 's/^ARG KEYCLOAK_RUNTIME_IMAGE=//p' infra/keycloak/Dockerfile.k8s)"
+[[ "$runtime" =~ ^docker\.io/library/eclipse-temurin@sha256:[0-9a-f]{64}$ ]]
 jq -e '
   .services.keycloak.image == "projet-indiv26-keycloak:sec03-dev" and
   .services.keycloak.build.dockerfile == "infra/keycloak/Dockerfile.k8s" and
@@ -54,7 +56,9 @@ grafana="$(awk '/^[[:space:]]+image: / {print $2}' infra/k8s/minikube/grafana-de
 printf '%s\n' "${M7_APPLICATION_IMAGES[@]}" "${M7_INFRASTRUCTURE_IMAGES[@]}" | sort -u > "$work/expected"
 diff -u "$work/expected" "$work/k8s-images" >&2
 grep -Fxq "ARG KEYCLOAK_IMAGE=$keycloak" infra/keycloak/Dockerfile.k8s
-grep -Fxq "FROM keycloak-base AS keycloak-dev" infra/keycloak/Dockerfile.k8s
+grep -Fxq 'FROM ${KEYCLOAK_IMAGE} AS keycloak-base' infra/keycloak/Dockerfile.k8s
+grep -Fxq 'FROM ${KEYCLOAK_RUNTIME_IMAGE} AS keycloak-dev' infra/keycloak/Dockerfile.k8s
+grep -Fxq 'COPY --from=keycloak-base --chown=1000:0 /opt/keycloak /opt/keycloak' infra/keycloak/Dockerfile.k8s
 grep -Fxq "FROM keycloak-dev AS keycloak-k8s" infra/keycloak/Dockerfile.k8s
 grep -Fxq 'build_image projet-indiv26-prometheus:sec03-local -f infra/prometheus/Dockerfile' scripts/m7-build-images.sh
 grep -Fxq 'build_image projet-indiv26-grafana:sec03-local -f infra/grafana/Dockerfile' scripts/m7-build-images.sh
@@ -67,11 +71,12 @@ for path in infra/prometheus/Dockerfile infra/grafana/Dockerfile infra/postgres/
   test -f "$path" && test ! -L "$path"
 done
 
-jq -cn --arg keycloak "$keycloak" '
+jq -cn --arg keycloak "$keycloak" --arg runtime "$runtime" '
   {include: [
     {name:"postgres", dockerfile:"infra/postgres/Dockerfile"},
     {name:"rabbitmq", dockerfile:"infra/rabbitmq/Dockerfile"},
     {name:"keycloak-upstream", image:$keycloak},
+    {name:"keycloak-runtime-base", image:$runtime},
     {name:"keycloak-custom", dockerfile:"infra/keycloak/Dockerfile.k8s"},
     {name:"keycloak-compose", dockerfile:"infra/keycloak/Dockerfile.k8s", target:"keycloak-dev"},
     {name:"minio", dockerfile:"infra/minio/Dockerfile.server"},

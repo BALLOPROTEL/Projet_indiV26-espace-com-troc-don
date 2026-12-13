@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           matrix="$(bash scripts/sec03-infrastructure-inventory.sh)"
-          jq -e '.include | length == 10 and ([.[].name] | unique | length == 10)' <<< "$matrix" >/dev/null
+          jq -e '.include | length == 11 and ([.[].name] | unique | length == 11)' <<< "$matrix" >/dev/null
           printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
           jq . <<< "$matrix"
 
@@ -103,4 +103,4 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$INVENTORY_RESULT" == success && "$SCAN_RESULT" == success ]]
-          echo "All ten infrastructure image scans passed (nine active targets and Keycloak base). Application and migration scans remain in Bootstrap."
+          echo "All eleven infrastructure image scans passed (nine active targets, Keycloak distribution source and runtime base). Application and migration scans remain in Bootstrap."
