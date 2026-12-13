@@ -6,113 +6,31 @@ on:
 permissions:
   contents: read
 jobs:
-  registry:
-    name: Jest parent compatibility evidence
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Record published npm metadata only
-        shell: bash
-        env:
-          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
-        run: |
-          set -euo pipefail
-          mkdir -p reports/probe
-          printf '%s\n' "$GITHUB_SHA" > reports/probe/revision.txt
-          for p in jest @jest/core @jest/reporters @jest/transform babel-plugin-istanbul test-exclude glob minimatch ts-jest; do
-            file="${p//\//-}"
-            npm view "$p@latest" version dependencies peerDependencies engines dist.integrity --json > "reports/probe/$file.json"
-            jq -e 'type == "object" and (.version | type == "string")' "reports/probe/$file.json"
-            cat "reports/probe/$file.json"
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: jest-parent-metadata
-          path: reports/probe/
-          if-no-files-found: error
-          retention-days: 30
-  keycloak:
-    name: Keycloak 26.8.2 / Java 25 isolated candidate
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
-        with:
-          version: v0.70.0
-      - name: Build candidate from official distributions and record identity
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p reports/probe work
-          printf '%s\n' "$GITHUB_SHA" > reports/probe/revision.txt
-          upstream=quay.io/keycloak/keycloak:26.8.2
-          runtime=docker.io/library/eclipse-temurin:25.0.5.1_2-jre-ubi10-minimal
-          docker pull --platform linux/amd64 "$upstream"
-          docker pull --platform linux/amd64 "$runtime"
-          upstream_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$upstream")"
-          runtime_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$runtime")"
-          [[ "$upstream_digest" =~ @sha256:[0-9a-f]{64}$ && "$runtime_digest" =~ @sha256:[0-9a-f]{64}$ ]]
-          printf '%s\n' "$upstream_digest" "$runtime_digest" > reports/probe/base-digests.txt
-          curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 60 --retry 2 -fsSL https://repo.maven.apache.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar -o work/guava.jar
-          printf '%s  %s\n' b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c work/guava.jar | sha256sum --check
-          cat > work/Dockerfile <<'EOF'
-          ARG UPSTREAM
-          ARG RUNTIME
-          FROM ${UPSTREAM} AS kc
-          FROM ${RUNTIME}
-          USER 0
-          COPY --from=kc --chown=1000:0 /opt/keycloak /opt/keycloak
-          COPY --chown=1000:0 guava.jar /tmp/guava.jar
-          RUN set -eu; set -- /opt/keycloak/lib/lib/main/*guava-33.6.0-jre.jar; test "$#" -eq 1; test -f "$1"; cp /tmp/guava.jar "$1"; rm /tmp/guava.jar
-          USER 1000
-          WORKDIR /opt/keycloak
-          ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
-          EOF
-          cp work/Dockerfile reports/probe/Dockerfile
-          docker build --platform linux/amd64 --network=none --build-arg "UPSTREAM=$upstream_digest" --build-arg "RUNTIME=$runtime_digest" -t final-probe:keycloak25 work
-          docker image inspect final-probe:keycloak25 > reports/probe/image-inspect.json
-      - name: Strict vulnerability scan
-        shell: bash
-        run: |
-          set -euo pipefail
-          trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --format json --output reports/probe/trivy.json final-probe:keycloak25
-      - name: Offline version smoke only after green scan
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges final-probe:keycloak25 --version | tee reports/probe/keycloak-version.txt
-          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --entrypoint java final-probe:keycloak25 -version 2>&1 | tee reports/probe/java-version.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: keycloak-java25-probe
-          path: reports/probe/
-          if-no-files-found: error
-          retention-days: 30
   storage:
-    name: Silo community alternative - scan only
+    name: Silo 2026-12-07 release - strict scan only
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
         with:
           version: v0.70.0
-      - name: Scan published release digest without running the image
+      - name: Resolve release digest and scan without running the image
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p reports/probe
           printf '%s\n' "$GITHUB_SHA" > reports/probe/revision.txt
-          ref=docker.io/pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
-          printf '%s\n' "$ref" > reports/probe/candidate.txt
-          docker pull --platform linux/amd64 "$ref"
+          tag=docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+          docker pull --platform linux/amd64 "$tag"
+          ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")"
+          [[ "$ref" =~ @sha256:[0-9a-f]{64}$ ]]
+          printf '%s\n' "$tag" "$ref" > reports/probe/candidate.txt
           docker image inspect "$ref" > reports/probe/image-inspect.json
           trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 --format json --output reports/probe/trivy.json "$ref"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: silo-scan-only
+          name: silo-december-scan-only
           path: reports/probe/
           if-no-files-found: error
           retention-days: 30
