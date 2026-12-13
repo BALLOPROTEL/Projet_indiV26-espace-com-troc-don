@@ -1,0 +1,63 @@
+name: SEC-04 - Candidate dependency resolution
+on:
+  push:
+    branches: [feat/final-sec04-dependency-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Resolve only the candidate Vitest patch family
+        shell: bash
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+          [[ "$(pnpm --version)" == 10.24.0 ]]
+          mkdir -p reports/sec04-candidate
+          printf '%s\n' "$GITHUB_SHA" > reports/sec04-candidate/revision.txt
+          pnpm --filter web add -D --save-exact --lockfile-only --ignore-scripts vitest@5.0.4 @vitest/coverage-v8@5.0.4
+          git diff --name-only | sort > reports/sec04-candidate/changed-paths.txt
+          printf '%s\n' apps/web/package.json pnpm-lock.yaml | sort > reports/sec04-candidate/expected-paths.txt
+          diff -u reports/sec04-candidate/expected-paths.txt reports/sec04-candidate/changed-paths.txt
+          git diff -- apps/web/package.json pnpm-lock.yaml > reports/sec04-candidate/candidate.diff
+          cp apps/web/package.json reports/sec04-candidate/web-package.json
+          cp pnpm-lock.yaml reports/sec04-candidate/pnpm-lock.yaml
+          (cd reports/sec04-candidate && sha256sum web-package.json pnpm-lock.yaml > manifest.sha256)
+      - name: Install exact candidate and verify audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          # Capture the report with all severities; the unchanged HIGH gate is enforced separately.
+          audit_status=0
+          pnpm audit --json > reports/sec04-candidate/audit-all.json || audit_status=$?
+          printf '%s\n' "$audit_status" > reports/sec04-candidate/audit-all-exit.txt
+          jq -e '(.metadata.vulnerabilities | type == "object") and (.advisories | type == "object")' reports/sec04-candidate/audit-all.json >/dev/null
+          pnpm audit --audit-level=high
+          pnpm audit --prod --audit-level=high
+      - name: Validate web runner and coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter web quality
+          pnpm --filter web test:coverage
+      - name: Upload candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: sec04-vitest-candidate-${{ github.sha }}
+          path: reports/sec04-candidate/
+          if-no-files-found: warn
+          retention-days: 30
