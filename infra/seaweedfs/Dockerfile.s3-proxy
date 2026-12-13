@@ -1,0 +1,9 @@
+FROM docker.io/library/golang@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
+COPY s3-only-proxy.go .
+RUN test "$(go env GOVERSION)" = go1.27.4 && gofmt -w s3-only-proxy.go && go build -trimpath -buildvcs=false -o /s3-proxy s3-only-proxy.go && go version -m /s3-proxy
+FROM scratch
+COPY --from=build /s3-proxy /s3-proxy
+USER 1000:1000
+ENTRYPOINT ["/s3-proxy"]

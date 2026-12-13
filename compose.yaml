@@ -95,7 +95,7 @@ services:
 
   # Fixed-destination TCP relay. No admin APIs or credentials in this container.
   s3-proxy:
-    image: ${SEAWEEDFS_PROBE_PROXY_IMAGE:?verified digest required}
+    image: final-probe:s3-only-proxy
     pull_policy: never
     user: "1000:1000"
     read_only: true
@@ -104,14 +104,11 @@ services:
     init: true
     restart: unless-stopped
     networks: [storage, storage_backend]
-    volumes:
-      - ./infra/seaweedfs/s3-only-proxy.cjs:/app/proxy.cjs:ro
-    command: ["node", "/app/proxy.cjs"]
     depends_on:
       minio:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/').then(r=>{if(r.status!==403)process.exit(1)}).catch(()=>process.exit(1))"]
+      test: ["CMD", "/s3-proxy", "healthcheck"]
       interval: 3s
       timeout: 5s
       retries: 60
