@@ -1,0 +1,147 @@
+name: CI - J08 Minikube TLS Observability and Load
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/j08-minikube-load.yml'
+      - 'tests/load/**'
+      - 'scripts/lot8-load-run.sh'
+      - 'scripts/lot7-observability-validate.sh'
+      - 'scripts/sec03-scan-infrastructure-image.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: j08-minikube-load-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  qualify:
+    name: Verify HTTPS, live metrics and JMeter HPA in disposable Minikube
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.70.0
+      - name: Establish isolated hosted-runner context
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+          for cmd in docker kubectl minikube curl openssl jq python3; do command -v "$cmd" >/dev/null; done
+          lab="$(mktemp -d "$RUNNER_TEMP/j08-minikube.XXXXXXXX")"
+          printf 'MINIKUBE_HOME=%s\nKUBECONFIG=%s\n' "$lab" "$lab/kubeconfig" >> "$GITHUB_ENV"
+          printf 'LOT8_RUN_ID=%s\n' "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
+          mkdir -p reports/j08-minikube
+          {
+            printf 'revision=%s\n' "$GITHUB_SHA"
+            minikube version
+            kubectl version --client
+            docker version --format '{{.Server.Version}}'
+            nproc
+            free -m
+            df -h .
+          } > reports/j08-minikube/environment.txt
+          bash scripts/lot8-load-validate.sh
+      - name: Build and strictly scan exact hardened JMeter image before use
+        shell: bash
+        env:
+          MATRIX_NAME: jmeter
+          DOCKERFILE: tests/load/Dockerfile.jmeter
+          TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
+          TRIVY_JAVA_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1
+        run: |
+          set -euo pipefail
+          bash scripts/sec03-scan-infrastructure-image.sh
+          docker tag sec03-ci:jmeter projet-indiv26-jmeter:lot8-local
+          [[ "$(docker image inspect --format '{{.Id}}' sec03-ci:jmeter)" == "$(docker image inspect --format '{{.Id}}' projet-indiv26-jmeter:lot8-local)" ]]
+          docker image inspect --format '{{.Id}}' sec03-ci:jmeter > reports/j08-minikube/jmeter-image-id.txt
+      - name: Deploy and qualify isolated Minikube observability
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "${MINIKUBE_HOME:-}" && "$MINIKUBE_HOME" == "$RUNNER_TEMP"/j08-minikube.* ]]
+          [[ "$KUBECONFIG" == "$MINIKUBE_HOME/kubeconfig" && ! -e "$KUBECONFIG" ]]
+          bash scripts/ci-preload-images.sh
+          bash scripts/lot7-minikube-up.sh
+      - name: Verify actual TLS certificate and three ingress hosts
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(kubectl config current-context)" == minikube ]]
+          cert="$(mktemp)"
+          pid=""
+          cleanup() {
+            if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+            rm -f "$cert"
+          }
+          trap cleanup EXIT
+          kubectl -n projet-indiv26 get secret platform-tls -o jsonpath='{.data.tls\.crt}' | base64 -d > "$cert"
+          openssl x509 -in "$cert" -noout -fingerprint -sha256 -dates -ext subjectAltName > reports/j08-minikube/tls-certificate.txt
+          kubectl -n ingress-nginx port-forward --address 127.0.0.1 service/ingress-nginx-controller 18443:443 >/tmp/j08-tls-port-forward.log 2>&1 &
+          pid=$!
+          domain=projet-indiv26.test
+          host_app="app.${domain}"
+          host_api="api.${domain}"
+          host_auth="auth.${domain}"
+          host_wrong="wrong.${domain}"
+          ready=false
+          for i in $(seq 1 30); do
+            if curl --cacert "$cert" \
+              --resolve "${host_api}:18443:127.0.0.1" \
+              --connect-timeout 2 --max-time 5 -fsS \
+              "https://${host_api}:18443/api/health/live" >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          [[ "$ready" == true ]]
+          curl --cacert "$cert" --resolve "${host_app}:18443:127.0.0.1" \
+            -fsS --max-time 15 "https://${host_app}:18443/" >/dev/null
+          curl --cacert "$cert" --resolve "${host_api}:18443:127.0.0.1" \
+            -fsS --max-time 15 "https://${host_api}:18443/api/health/ready" >/dev/null
+          curl --cacert "$cert" --resolve "${host_auth}:18443:127.0.0.1" \
+            -fsS --max-time 15 "https://${host_auth}:18443/realms/projet-indiv26/.well-known/openid-configuration" | \
+            jq -e --arg expected "https://${host_auth}/realms/projet-indiv26" '.issuer == $expected' >/dev/null
+          status=0
+          curl --cacert "$cert" --resolve "${host_wrong}:18443:127.0.0.1" \
+            -fsS --connect-timeout 2 --max-time 5 "https://${host_wrong}:18443/" >/dev/null 2>&1 || status=$?
+          [[ "$status" == 60 ]]
+          echo 'TLS trusted laboratory certificate, 3 valid hosts, invalid host refused: PASS' | tee reports/j08-minikube/tls-verdict.txt
+      - name: Execute reference load without changing existing thresholds
+        shell: bash
+        env:
+          LOT8_REUSE_JMETER_IMAGE: 'true'
+        run: |
+          set -euo pipefail
+          [[ "$(kubectl config current-context)" == minikube ]]
+          [[ "$(docker image inspect --format '{{.Id}}' projet-indiv26-jmeter:lot8-local)" == "$(cat reports/j08-minikube/jmeter-image-id.txt)" ]]
+          bash scripts/lot8-load-run.sh
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          folder=Path("reports/load")/os.environ["LOT8_RUN_ID"]
+          stress=json.loads((folder/"stress-summary.json").read_text())
+          p95=stress["latency_ms"]["p95"]
+          print(f"M4 reference stress p95 = {p95} ms; required <500 ms; errors={stress['errors']}")
+          if not 0 <= p95 < 500:
+              raise SystemExit("M4 reference stress threshold FAIL")
+          PY
+      - name: Upload bounded evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: j08-minikube-${{ github.sha }}
+          path: |
+            reports/j08-minikube/
+            reports/load/ci-*/
+            reports/container-security/
+          if-no-files-found: warn
+          retention-days: 30
