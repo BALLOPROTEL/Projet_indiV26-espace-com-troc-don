@@ -34,7 +34,11 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > reports/sec04-candidate/revision.txt
           printf '%s  %s\n' 2c5ee0bfb96c688d61097f829f1dc7dcad494486d5e799c6c875d045476ec5ea apps/web/package.json c25ba4b8fddd93924c5a091e879fbfc68454723db00673643b3100956b1a77d8 pnpm-lock.yaml | sha256sum --check
           cp package.json "$RUNNER_TEMP/sec04-root-before.json"
-          pnpm add -Dw --save-exact --lockfile-only --ignore-scripts typescript-eslint@8.74.0
+          node --input-type=module -e 'import {readFileSync,writeFileSync} from "node:fs"; import assert from "node:assert/strict"; const f="package.json", s=readFileSync(f,"utf8"), old=JSON.parse(s); assert.equal(old.devDependencies["typescript-eslint"],"^8.44.1"); const before=JSON.stringify("^8.44.1"); const token=JSON.stringify("typescript-eslint")+": "+before; assert.equal(s.split(token).length,2); writeFileSync(f,s.replace(token,JSON.stringify("typescript-eslint")+": "+JSON.stringify("8.74.0")));'
+          cp package.json "$RUNNER_TEMP/sec04-root-expected.json"
+          pnpm install --lockfile-only --ignore-scripts
+          git diff -- package.json pnpm-lock.yaml > reports/sec04-candidate/candidate.diff
+          cmp package.json "$RUNNER_TEMP/sec04-root-expected.json"
           jq -e --slurpfile before "$RUNNER_TEMP/sec04-root-before.json" '. == ($before[0] | .devDependencies["typescript-eslint"] = "8.74.0")' package.json >/dev/null
           git diff --name-only | sort > reports/sec04-candidate/changed-paths.txt
           printf '%s\n' package.json pnpm-lock.yaml | sort > reports/sec04-candidate/expected-paths.txt
