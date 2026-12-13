@@ -8,7 +8,7 @@ permissions:
 jobs:
   qualify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -47,6 +47,8 @@ jobs:
           echo "::add-mask::$S3_SECRET_KEY"
           echo "::add-mask::$PROBE_ADMIN_SECRET"
           work="$(mktemp -d)"
+          source_volume=""
+          restore_volume=""
           cleanup() {
             local rc=$?
             if [ "$rc" -ne 0 ]; then
@@ -55,6 +57,8 @@ jobs:
               docker port probe-s3 || true
             fi
             docker rm -f probe-s3 probe-pg >/dev/null 2>&1 || true
+            if [ -n "$source_volume" ]; then docker volume rm "$source_volume" >/dev/null 2>&1 || true; fi
+            if [ -n "$restore_volume" ]; then docker volume rm "$restore_volume" >/dev/null 2>&1 || true; fi
             rm -rf "$work"
           }
           trap cleanup EXIT
@@ -67,12 +71,21 @@ jobs:
           chmod 600 "$work/iam.json"
           sudo chown 1000:1000 "$work/iam.json"
           docker run -d --name probe-pg --publish 127.0.0.1:5432:5432 -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app_ci_password -e POSTGRES_DB="$db" postgres:16-alpine >/dev/null
-          docker run -d --name probe-s3 --publish 127.0.0.1:9000:8333 \
-            --cap-drop ALL --security-opt no-new-privileges \
-            -v "$work/iam.json:/config/iam.json:ro" \
-            --user 1000:1000 \
-            docker.io/chrislusf/seaweedfs@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f \
-            server -dir=/data -s3 -s3.port=8333 -s3.config=/config/iam.json >/dev/null
+          # Fresh named volumes are scoped to this hosted runner and retained until cleanup.
+          source_volume="probe-source-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          restore_volume="probe-restore-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker volume create "$source_volume" >/dev/null
+          docker volume create "$restore_volume" >/dev/null
+          start_s3() {
+            local volume="$1"
+            docker run -d --name probe-s3 --publish 127.0.0.1:9000:8333 \
+              --cap-drop ALL --security-opt no-new-privileges --user 1000:1000 \
+              --mount "type=volume,source=$volume,target=/data" \
+              -v "$work/iam.json:/config/iam.json:ro" \
+              docker.io/chrislusf/seaweedfs@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f \
+              server -dir=/data -s3 -s3.port=8333 -s3.config=/config/iam.json >/dev/null
+          }
+          start_s3 "$source_volume"
           for i in $(seq 1 60); do
             if docker exec probe-pg pg_isready -U app -d "$db" >/dev/null 2>&1; then break; fi
             sleep 2
@@ -104,6 +117,72 @@ jobs:
           pnpm catalog:migrate:deploy
           pnpm --filter catalog-service prisma:generate
           pnpm --filter catalog-service exec jest --config jest.config.cjs --testRegex '/test/.*\.integration-spec\.ts$' --runInBand --runTestsByPath test/object-storage.integration-spec.ts 2>&1 | tee reports/probe/catalog-integration.txt
+          # Add a new synthetic object. Preserve the source volume during restoration.
+          export PROBE_BACKUP_DIR="$work"
+          cat > apps/catalog-service/.s3-persistence-probe.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import {createHash,randomBytes} from 'node:crypto';
+          import {readFile,writeFile} from 'node:fs/promises';
+          import {join} from 'node:path';
+          import {S3Client,ListBucketsCommand,CreateBucketCommand,HeadBucketCommand,PutObjectCommand,GetObjectCommand} from '@aws-sdk/client-s3';
+          const make=(accessKeyId,secretAccessKey)=>new S3Client({endpoint:process.env.S3_ENDPOINT,region:'us-east-1',forcePathStyle:true,credentials:{accessKeyId,secretAccessKey},maxAttempts:1});
+          const admin=make(process.env.PROBE_ADMIN_KEY,process.env.PROBE_ADMIN_SECRET);
+          const app=make(process.env.S3_ACCESS_KEY,process.env.S3_SECRET_KEY);
+          const Bucket='listing-images',Key='probe/persistence.bin',ContentType='application/octet-stream',CacheControl='private, max-age=0, no-store';
+          const dir=process.env.PROBE_BACKUP_DIR, mode=process.argv[2];
+          const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+          let ready=false;
+          for(let i=0;i<60;i++){
+            try{await admin.send(new ListBucketsCommand({}));ready=true;break;}catch{}
+            await new Promise(r=>setTimeout(r,2000));
+          }
+          assert.ok(ready,'S3 readiness failed');
+          async function put(bytes){await app.send(new PutObjectCommand({Bucket,Key,Body:bytes,ContentType,CacheControl,ContentLength:bytes.length}));}
+          async function verify(expected){
+            const result=await app.send(new GetObjectCommand({Bucket,Key}));
+            const bytes=Buffer.from(await result.Body.transformToByteArray());
+            assert.deepEqual(bytes,expected);
+            assert.equal(result.ContentType,ContentType);
+            assert.equal(result.ContentLength,expected.length);
+            assert.equal(result.CacheControl,CacheControl);
+            const anon=await fetch(process.env.S3_ENDPOINT+'/'+Bucket+'/'+Key);
+            assert.equal(anon.status,403);
+            await anon.body?.cancel();
+            console.log(mode+' bytes/metadata/private access PASS sha256='+sha(bytes));
+          }
+          if(mode==='backup'){
+            const bytes=randomBytes(32768);
+            await put(bytes);
+            await verify(bytes);
+            const result=await app.send(new GetObjectCommand({Bucket,Key}));
+            const backup=Buffer.from(await result.Body.transformToByteArray());
+            assert.deepEqual(backup,bytes);
+            await writeFile(join(dir,'object.bin'),backup,{mode:0o600});
+            await writeFile(join(dir,'object.sha256'),sha(backup),{mode:0o600});
+          }else{
+            const bytes=await readFile(join(dir,'object.bin'));
+            assert.equal(sha(bytes),await readFile(join(dir,'object.sha256'),'utf8'));
+            if(mode==='restore'){
+              assert.ok(!(await admin.send(new ListBucketsCommand({}))).Buckets?.some(x=>x.Name===Bucket),'restore target must be empty');
+              await admin.send(new CreateBucketCommand({Bucket}));
+              await put(bytes);
+            }
+            await verify(bytes);
+          }
+          JS
+          trap 'rm -f apps/catalog-service/.s3-persistence-probe.mjs; cleanup' EXIT
+          pnpm --filter catalog-service exec node .s3-persistence-probe.mjs backup | tee reports/probe/persistence-backup.txt
+          docker rm -f probe-s3 >/dev/null
+          start_s3 "$source_volume"
+          pnpm --filter catalog-service exec node .s3-persistence-probe.mjs recreate | tee reports/probe/persistence-recreate.txt
+          docker rm -f probe-s3 >/dev/null
+          start_s3 "$restore_volume"
+          pnpm --filter catalog-service exec node .s3-persistence-probe.mjs restore | tee reports/probe/persistence-restore.txt
+          docker rm -f probe-s3 >/dev/null
+          start_s3 "$source_volume"
+          pnpm --filter catalog-service exec node .s3-persistence-probe.mjs source-recheck | tee reports/probe/persistence-source-recheck.txt
+          rm -f apps/catalog-service/.s3-persistence-probe.mjs
+          printf 'Synthetic object backup, container recreation, isolated restore and preserved source PASS\n' > reports/probe/persistence-verdict.txt
           printf 'Existing Catalog tests and synthetic isolated IAM checks PASS; no migration or production data used\n' > reports/probe/verdict.txt
           git diff --exit-code -- package.json pnpm-lock.yaml apps/catalog-service
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
