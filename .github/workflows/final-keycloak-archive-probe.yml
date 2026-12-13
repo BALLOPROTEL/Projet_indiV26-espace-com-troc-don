@@ -42,6 +42,7 @@ jobs:
           COPY --chown=1000:0 theme /opt/keycloak/themes/petite-maison
           COPY --chown=1000:0 guava.jar /tmp/guava.jar
           RUN set -eu; set -- /opt/keycloak/lib/lib/main/*guava-33.6.0-jre.jar; test "$#" -eq 1; test -f "$1"; cp /tmp/guava.jar "$1"; printf '%s  %s\n' b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c "$1" | sha256sum -c -; rm /tmp/guava.jar
+          RUN mkdir -p /opt/keycloak/data /opt/keycloak/data/import && chown 1000:0 /opt/keycloak/data /opt/keycloak/data/import && chmod 0770 /opt/keycloak/data /opt/keycloak/data/import
           USER 1000:0
           WORKDIR /opt/keycloak
           ENV KC_HTTP_HOST=0.0.0.0
