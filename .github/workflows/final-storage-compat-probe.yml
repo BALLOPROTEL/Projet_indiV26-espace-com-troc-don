@@ -215,9 +215,15 @@ jobs:
           # Legacy MinIO is a synthetic migration source only; never a deployment candidate.
           # No real volume, production credential, public listener or external service is used.
           docker build --platform linux/amd64 -f infra/minio/Dockerfile.server -t final-probe:minio-source .
+          docker build --platform linux/amd64 -f infra/minio/Dockerfile.mc-bootstrap -t final-probe:legacy-mc .
+          trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null --exit-code 1 --format json --output reports/probe/legacy-mc-trivy.json final-probe:legacy-mc
           export LEGACY_ACCESS="probe-legacy-$(openssl rand -hex 8)"
           export LEGACY_SECRET="$(openssl rand -hex 24)"
           echo "::add-mask::$LEGACY_SECRET"
+          export LEGACY_READER_ACCESS="probe-reader-$(openssl rand -hex 8)"
+          export LEGACY_READER_SECRET="$(openssl rand -hex 24)"
+          echo "::add-mask::$LEGACY_READER_SECRET"
+          export LEGACY_MANIFEST="$work/legacy-manifest.json"
           legacy_network="probe-legacy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           docker network create --internal "$legacy_network" >/dev/null
           docker run -d --name probe-legacy --network "$legacy_network" \
@@ -233,12 +239,18 @@ jobs:
           cat > apps/catalog-service/.s3-migration-probe.mjs <<'JS'
           import assert from 'node:assert/strict';
           import {createHash,randomBytes} from 'node:crypto';
-          import {S3Client,ListBucketsCommand,CreateBucketCommand,ListObjectsV2Command,PutObjectCommand,GetObjectCommand} from '@aws-sdk/client-s3';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {S3Client,ListBucketsCommand,CreateBucketCommand,ListObjectsV2Command,PutObjectCommand,GetObjectCommand,DeleteObjectCommand} from '@aws-sdk/client-s3';
           const client=(endpoint,accessKeyId,secretAccessKey)=>new S3Client({endpoint,region:'us-east-1',forcePathStyle:true,credentials:{accessKeyId,secretAccessKey},maxAttempts:1});
-          const legacy=client(process.env.LEGACY_ENDPOINT,process.env.LEGACY_ACCESS,process.env.LEGACY_SECRET);
+          const seed=process.argv[2]==='seed';
+          assert.ok(seed || process.argv[2]==='copy');
+          if(!seed){assert.equal(process.env.LEGACY_ACCESS,undefined);assert.equal(process.env.LEGACY_SECRET,undefined);}
+          const legacy=client(process.env.LEGACY_ENDPOINT,seed?process.env.LEGACY_ACCESS:process.env.LEGACY_READER_ACCESS,seed?process.env.LEGACY_SECRET:process.env.LEGACY_READER_SECRET);
           const target=client(process.env.S3_ENDPOINT,process.env.S3_ACCESS_KEY,process.env.S3_SECRET_KEY);
           const Bucket='listing-images';
           const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+          const expected=new Map();
+          if(seed){
           let ready=false;
           for(let i=0;i<60;i++){
             try{await legacy.send(new ListBucketsCommand({}));ready=true;break;}catch(e){if(i%10===0)console.log("Legacy readiness",e.name,e.code||e.$metadata?.httpStatusCode||"");}
@@ -246,7 +258,6 @@ jobs:
           }
           assert.ok(ready,'Legacy fixture readiness failed');
           await legacy.send(new CreateBucketCommand({Bucket}));
-          const expected=new Map();
           for(let i=0;i<5;i++){
             const Key='probe-migration/listing-'+i+'/image.bin';
             const bytes=randomBytes(4096+i*1024);
@@ -255,6 +266,14 @@ jobs:
             await legacy.send(new PutObjectCommand({Bucket,Key,Body:bytes,ContentType,CacheControl,ContentLength:bytes.length}));
             expected.set(Key,{sha:sha(bytes),size:bytes.length,ContentType,CacheControl});
           }
+          writeFileSync(process.env.LEGACY_MANIFEST,JSON.stringify([...expected]),{mode:0o600});
+          console.log('Synthetic seed fixture: PASS');
+          process.exit(0);
+          }
+          for(const [key,value] of JSON.parse(readFileSync(process.env.LEGACY_MANIFEST,'utf8')))expected.set(key,value);
+          await assert.rejects(legacy.send(new PutObjectCommand({Bucket,Key:'probe-migration/forbidden-write.bin',Body:Buffer.from('forbidden')})),e=>e.$metadata?.httpStatusCode===403);
+          await assert.rejects(legacy.send(new DeleteObjectCommand({Bucket,Key:[...expected.keys()][0]})),e=>e.$metadata?.httpStatusCode===403);
+          console.log('Read-only source identity: write and delete rejected PASS');
           async function inventory(s3){
             let next,rows=[];
             do{
@@ -296,7 +315,24 @@ jobs:
           }
           console.log('Synthetic MinIO to SeaweedFS paginated copy, source retention, metadata and private access PASS (5 objects)');
           JS
-          pnpm --filter catalog-service exec node .s3-migration-probe.mjs | tee reports/probe/s3-migration.txt
+          pnpm --filter catalog-service exec node .s3-migration-probe.mjs seed | tee reports/probe/legacy-seed.txt
+          cat > "$work/legacy-readonly.json" <<'JSON'
+          {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::listing-images"]},{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::listing-images/probe-migration/*"]}]}
+          JSON
+          chmod 0444 "$work/legacy-readonly.json"
+          docker run --rm --network "$legacy_network" --read-only --tmpfs /tmp:rw,mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e LEGACY_ENDPOINT -e LEGACY_ACCESS -e LEGACY_SECRET -e LEGACY_READER_ACCESS -e LEGACY_READER_SECRET \
+            -v "$work/legacy-readonly.json:/config/readonly.json:ro" \
+            --entrypoint /bin/sh final-probe:legacy-mc -c '
+              set -eu
+              mc alias set legacy "$LEGACY_ENDPOINT" "$LEGACY_ACCESS" "$LEGACY_SECRET" >/dev/null
+              mc admin policy create legacy probe-migration-readonly /config/readonly.json >/dev/null
+              mc admin user add legacy "$LEGACY_READER_ACCESS" "$LEGACY_READER_SECRET" >/dev/null
+              mc admin policy attach legacy probe-migration-readonly --user "$LEGACY_READER_ACCESS" >/dev/null
+            '
+          unset LEGACY_ACCESS LEGACY_SECRET
+          pnpm --filter catalog-service exec node .s3-migration-probe.mjs copy | tee reports/probe/s3-migration.txt
           rm -f apps/catalog-service/.s3-migration-probe.mjs
           docker rm -f probe-legacy >/dev/null
           docker network rm "$legacy_network" >/dev/null
