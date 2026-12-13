@@ -89,15 +89,20 @@ done
 echo "Migration/bootstrap jobs: PASS"
 
 # Catalog can reach S3 only; no direct access to the master, filer or volume APIs.
-"${compose[@]}" exec -T catalog-service node - <<'NODE'
+backend_id="$("${compose[@]}" ps -q minio)"
+backend_ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$backend_id")"
+[[ "$backend_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+test -z "$(docker port "$backend_id")"
+test -z "$(docker port "$("${compose[@]}" ps -q s3-proxy)")"
+"${compose[@]}" exec -T -e PROBE_BACKEND_IP="$backend_ip" catalog-service node - <<'NODE'
 const net = require("node:net");
 const assert = require("node:assert/strict");
-const connect = port => new Promise(resolve => {
-  const s = net.createConnection({host:"minio",port});
+const connect = (host,port) => new Promise(resolve => {
+  const s = net.createConnection({host,port});
   const finish = result => {s.destroy();resolve(result)};
   s.setTimeout(1500);s.once("connect",()=>finish(true));s.once("error",()=>finish(false));s.once("timeout",()=>finish(false));
 });
-(async()=>{assert.equal(await connect(9000),true);assert.equal((await fetch("http://minio:9000/listing-images/")).status,403);for(const port of [9333,8080,8888,19333,18080,18888,19000,8181,9101]) assert.equal(await connect(port),false,`Unexpected storage admin port ${port}`);console.log("SeaweedFS S3-only network reachability: PASS")})().catch(e=>{console.error(e);process.exit(1)});
+(async()=>{assert.equal(await connect("s3-proxy",9000),true);assert.equal((await fetch("http://s3-proxy:9000/listing-images/")).status,403);for(const port of [9333,8080,8888,19333,18080,18888,19000,8181,9101]) assert.equal(await connect("s3-proxy",port),false,`Unexpected relay port ${port}`);for(const port of [9000,9333,8080,8888,19333,18080,18888,19000,8181,9101]) assert.equal(await connect(process.env.PROBE_BACKEND_IP,port),false,`Direct backend reachable ${port}`);console.log("SeaweedFS S3-only network reachability: PASS")})().catch(e=>{console.error(e);process.exit(1)});
 NODE
 
 "${compose[@]}" exec -T gateway node - <<'NODE'

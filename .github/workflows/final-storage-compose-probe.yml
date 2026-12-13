@@ -32,6 +32,14 @@ jobs:
           docker pull "$image"
           trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null --exit-code 1 --format json --output reports/probe/trivy.json "$image"
           jq -e 'any(.Results[]?; .Type=="gobinary")' reports/probe/trivy.json
+          docker pull docker.io/library/node:24.20.0-alpine3.24
+          proxy="$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/library/node:24.20.0-alpine3.24)"
+          [[ "$proxy" =~ ^(docker.io/library/)?node@sha256:[0-9a-f]{64}$ ]]
+          docker image inspect --format '{{.Id}} {{json .RepoDigests}}' "$proxy" > reports/probe/proxy-image.txt
+          trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed=false --ignorefile /dev/null --exit-code 1 --format json --output reports/probe/proxy-trivy.json "$proxy"
+          jq -e '.ArtifactType=="container_image" and (.Results|length>0)' reports/probe/proxy-trivy.json
+          printf 'SEAWEEDFS_PROBE_PROXY_IMAGE=%s\n' "$proxy" >> "$GITHUB_ENV"
+          node --check infra/seaweedfs/s3-only-proxy.cjs
       - name: Create restricted synthetic IAM and isolated Compose environment
         shell: bash
         run: |

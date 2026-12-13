@@ -83,12 +83,35 @@ services:
       - -s3.port.lance=0
       - -s3.iam=false
       - -s3.config=/config/iam.json
-    networks: [storage]
+    networks: [storage_backend]
     volumes:
       - projet_indiv26_seaweedfs_probe_data:/data
       - ${SEAWEEDFS_PROBE_IAM_FILE:?hosted CI only}:/config/iam.json:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS --max-time 3 http://127.0.0.1:9333/dir/status >/dev/null && test \"$$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/)\" = 403"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+
+  # Fixed-destination TCP relay. No admin APIs or credentials in this container.
+  s3-proxy:
+    image: ${SEAWEEDFS_PROBE_PROXY_IMAGE:?verified digest required}
+    pull_policy: never
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    networks: [storage, storage_backend]
+    volumes:
+      - ./infra/seaweedfs/s3-only-proxy.cjs:/app/proxy.cjs:ro
+    command: ["node", "/app/proxy.cjs"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/').then(r=>{if(r.status!==403)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 3s
       timeout: 5s
       retries: 60
@@ -106,7 +129,7 @@ services:
       - /tmp:rw,mode=1777
     networks: [storage]
     depends_on:
-      minio:
+      s3-proxy:
         condition: service_healthy
     environment:
       MINIO_ROOT_USER: ${SEAWEEDFS_PROBE_ADMIN_KEY:?hosted CI only}
@@ -117,7 +140,7 @@ services:
         set -eu
         ready=0
         for attempt in $$(seq 1 60); do
-          if mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1 &&
+          if mc alias set local http://s3-proxy:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1 &&
              mc mb --ignore-existing local/listing-images >/dev/null 2>&1 &&
              mc stat local/listing-images >/dev/null 2>&1; then
             ready=1
@@ -126,7 +149,7 @@ services:
           sleep 2
         done
         test "$$ready" = 1
-        test "$$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://minio:9000/listing-images/)" = 403
+        test "$$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://s3-proxy:9000/listing-images/)" = 403
         echo "SeaweedFS listing-images bootstrap and anonymous rejection: PASS"
     restart: "no"
 
@@ -173,7 +196,7 @@ services:
       PRODUCT_RESERVATION_TTL_SECONDS: "900"
       PAYMENT_RESERVATION_TTL_SECONDS: "2100"
       SWAGGER_ENABLED: "true"
-      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT: http://s3-proxy:9000
       S3_REGION: us-east-1
       S3_BUCKET: listing-images
       S3_ACCESS_KEY: ${SEAWEEDFS_PROBE_ACCESS_KEY:?hosted CI only}
@@ -414,4 +437,6 @@ volumes:
 
 networks:
   storage:
+    internal: true
+  storage_backend:
     internal: true
