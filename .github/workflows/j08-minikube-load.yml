@@ -125,14 +125,54 @@ jobs:
           [[ "$(docker image inspect --format '{{.Id}}' projet-indiv26-jmeter:lot8-local)" == "$(cat reports/j08-minikube/jmeter-image-id.txt)" ]]
           bash scripts/lot8-load-run.sh
           python3 - <<'PY'
-          import json, os
+          import json, math, os
           from pathlib import Path
-          folder=Path("reports/load")/os.environ["LOT8_RUN_ID"]
-          stress=json.loads((folder/"stress-summary.json").read_text())
-          p95=stress["latency_ms"]["p95"]
-          print(f"M4 reference stress p95 = {p95} ms; required <500 ms; errors={stress['errors']}")
-          if not 0 <= p95 < 500:
-              raise SystemExit("M4 reference stress threshold FAIL")
+
+          def validate_summary(result, scenario):
+              samples = result["samples"]
+              errors = result["errors"]
+              rate = result["error_rate_percent"]
+              p95 = result["latency_ms"]["p95"]
+              if result["scenario"] != scenario or type(samples) is not int or samples <= 0:
+                  raise ValueError(f"{scenario}: invalid scenario or sample count")
+              if type(errors) is not int or errors != 0 or type(rate) not in (int, float) or rate != 0:
+                  raise ValueError(f"{scenario}: JMeter reported errors")
+              if result["status_codes"] != {"200": samples}:
+                  raise ValueError(f"{scenario}: non-200 or inconsistent HTTP status counts")
+              if type(p95) not in (int, float) or not math.isfinite(p95) or p95 < 0:
+                  raise ValueError(f"{scenario}: invalid p95")
+              if scenario == "stress" and p95 >= 500:
+                  raise ValueError("M4 reference stress threshold FAIL")
+              return p95
+
+          # Negative controls for the gate itself, not measurements.
+          for scenario in ("baseline", "stress"):
+              good = dict(scenario=scenario, samples=10, errors=0,
+                          error_rate_percent=0.0, status_codes={"200": 10},
+                          latency_ms={"p95": 10.0})
+              validate_summary(good, scenario)
+              bad = [dict(good, errors=10, error_rate_percent=100.0),
+                     dict(good, errors=1), dict(good, error_rate_percent=10.0),
+                     dict(good, samples=0), dict(good, status_codes={"500": 10}),
+                     dict(good, latency_ms={"p95": float("nan")})]
+              if scenario == "stress":
+                  bad.append(dict(good, latency_ms={"p95": 500.0}))
+              for invalid in bad:
+                  try:
+                      validate_summary(invalid, scenario)
+                  except ValueError:
+                      continue
+                  raise SystemExit(f"{scenario}: negative gate self-test FAIL")
+          print("JMeter verdict positive and negative self-tests: PASS")
+          folder = Path("reports/load") / os.environ["LOT8_RUN_ID"]
+          for scenario in ("baseline", "stress"):
+              result = json.loads((folder / f"{scenario}-summary.json").read_text())
+              try:
+                  p95 = validate_summary(result, scenario)
+              except ValueError as exc:
+                  raise SystemExit(str(exc)) from None
+              print(f"{scenario}: {result['samples']} samples, errors=0, p95={p95} ms")
+          print("M4 stress p95 <500 ms and both scenarios zero errors: PASS")
           PY
       - name: Upload bounded evidence
         if: always()
