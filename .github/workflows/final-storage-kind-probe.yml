@@ -1,0 +1,53 @@
+name: FINAL - SeaweedFS full Kind integration
+on:
+  push:
+    branches: [feat/final-storage-kind-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      FINAL_STORAGE_KIND_PROBE: 'true'
+      M7_CI_SCAN: 'true'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.70.0
+      - name: Validate isolated scripts and render manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          mkdir -p reports/probe
+          printf '%s\n' "$GITHUB_SHA" > reports/probe/revision.txt
+          python3 scripts/final-storage-kind-prepare.py
+          for script in m7-build-images m7-k8s-runtime-config m7-k8s-apply m7-kind-smoke; do bash -n "scripts/$script.sh"; done
+          kubectl kustomize infra/k8s/minikube > reports/probe/rendered.yaml
+          git diff --binary > reports/probe/candidate.diff
+      - name: Preload official images
+        run: bash scripts/ci-preload-images.sh
+      - name: Execute full isolated Kind smoke plus storage isolation and PVC restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          export M7_KIND_CLUSTER="final-storage-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          bash scripts/m7-kind-smoke.sh 2>&1 | tee reports/probe/kind-smoke.txt
+          printf 'Full existing Kind smoke plus SeaweedFS S3-only and fresh PVC restart PASS; not Minikube or production\n' > reports/probe/verdict.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: seaweedfs-kind-qualification
+          path: |
+            reports/probe/
+            /tmp/m7-kind-debug.log
+          if-no-files-found: warn
+          retention-days: 30
