@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SiteIcon } from './site-icon';
 import { useEffect, useMemo, useState } from 'react';
 import { listingsApi } from '../lib/api';
 import { filterPublicListings, paginateListings, paginationNumbers } from '../lib/home-pagination';
@@ -74,14 +75,14 @@ export function ExchangeSpace() {
 
       <section className="pm-exchange-hero">
         <div>
-          <span>♻ L’espace communautaire</span>
+          <span>L’espace communautaire</span>
           <h1>Partagez plus que des objets.</h1>
           <p>Donnez une seconde vie à vos collections ou trouvez la pièce qui vous manque.</p>
           <Link className="pm-button pm-button--orange" href="/espace#publier">
             + Publier une annonce
           </Link>
         </div>
-        <strong aria-hidden="true">⇄</strong>
+        <strong aria-hidden="true"><SiteIcon name="exchange" /></strong>
       </section>
 
       <section className="pm-exchange-catalog" aria-labelledby="exchange-catalog-title">
@@ -138,8 +139,8 @@ export function ExchangeSpace() {
         <div className="pm-filter-pills" role="group" aria-label="Filtrer les annonces">
           {([
             ['ALL', 'Toutes les annonces'],
-            ['TRADE', '↔ Échanges'],
-            ['DONATION', '🎁 Dons'],
+            ['TRADE', 'Échanges'],
+            ['DONATION', 'Dons'],
           ] as const).map(([value, label]) => (
             <button
               type="button"

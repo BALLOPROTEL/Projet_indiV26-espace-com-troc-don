@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
+import { SiteIcon } from './site-icon';
 import { listingAssetUrl } from '../lib/api';
 import { formatListingDate } from '../lib/presentation';
 import type { Listing } from '../lib/types';
@@ -11,7 +12,6 @@ type Props = {
 function operationCopy(listing: Listing) {
   if (listing.operationType === 'DONATION') {
     return {
-      badge: 'DON GRATUIT',
       eyebrow: 'DON GRATUIT',
       helper: 'À récupérer gratuitement',
       fallback: 'DON',
@@ -21,7 +21,6 @@ function operationCopy(listing: Listing) {
   const firstWish = listing.tradeWishes[0]?.label?.trim();
 
   return {
-    badge: 'À ÉCHANGER',
     eyebrow: 'TROC / ÉCHANGE',
     helper: firstWish
       ? `Recherche : ${firstWish}`
@@ -66,17 +65,12 @@ export function ExchangeListingCard({
               aria-hidden="true"
             >
               <span>
-                {listing.operationType === 'DONATION'
-                  ? '🎁'
-                  : '↔'}
+                <SiteIcon name={listing.operationType === 'DONATION' ? 'gift' : 'exchange'} />
               </span>
               <strong>{copy.fallback}</strong>
             </div>
           )}
 
-          <span className="pm-exchange-card__badge">
-            {copy.badge}
-          </span>
         </div>
 
         <div className="pm-exchange-card__body">
@@ -112,7 +106,7 @@ export function ExchangeListingCard({
 
           <div className="pm-exchange-card__footer">
             <span className="pm-exchange-card__member">
-              <span aria-hidden="true">●</span>
+              <SiteIcon name="account" />
               Membre de la communauté
             </span>
 
