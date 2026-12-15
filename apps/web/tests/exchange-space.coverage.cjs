@@ -76,7 +76,7 @@ test.each([
   expect(status(tree)).toMatch(/^Annonces 1–/);
 });
 test('operation filter and reset do not leave the requested page stale',()=>{
-  const h=harness({3:2});button(h.render(),'🎁 Dons').props.onClick();
+  const h=harness({3:2});button(h.render(),'Dons').props.onClick();
   expect(h.state[1]).toBe('DONATION');expect(h.state[3]).toBe(1);
   expect(cards(h.render())).toEqual(['1','3','5','7','9','11']);
   button(h.render(),'Suivant').props.onClick();
