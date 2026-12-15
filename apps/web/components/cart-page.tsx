@@ -13,7 +13,7 @@ import type {
   CartUnavailableReason,
 } from '../lib/types';
 import { useAuth } from './auth-provider';
-import { RoadmapBadge } from './design-system';
+import { SiteIcon } from './site-icon';
 
 function money(cents: number, currency = 'EUR') {
   return new Intl.NumberFormat('fr-FR', {
@@ -50,7 +50,7 @@ function CartImage({
         className="pm-cart-real__visual pm-cart-real__visual--empty"
         aria-hidden="true"
       >
-        ✦
+        <SiteIcon name="image" />
       </div>
     );
   }
@@ -235,7 +235,7 @@ export function CartPage() {
         </nav>
 
         <div className="pm-cart-empty">
-          <span aria-hidden="true">🛒</span>
+          <span aria-hidden="true"><SiteIcon name="cart" /></span>
           <h1>Connectez-vous pour accéder à votre panier.</h1>
           <p>
             Le panier est lié à votre compte Keycloak et n’est jamais stocké
@@ -263,7 +263,6 @@ export function CartPage() {
 
       <header className="pm-prototype-title pm-cart-real__heading">
         <div>
-          <RoadmapBadge>PANIER SERVEUR CONNECTÉ</RoadmapBadge>
           <h1>Mon panier</h1>
           <p>
             Prix et disponibilité sont recalculés depuis Catalog à chaque
@@ -323,7 +322,7 @@ export function CartPage() {
         </div>
       ) : currentCart && currentCart.items.length === 0 ? (
         <div className="pm-cart-empty" role="status">
-          <span aria-hidden="true">🛒</span>
+          <span aria-hidden="true"><SiteIcon name="cart" /></span>
           <h2>Votre panier est vide</h2>
           <p>
             Ajoutez un produit publié depuis la boutique. Aucun article

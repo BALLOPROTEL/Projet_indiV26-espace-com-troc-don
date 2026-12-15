@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { SiteIcon } from './site-icon';
 
 const faqItems = [
   [
@@ -85,7 +86,7 @@ export function AboutPage() {
           </Link>
         </div>
         <div className="pm-about-art" aria-hidden="true">
-          <span>☾</span>
+          <span><SiteIcon name="moon" /></span>
           <strong>LA PETITE MAISON<br />DE L’ÉPOUVANTE</strong>
         </div>
       </section>
@@ -95,12 +96,12 @@ export function AboutPage() {
         <p>Une plateforme pensée pour l’expérience des passionnés.</p>
         <div className="pm-pillar-grid">
           {[
-            ['🛍️', 'La boutique', 'Acheter produits, fanzines, BD et jeux.'],
-            ['♻️', 'La communauté', 'Échanger et donner entre utilisateurs.'],
-            ['🎥', 'Le fantastique', 'Lire, jouer, découvrir et se retrouver.'],
+            ['store', 'La boutique', 'Acheter produits, fanzines, BD et jeux.'],
+            ['exchange', 'La communauté', 'Échanger et donner entre utilisateurs.'],
+            ['film', 'Le fantastique', 'Lire, jouer, découvrir et se retrouver.'],
           ].map(([icon, title, text]) => (
             <article key={title}>
-              <span aria-hidden="true">{icon}</span>
+              <span aria-hidden="true"><SiteIcon name={icon as 'store' | 'exchange' | 'film'} /></span>
               <h3>{title}</h3>
               <p>{text}</p>
             </article>

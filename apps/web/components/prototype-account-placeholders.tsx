@@ -6,7 +6,7 @@ import { favoritesApi, notificationsApi } from '../lib/api';
 import type { Listing, UserNotification } from '../lib/types';
 import { AccountShell } from './account-shell';
 import { useAuth } from './auth-provider';
-import { RoadmapBadge } from './design-system';
+import { SiteIcon } from './site-icon';
 import { ListingCard } from './listing-card';
 import { PrivacyRightsPanel } from './privacy-rights-panel';
 
@@ -139,7 +139,6 @@ export function FavoritesPlaceholderPage() {
   return (
     <PendingAccountShell view="favorites">
       <section className="pm-account-placeholder">
-        <RoadmapBadge>FAVORIS CONNECTÉS</RoadmapBadge>
         <h2>Mes favoris</h2>
         <p>
           Retrouvez ici les annonces approuvées que vous avez réellement
@@ -289,7 +288,6 @@ export function NotificationsPlaceholderPage() {
   return (
     <PendingAccountShell view="notifications">
       <section className="pm-account-placeholder">
-        <RoadmapBadge>INBOX PERSONNELLE CONNECTÉE</RoadmapBadge>
         <h2>Mes notifications</h2>
         <p>
           Cet écran affiche uniquement les événements DON/TROC qui concernent
@@ -302,7 +300,7 @@ export function NotificationsPlaceholderPage() {
 
         {loading ? (
           <div className="pm-empty-table" role="status" aria-busy="true">
-            <span aria-hidden="true">🔔</span>
+            <span aria-hidden="true"><SiteIcon name="bell" /></span>
             <strong>Chargement de vos notifications…</strong>
           </div>
         ) : items.length > 0 ? (
@@ -316,7 +314,7 @@ export function NotificationsPlaceholderPage() {
                   key={notification.event.eventId}
                 >
                   <div className="pm-notification-item__mark" aria-hidden="true">
-                    {notification.event.type === 'transaction.completed' ? '✓' : '↗'}
+                    <SiteIcon name={notification.event.type === 'transaction.completed' ? 'check' : 'bell'} />
                   </div>
                   <div>
                     <div className="pm-notification-item__heading">
@@ -336,7 +334,7 @@ export function NotificationsPlaceholderPage() {
           </div>
         ) : (
           <div className="pm-empty-table" role="status">
-            <span aria-hidden="true">🔔</span>
+            <span aria-hidden="true"><SiteIcon name="bell" /></span>
             <strong>Aucune notification pour votre compte</strong>
           </div>
         )}
@@ -364,7 +362,6 @@ export function SettingsPlaceholderPage() {
   return (
     <PendingAccountShell view="settings">
       <section className="pm-account-placeholder">
-        <RoadmapBadge>IDENTITÉ KEYCLOAK CONNECTÉE</RoadmapBadge>
         <h2>Profil & préférences</h2>
         <p>
           Les informations d’identité ci-dessous proviennent directement de
