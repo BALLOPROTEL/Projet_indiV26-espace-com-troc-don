@@ -13,6 +13,7 @@ import { listingsApi, listingAssetUrl } from '../lib/api';
 import { PUBLICATION_STEPS, validateWizardStep } from '../lib/publication-wizard';
 import { workspaceSectionFromHash } from '../lib/workspace-navigation';
 import { canEditListing } from '../lib/presentation';
+import { listingCounts, listingState } from '../lib/member-activity';
 import {
   createBlankListingInput,
   MAX_IMAGES,
@@ -367,6 +368,7 @@ export function PersonalSpace({ view = 'all' }: { view?: PersonalSpaceView }) {
     );
   }
 
+  const counts = listingCounts(listings);
   const viewCopy = {
     all: {
       eyebrow: 'Mon espace',
@@ -417,25 +419,27 @@ export function PersonalSpace({ view = 'all' }: { view?: PersonalSpaceView }) {
         <p>{viewCopy.text}</p>
       </section>
 
+      {view === 'all' || view === 'listings' ? (
+        <div className="member-activity-metrics" aria-label="Résumé de mes annonces">
+          {[
+            ['Disponibles', counts.approved], ['Réservées', counts.reserved],
+            ['En modération', counts.pending], ['À corriger', counts.rejected],
+            ['Terminées', counts.completed],
+          ].map(([label, count]) => <article key={label}><strong>{loading ? '…' : count}</strong><span>{label}</span></article>)}
+        </div>
+      ) : null}
       {view === 'all' ? (
-      <div className="pm-account-metrics" aria-label="Résumé de mes annonces">
-        <article>
-          <strong>{listings.length.toString().padStart(2, '0')}</strong>
-          <span>Mes annonces</span>
-        </article>
-        <article>
-          <strong>{listings.filter((item) => item.status === 'APPROVED').length.toString().padStart(2, '0')}</strong>
-          <span>Publiées</span>
-        </article>
-        <article>
-          <strong>{listings.filter((item) => item.status === 'PENDING').length.toString().padStart(2, '0')}</strong>
-          <span>En relecture</span>
-        </article>
-        <article>
-          <strong>{listings.filter((item) => item.status === 'REJECTED').length.toString().padStart(2, '0')}</strong>
-          <span>À corriger</span>
-        </article>
-      </div>
+        <nav className="member-quick-actions" aria-label="Actions de mon espace">
+          <Link className="button button--small" href="#publier">Proposer un objet</Link>
+          <Link className="button button--quiet button--small" href="#mes-articles">Mes annonces</Link>
+          <Link className="button button--quiet button--small" href="/messages">Messages privés</Link>
+        </nav>
+      ) : null}
+
+      {(view === 'all' || view === 'exchanges') ? (
+      <section className="workspace-v3__exchanges" id="mes-echanges" aria-label="Mes échanges">
+        <MarketplaceDashboard onListingsRefresh={loadMine} />
+      </section>
       ) : null}
 
       {(view === 'all' || view === 'publish' || view === 'listings') ? (
@@ -510,11 +514,7 @@ export function PersonalSpace({ view = 'all' }: { view?: PersonalSpaceView }) {
             {listings.map((listing) => {
               const published = listing.status === 'APPROVED';
               const cover = published && listing.images[0] ? listingAssetUrl(listing.images[0].contentUrl) : null;
-              const statusText = {
-                PENDING: 'En relecture',
-                APPROVED: 'Publiée',
-                REJECTED: 'À corriger',
-              }[listing.status] ?? listing.status;
+              const state = listingState(listing);
               return (
                 <article className="personal-row" key={listing.id}>
                   <div className="personal-row__thumb">
@@ -523,7 +523,7 @@ export function PersonalSpace({ view = 'all' }: { view?: PersonalSpaceView }) {
                   <div className="personal-row__main">
                     <div className="personal-row__meta">
                       <span>{listing.operationType === 'TRADE' ? 'Troc' : 'Don'}</span>
-                      <span className={'personal-row__status personal-row__status--' + listing.status.toLowerCase()}>{statusText}</span>
+                      <span className={'personal-row__status personal-row__status--' + state.key}>{state.label}</span>
                     </div>
                     <h3>{published ? <Link href={'/annonces/' + listing.id}>{listing.title}</Link> : listing.title}</h3>
                     <small>Déposée le {new Date(listing.createdAt).toLocaleDateString('fr-FR')}</small>
@@ -535,7 +535,7 @@ export function PersonalSpace({ view = 'all' }: { view?: PersonalSpaceView }) {
                     {canEditListing(listing.status) ? (
                       <button className="button button--quiet button--small" type="button" onClick={() => startEditing(listing)}>Corriger</button>
                     ) : (
-                      <span className="personal-row__locked">Consultable</span>
+                      <span className="personal-row__locked">{state.key === 'completed' ? 'Historique · hors catalogue' : state.key === 'reserved' ? 'Réservée · indisponible' : 'Visible dans le catalogue'}</span>
                     )}
                   </div>
                 </article>
@@ -545,12 +545,6 @@ export function PersonalSpace({ view = 'all' }: { view?: PersonalSpaceView }) {
         </section>
         ) : null}
       </div>
-      ) : null}
-
-      {(view === 'all' || view === 'exchanges') ? (
-      <section className="workspace-v3__exchanges" id="mes-echanges" aria-label="Mes échanges">
-        <MarketplaceDashboard />
-      </section>
       ) : null}
 
       {editing ? (

@@ -1420,7 +1420,8 @@ async function runEnrichedBrowserJourneys() {
       await journeyOpen('/espace', '.marketplace-dashboard', 'J00.4 pre-reload '+role);
       const expected=cases.map(({target,offer})=>({
         links:[target,...(offer?[offer]:[])].map(item=>({href:'/annonces/'+encodeURIComponent(item.id),title:item.title})),
-        label:offer?'Échange de deux objets':'Remise de don',
+        label:offer?'Troc réalisé':role==='owner'?'Don effectué':'Don reçu',
+        direction:offer?'trade':role==='owner'?'given':'received',
       }));
       const cardsReady='(() => {'+
         'const expected='+JSON.stringify(expected)+';'+
@@ -1429,10 +1430,10 @@ async function runEnrichedBrowserJourneys() {
         'const matches=(list,e)=>list.filter(c=>[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")===e.links[0].href));'+
         'const links=(c,e)=>{const a=[...c.querySelectorAll("a[href]")];return a.length===e.links.length&&e.links.every(x=>a.some(l=>l.getAttribute("href")===x.href&&l.textContent.trim()===x.title));};'+
         'return expected.every(e=>{const t=matches(cards,e),p=matches(proposalCards,e);'+
-        'return t.length===1&&p.length===1&&links(t[0],e)&&links(p[0],e)&&t[0].innerText.includes(e.label)&&'+
+        'return t.length===1&&p.length===0&&links(t[0],e)&&t[0].innerText.includes(e.label)&&t[0].dataset.direction===e.direction&&'+
         't[0].innerText.includes("Terminé")&&t[0].innerText.includes("Votre confirmation : reçue")&&'+
         't[0].innerText.includes("Autre participant : confirmé")&&!t[0].querySelector("button")&&'+
-        'p[0].querySelector(".status")?.textContent.trim()==="Acceptée"&&!p[0].querySelector("button");});})()';
+        '!!t[0].closest("#echanges-historique");});})()';
       await waitUntil('J00.4 completed cards before reload '+role,cardsReady,120);
       const oldOrigin=await evaluate('performance.timeOrigin');
       const start=apiResponses.length;

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { listingAssetUrl, listingsApi, marketplaceApi } from '../lib/api';
 import type { Listing, MarketplaceProposal, MarketplaceTransaction } from '../lib/types';
 import { useAuth } from './auth-provider';
+import { exchangeActivity, transactionPerspective } from '../lib/member-activity';
 
 const proposalStatus: Record<MarketplaceProposal['status'], string> = {
   PENDING: 'En attente',
@@ -14,7 +15,7 @@ const proposalStatus: Record<MarketplaceProposal['status'], string> = {
   CANCELLED: 'Annulée',
 };
 
-export function MarketplaceDashboard() {
+export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?: () => Promise<void> }) {
   const { ready, authenticated, getToken, subject } = useAuth();
   const [received, setReceived] = useState<MarketplaceProposal[]>([]);
   const [sent, setSent] = useState<MarketplaceProposal[]>([]);
@@ -73,6 +74,9 @@ export function MarketplaceDashboard() {
 
   if (!ready || !authenticated) return null;
 
+  const activity = exchangeActivity(received, sent, transactions, subject ?? '');
+  const { counts } = activity;
+
   async function execute(id: string, action: 'accept' | 'reject' | 'confirm') {
     if (busy) return;
     setBusy(id);
@@ -90,6 +94,7 @@ export function MarketplaceDashboard() {
         : 'Confirmation enregistrée. La transaction sera clôturée après celle de l’autre participant.');
       try {
         await refresh();
+        await onListingsRefresh?.();
       } catch {
         setError('Opération enregistrée, mais impossible d’actualiser les échanges. Cliquez sur Actualiser.');
       }
@@ -116,13 +121,15 @@ export function MarketplaceDashboard() {
     return (
       <article className="marketplace-entry" key={proposal.id}>
         <div className="marketplace-entry__heading">
-          <strong>{proposal.type === 'DONATION_REQUEST' ? 'Demande de don' : 'Proposition de troc'}</strong>
+          <strong>{proposal.type === 'DONATION_REQUEST'
+            ? incoming ? 'Don demandé par un membre' : 'Don que je demande'
+            : incoming ? 'Troc proposé par un membre' : 'Troc que je propose'}</strong>
           <span className="status">{proposalStatus[proposal.status]}</span>
         </div>
         <div className="marketplace-compare">
-          <div><span className="eyebrow">Objet demandé</span>{listingPreview(proposal.targetListingId)}</div>
+          <div><span className="eyebrow">{incoming ? 'Mon objet' : 'Objet souhaité'}</span>{listingPreview(proposal.targetListingId)}</div>
           {proposal.offeredListingId ? (
-            <div><span className="eyebrow">Contrepartie proposée</span>{listingPreview(proposal.offeredListingId)}</div>
+            <div><span className="eyebrow">{incoming ? 'Objet proposé en retour' : 'Mon objet proposé'}</span>{listingPreview(proposal.offeredListingId)}</div>
           ) : <div><span className="eyebrow">Sans contrepartie</span><p>Don gratuit</p></div>}
         </div>
         {proposal.message ? <p className="quiet-note">Message : {proposal.message}</p> : null}
@@ -140,70 +147,99 @@ export function MarketplaceDashboard() {
     );
   }
 
+  function transactionCard(transaction: MarketplaceTransaction) {
+    const p = transactionPerspective(transaction, subject ?? '');
+    if (!p) return null;
+    const complete = transaction.status === 'COMPLETED';
+    const ongoing = transaction.status === 'IN_PROGRESS';
+    const label = p.kind === 'trade'
+      ? complete ? 'Troc réalisé' : 'Troc'
+      : p.kind === 'given' ? complete ? 'Don effectué' : 'Don à remettre'
+        : complete ? 'Don reçu' : 'Don à recevoir';
+    return (
+      <article className="marketplace-entry member-transaction" key={transaction.id}
+        data-transaction-id={transaction.id} data-direction={p.kind} data-state={transaction.status}>
+        <div className="marketplace-entry__heading">
+          <strong>{label}</strong>
+          <span className="status">{complete ? 'Terminé' : ongoing ? 'Acceptée · Remise en cours' : 'Annulé'}</span>
+        </div>
+        <div className="marketplace-compare">
+          {p.outgoingId ? <div><span className="eyebrow">{complete ? 'Objet donné' : 'Objet à remettre'}</span>{listingPreview(p.outgoingId)}</div> : null}
+          {p.incomingId ? <div><span className="eyebrow">{complete ? 'Objet reçu' : 'Objet à recevoir'}</span>{listingPreview(p.incomingId)}</div> : null}
+        </div>
+        {complete && transaction.completedAt ? <p className="quiet-note">Finalisé le {new Date(transaction.completedAt).toLocaleDateString('fr-FR')}</p> : null}
+        <p className="quiet-note">Votre confirmation : {p.mine ? 'reçue' : 'en attente'} · Autre participant : {p.other ? 'confirmé' : 'en attente'}</p>
+        {ongoing && !p.mine ? <button type="button" className="button button--small" disabled={busy !== null}
+          onClick={() => void execute(transaction.id, 'confirm')}>Confirmer la remise</button> : null}
+        {ongoing && p.mine ? <p className="quiet-note">Vous avez confirmé. En attente de l’autre participant.</p> : null}
+      </article>
+    );
+  }
+
   return (
     <section className="marketplace-dashboard" aria-label="Mes dons et trocs">
       <div className="section-heading section-heading--compact">
         <div><span className="eyebrow">Échanges entre membres</span><h2>Mes dons et trocs</h2></div>
         <button type="button" className="button button--quiet button--small" onClick={() => {
           setLoading(true);
-          void refresh().catch((e: unknown) => {
+          void refresh().then(() => onListingsRefresh?.()).catch((e: unknown) => {
             setError(e instanceof Error ? e.message : 'Erreur de chargement.');
           }).finally(() => setLoading(false));
         }} disabled={loading || busy !== null}>Actualiser</button>
       </div>
       <p className="marketplace-dashboard__help">
-        Retrouvez ici les demandes reçues pour vos objets, celles que vous avez envoyées
-        et les remises à confirmer. Une demande acceptée ne termine pas l’échange :
-        chaque participant confirme ensuite la remise.
+        Suivez vos actions en cours et vos échanges réellement terminés, sans compter deux fois une demande acceptée.
       </p>
+      <div className="member-activity-metrics" aria-label="Bilan de mes échanges">
+        {[
+          ['Dons effectués', counts.given], ['Dons reçus', counts.received],
+          ['Trocs réalisés', counts.trade], ['Remises en cours', activity.ongoing.length],
+        ].map(([label, count]) => <article key={label}><strong>{loading ? '…' : count}</strong><span>{label}</span></article>)}
+      </div>
       <nav className="marketplace-dashboard__shortcuts" aria-label="Accès rapide dans mes échanges">
-        <a href="#echanges-recus">Reçues <span>{loading ? '…' : received.length}</span></a>
-        <a href="#echanges-envoyes">Envoyées <span>{loading ? '…' : sent.length}</span></a>
-        <a href="#echanges-remises">Remises <span>{loading ? '…' : transactions.length}</span></a>
+        <a href="#echanges-recus">À répondre <span>{loading ? '…' : activity.pendingReceived.length}</span></a>
+        <a href="#echanges-envoyes">En attente <span>{loading ? '…' : activity.pendingSent.length}</span></a>
+        <a href="#echanges-remises">À confirmer <span>{loading ? '…' : counts.toConfirm}</span></a>
+        <a href="#echanges-historique">Historique <span>{loading ? '…' : activity.history.length}</span></a>
         <Link href="/messages">Messages privés <span>↗</span></Link>
       </nav>
       {notice ? <p role="status" className="notice notice--success">{notice}</p> : null}
       {error ? <p role="alert" className="notice notice--error">{error}</p> : null}
       {loading ? <p role="status">Actualisation de vos demandes…</p> : null}
+      {activity.unmatchedAccepted.length ? <p role="status" className="notice">
+        {activity.unmatchedAccepted.length} demande(s) acceptée(s) dont la remise n’est pas encore chargée. Actualisez pour vérifier.
+      </p> : null}
       <div className="marketplace-dashboard__grid">
         <section id="echanges-recus" aria-labelledby="echanges-recus-titre">
-          <h3 id="echanges-recus-titre">Demandes reçues ({received.length})</h3>
-          <p className="marketplace-dashboard__section-note">Répondez aux personnes intéressées par vos annonces.</p>
-          {received.length ? received.map((proposal) => proposalCard(proposal, true)) :
-            !loading ? <p className="quiet-note">Aucune demande pour le moment. <Link href="#mes-articles">Voir mes annonces</Link></p> : null}
+          <h3 id="echanges-recus-titre">Demandes reçues ({activity.pendingReceived.length})</h3>
+          <p className="marketplace-dashboard__section-note">Réponses à donner uniquement.</p>
+          {activity.pendingReceived.map(p => proposalCard(p, true))}
+          {!loading && !activity.pendingReceived.length ? <p className="quiet-note">Aucune demande à traiter.</p> : null}
         </section>
         <section id="echanges-envoyes" aria-labelledby="echanges-envoyes-titre">
-          <h3 id="echanges-envoyes-titre">Mes demandes envoyées ({sent.length})</h3>
-          <p className="marketplace-dashboard__section-note">Suivez la réponse des propriétaires de vos objets préférés.</p>
-          {sent.length ? sent.map((proposal) => proposalCard(proposal, false)) :
-            !loading ? <p className="quiet-note">Aucune demande envoyée. <Link href="/#annonces">Découvrir les annonces</Link></p> : null}
+          <h3 id="echanges-envoyes-titre">Mes demandes envoyées ({activity.pendingSent.length})</h3>
+          <p className="marketplace-dashboard__section-note">En attente de réponse uniquement.</p>
+          {activity.pendingSent.map(p => proposalCard(p, false))}
+          {!loading && !activity.pendingSent.length ? <p className="quiet-note">Aucune demande en attente.</p> : null}
         </section>
       </div>
       <section className="marketplace-transactions" id="echanges-remises" aria-labelledby="echanges-remises-titre">
-        <h3 id="echanges-remises-titre">Remises et échanges ({transactions.length})</h3>
+        <h3 id="echanges-remises-titre">Remises en cours ({activity.ongoing.length})</h3>
         <p className="marketplace-dashboard__section-note">Confirmez uniquement lorsqu’une remise a réellement eu lieu.</p>
-        <div className="marketplace-dashboard__grid">
-          {transactions.map((transaction) => {
-            const mine = subject === transaction.ownerId ? transaction.ownerConfirmedAt : transaction.requesterConfirmedAt;
-            const other = subject === transaction.ownerId ? transaction.requesterConfirmedAt : transaction.ownerConfirmedAt;
-            return (
-              <article className="marketplace-entry" key={transaction.id}>
-                <strong>{transaction.offeredListingId ? 'Échange de deux objets' : 'Remise de don'}</strong>
-                <div className="marketplace-compare">
-                  {listingPreview(transaction.targetListingId)}
-                  {transaction.offeredListingId ? listingPreview(transaction.offeredListingId) : null}
-                </div>
-                <p>État : <strong>{transaction.status === 'COMPLETED' ? 'Terminé' : transaction.status === 'IN_PROGRESS' ? 'Remise en cours' : 'Annulé'}</strong></p>
-                <p className="quiet-note">Votre confirmation : {mine ? 'reçue' : 'en attente'} · Autre participant : {other ? 'confirmé' : 'en attente'}</p>
-                {transaction.status === 'IN_PROGRESS' && !mine ? (
-                  <button type="button" className="button button--small" disabled={busy !== null}
-                    onClick={() => void execute(transaction.id, 'confirm')}>Confirmer la remise</button>
-                ) : null}
-              </article>
-            );
-          })}
-        </div>
-        {!transactions.length && !loading ? <p className="quiet-note">Aucune remise à confirmer pour le moment.</p> : null}
+        <div className="marketplace-dashboard__grid">{activity.ongoing.map(transactionCard)}</div>
+        {!loading && !activity.ongoing.length ? <p className="quiet-note">Aucune remise en cours.</p> : null}
+      </section>
+      <section className="marketplace-transactions" id="echanges-historique" aria-labelledby="echanges-historique-titre">
+        <h3 id="echanges-historique-titre">Historique des transactions ({activity.history.length})</h3>
+        <p className="marketplace-dashboard__section-note">Vos dons effectués, dons reçus, trocs réalisés et remises annulées.</p>
+        <div className="marketplace-dashboard__grid">{activity.history.map(transactionCard)}</div>
+        {!loading && !activity.history.length ? <p className="quiet-note">Aucune transaction dans l’historique.</p> : null}
+      </section>
+      <section id="echanges-demandes-historique" aria-labelledby="echanges-demandes-historique-titre">
+        <h3 id="echanges-demandes-historique-titre">Historique des demandes ({activity.archived.length})</h3>
+        <p className="marketplace-dashboard__section-note">Demandes refusées ou annulées, distinctes des transactions.</p>
+        <div className="marketplace-dashboard__grid">{activity.archived.map(({proposal, incoming}) => proposalCard(proposal, incoming))}</div>
+        {!loading && !activity.archived.length ? <p className="quiet-note">Aucune demande clôturée sans remise.</p> : null}
       </section>
     </section>
   );

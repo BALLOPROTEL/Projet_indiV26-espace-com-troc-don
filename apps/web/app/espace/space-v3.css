@@ -388,3 +388,35 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* LOCAL-FIX-02 — activity semantics, compact responsive cards */
+.workspace-v3 .member-activity-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.workspace-v3 .member-activity-metrics article {
+  display: grid;
+  gap: 5px;
+  background: #fff;
+  border: 1px solid #d8e1e8;
+  border-radius: 12px;
+  padding: 14px;
+}
+.workspace-v3 .member-activity-metrics strong {
+  color: var(--pm-teal-dark);
+  font-size: 1.65rem;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-v3 .member-activity-metrics span { color: var(--pm-navy); font-size: .79rem; }
+.workspace-v3 .member-quick-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.workspace-v3 .marketplace-dashboard section { scroll-margin-top: 120px; }
+.workspace-v3 .member-transaction .marketplace-compare { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
+.workspace-v3 .member-transaction .marketplace-preview img { max-height: 120px; width: 100%; object-fit: cover; }
+.workspace-v3 .personal-row__status--completed { background: #e8edf2; color: #334155; }
+.workspace-v3 .personal-row__status--reserved { background: #fff1d5; color: #854d0e; }
+.workspace-v3 .personal-row__locked { white-space: normal; font-size: .76rem; }
+.workspace-v3 .marketplace-entry__heading { flex-wrap: wrap; gap: 8px; }
+.workspace-v3 .marketplace-dashboard h3 { font-size: 1.05rem; }
+.workspace-v3 .marketplace-dashboard .marketplace-entry { min-width: 0; overflow-wrap: anywhere; }
