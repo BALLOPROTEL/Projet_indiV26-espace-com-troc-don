@@ -420,3 +420,12 @@
 .workspace-v3 .marketplace-entry__heading { flex-wrap: wrap; gap: 8px; }
 .workspace-v3 .marketplace-dashboard h3 { font-size: 1.05rem; }
 .workspace-v3 .marketplace-dashboard .marketplace-entry { min-width: 0; overflow-wrap: anywhere; }
+
+/* Archived proposals are records of attempts, not additional completed exchanges. */
+.workspace-v3 .member-archive { padding: 14px; gap: 8px; align-content: start; }
+.workspace-v3 .member-archive p { margin: 4px 0; }
+.workspace-v3 .member-archive__context {
+  border-left: 3px solid #8794a2; background: #f1f5f8;
+  color: #334155; padding: 9px 11px; font-size: .79rem; line-height: 1.55;
+}
+.workspace-v3 .member-archive .status { background: #edf0f3; color: #334155; }

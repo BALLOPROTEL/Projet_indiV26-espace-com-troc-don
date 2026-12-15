@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exchangeActivity, listingCounts, listingState, transactionPerspective } from './member-activity';
+import { archivedRequestContext, exchangeActivity, listingCounts, listingState, transactionPerspective } from './member-activity';
 import type { Listing, MarketplaceProposal, MarketplaceTransaction } from './types';
 
 const proposal = (id: string, status: MarketplaceProposal['status']): MarketplaceProposal => ({
@@ -66,5 +66,27 @@ describe('member activity', () => {
     expect(listingCounts([complete, listing('APPROVED','AVAILABLE'), listing('APPROVED','RESERVED'),
       listing('PENDING','AVAILABLE'), listing('REJECTED','AVAILABLE')]))
       .toEqual({approved:1,reserved:1,pending:1,rejected:1,completed:1});
+  });
+});
+
+describe('archived request versus actual transfer', () => {
+  const old = {...proposal('old','REJECTED'), targetListingId:'target-new', requesterId:'member'};
+  const successful = tx('new','other','member','COMPLETED');
+  it('distinguishes a refused attempt from a successful later or separate request for the same object', () => {
+    const data = exchangeActivity([], [old, proposal('new','ACCEPTED')], [successful], 'member');
+    expect(data.history).toEqual([successful]);
+    expect(data.archived).toEqual([{proposal:old,incoming:false}]);
+    expect(data.counts.received).toBe(1);
+    expect(archivedRequestContext(old, listing('APPROVED','COMPLETED'), data.history))
+      .toContain('Une autre demande');
+  });
+  it('does not imply that another requester was the beneficiary of this refused request', () => {
+    expect(archivedRequestContext(old, listing('APPROVED','COMPLETED'), [{...successful, requesterId:'someone-else'}]))
+      .toContain('Cette demande ancienne n’a pas abouti');
+    expect(archivedRequestContext(old, listing('APPROVED','RESERVED'), [])).toContain('réservé');
+    expect(archivedRequestContext(old, listing('APPROVED','AVAILABLE'), [])).toContain('disponible');
+    expect(archivedRequestContext(old, listing('PENDING','AVAILABLE'), [])).toContain('non confirmée');
+    expect(archivedRequestContext(old, undefined, [])).toContain('non confirmée');
+    expect(archivedRequestContext(old, undefined, [{...successful, status:'CANCELLED'}])).toContain('non confirmée');
   });
 });

@@ -935,14 +935,14 @@ async function runRealBrowserJourneys() {
     '(() => {const id=' + JSON.stringify(browserIds.donation) +
     ';return [...document.querySelectorAll(".marketplace-transactions .marketplace-entry")].some(c=>' +
     '[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")==="/annonces/"+id)' +
-    '&&c.innerText.includes("Terminé"));})()', 120);
+    '&&c.dataset.state==="COMPLETED");})()', 120);
   await journeyWaitAction(browserIds.trade, 'Confirmer la remise');
   await journeyClick('Confirmer la remise', browserIds.trade);
   await waitUntil('TROC completed in browser',
     '(() => {const id=' + JSON.stringify(browserIds.trade) +
     ';return [...document.querySelectorAll(".marketplace-transactions .marketplace-entry")].some(c=>' +
     '[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")==="/annonces/"+id)' +
-    '&&c.innerText.includes("Terminé"));})()', 120);
+    '&&c.dataset.state==="COMPLETED");})()', 120);
   await journeyScreenshot('m9-journey-requester-don-troc-completed');
 
   const transactions = await browserApi(requester, '/api/transactions/me');
@@ -1380,7 +1380,7 @@ async function runEnrichedBrowserJourneys() {
     await waitUntil('9BF completed transaction in browser for ' + listing.id,
       '(() => [...document.querySelectorAll(".marketplace-transactions .marketplace-entry")]' +
       '.some(c=>[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")===' +
-      JSON.stringify('/annonces/' + listing.id) + ')&&c.innerText.includes("Terminé")))()', 120);
+      JSON.stringify('/annonces/' + listing.id) + ')&&c.dataset.state==="COMPLETED"))()', 120);
   }
   await journeyScreenshot('9bf-full-enriched-don-troc-completed');
   await runJ00ProtectedWithdrawal(traded, requesterToken, 'COMPLETED', 'DISMISSED');
@@ -1431,7 +1431,7 @@ async function runEnrichedBrowserJourneys() {
         'const links=(c,e)=>{const a=[...c.querySelectorAll("a[href]")];return a.length===e.links.length&&e.links.every(x=>a.some(l=>l.getAttribute("href")===x.href&&l.textContent.trim()===x.title));};'+
         'return expected.every(e=>{const t=matches(cards,e),p=matches(proposalCards,e);'+
         'return t.length===1&&p.length===0&&links(t[0],e)&&t[0].innerText.includes(e.label)&&t[0].dataset.direction===e.direction&&'+
-        't[0].innerText.includes("Terminé")&&t[0].innerText.includes("Votre confirmation : reçue")&&'+
+        't[0].dataset.state==="COMPLETED"&&t[0].innerText.includes("Votre confirmation : reçue")&&'+
         't[0].innerText.includes("Autre participant : confirmé")&&!t[0].querySelector("button")&&'+
         '!!t[0].closest("#echanges-historique");});})()';
       await waitUntil('J00.4 completed cards before reload '+role,cardsReady,120);
@@ -1637,7 +1637,7 @@ async function runJuryFinalBrowserJourneys() {
     await waitUntil('jury completed transaction ' + listing.id,
       '(() => [...document.querySelectorAll(".marketplace-transactions .marketplace-entry")]' +
       '.some(c=>[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")===' +
-      JSON.stringify('/annonces/' + listing.id) + ')&&c.innerText.includes("Terminé")))()', 120);
+      JSON.stringify('/annonces/' + listing.id) + ')&&c.dataset.state==="COMPLETED"))()', 120);
   }
   await journeyScreenshot('jury-requester-completed-don-troc');
 

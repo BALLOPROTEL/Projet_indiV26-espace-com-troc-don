@@ -51,3 +51,16 @@ export function exchangeActivity(received: MarketplaceProposal[], sent: Marketpl
   counts.toConfirm = ongoing.filter(t => !transactionPerspective(t, subject)?.mine).length;
   return { pendingReceived, pendingSent, unmatchedAccepted, archived, ongoing, history, counts };
 }
+
+/** A request's historical outcome and an object's present availability are separate facts. */
+export function archivedRequestContext(proposal: MarketplaceProposal,
+  listing: Listing | undefined, transactions: MarketplaceTransaction[]) {
+  const successful = transactions.find(t => t.status === 'COMPLETED'
+    && t.targetListingId === proposal.targetListingId
+    && t.requesterId === proposal.requesterId && t.proposalId !== proposal.id);
+  if (successful) return 'Une autre demande pour cet objet a abouti. Voir l’historique des transactions.';
+  if (listing?.availabilityStatus === 'COMPLETED') return 'Cet objet a été attribué. Cette demande ancienne n’a pas abouti.';
+  if (listing?.availabilityStatus === 'RESERVED') return 'Cet objet est actuellement réservé.';
+  if (listing?.availabilityStatus === 'AVAILABLE' && listing.status === 'APPROVED') return 'Cet objet est actuellement disponible.';
+  return 'Disponibilité actuelle non confirmée.';
+}

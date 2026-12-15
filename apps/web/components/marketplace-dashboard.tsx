@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { listingAssetUrl, listingsApi, marketplaceApi } from '../lib/api';
 import type { Listing, MarketplaceProposal, MarketplaceTransaction } from '../lib/types';
 import { useAuth } from './auth-provider';
-import { exchangeActivity, transactionPerspective } from '../lib/member-activity';
+import { archivedRequestContext, exchangeActivity, transactionPerspective } from '../lib/member-activity';
 
 const proposalStatus: Record<MarketplaceProposal['status'], string> = {
   PENDING: 'En attente',
@@ -74,9 +74,6 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
 
   if (!ready || !authenticated) return null;
 
-  const activity = exchangeActivity(received, sent, transactions, subject ?? '');
-  const { counts } = activity;
-
   async function execute(id: string, action: 'accept' | 'reject' | 'confirm') {
     if (busy) return;
     setBusy(id);
@@ -106,6 +103,36 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
       setBusy(null);
     }
   }
+
+  return <MarketplaceActivityView
+    activity={exchangeActivity(received, sent, transactions, subject ?? '')}
+    subject={subject ?? ''} listings={listings} loading={loading} busy={busy}
+    notice={notice} error={error} onAction={(id, action) => void execute(id, action)}
+    onRefresh={() => {
+      setLoading(true);
+      setError(null);
+      void refresh().then(() => onListingsRefresh?.()).catch((e: unknown) => {
+        setError(e instanceof Error ? e.message : 'Erreur de chargement.');
+      }).finally(() => setLoading(false));
+    }}
+  />;
+}
+
+type ActivityAction = 'accept' | 'reject' | 'confirm';
+
+export function MarketplaceActivityView({ activity, subject, listings, loading, busy,
+  notice, error, onAction, onRefresh }: {
+  activity: ReturnType<typeof exchangeActivity>;
+  subject: string;
+  listings: Record<string, Listing>;
+  loading: boolean;
+  busy: string | null;
+  notice: string | null;
+  error: string | null;
+  onAction: (id: string, action: ActivityAction) => void;
+  onRefresh: () => void;
+}) {
+  const { counts } = activity;
 
   function listingPreview(id: string) {
     const item = listings[id];
@@ -138,19 +165,43 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
         {incoming && proposal.status === 'PENDING' ? (
           <div className="marketplace-entry__buttons">
             <button type="button" className="button button--small" disabled={busy !== null}
-              onClick={() => void execute(proposal.id, 'accept')}>
+              onClick={() => onAction(proposal.id, 'accept')}>
               {busy === proposal.id ? 'En cours…' : 'Accepter'}
             </button>
             <button type="button" className="button button--quiet button--small" disabled={busy !== null}
-              onClick={() => void execute(proposal.id, 'reject')}>Refuser</button>
+              onClick={() => onAction(proposal.id, 'reject')}>Refuser</button>
           </div>
         ) : null}
       </article>
     );
   }
 
+  function archivedCard(proposal: MarketplaceProposal, incoming: boolean) {
+    const title = proposal.type === 'DONATION_REQUEST' ? 'Demande de don' : 'Proposition de troc';
+    const date = proposal.resolvedAt ?? proposal.updatedAt;
+    return (
+      <article className="marketplace-entry member-archive" key={proposal.id}
+        data-proposal-id={proposal.id} data-direction={incoming ? 'received' : 'sent'}
+        data-state={proposal.status}>
+        <div className="marketplace-entry__heading">
+          <strong>{title} {incoming ? 'reçue' : 'envoyée'}</strong>
+          <span className="status">{proposalStatus[proposal.status]}</span>
+        </div>
+        <p className="quiet-note">{incoming ? 'Un membre vous avait adressé cette demande.' : 'Vous aviez adressé cette demande au propriétaire.'}</p>
+        <p><Link href={'/annonces/' + encodeURIComponent(proposal.targetListingId)}>
+          {listings[proposal.targetListingId]?.title ?? 'Objet de la demande'}
+        </Link>{proposal.offeredListingId ? <> · Contrepartie : <Link href={'/annonces/' + encodeURIComponent(proposal.offeredListingId)}>
+          {listings[proposal.offeredListingId]?.title ?? 'Objet proposé'}
+        </Link></> : null}</p>
+        {date ? <p className="quiet-note">Demande clôturée le {new Date(date).toLocaleDateString('fr-FR')}</p> : null}
+        <p className="member-archive__context">{archivedRequestContext(proposal, listings[proposal.targetListingId], activity.history)}</p>
+        {proposal.message ? <p className="quiet-note">Message initial : {proposal.message}</p> : null}
+      </article>
+    );
+  }
+
   function transactionCard(transaction: MarketplaceTransaction) {
-    const p = transactionPerspective(transaction, subject ?? '');
+    const p = transactionPerspective(transaction, subject);
     if (!p) return null;
     const complete = transaction.status === 'COMPLETED';
     const ongoing = transaction.status === 'IN_PROGRESS';
@@ -172,7 +223,7 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
         {complete && transaction.completedAt ? <p className="quiet-note">Finalisé le {new Date(transaction.completedAt).toLocaleDateString('fr-FR')}</p> : null}
         <p className="quiet-note">Votre confirmation : {p.mine ? 'reçue' : 'en attente'} · Autre participant : {p.other ? 'confirmé' : 'en attente'}</p>
         {ongoing && !p.mine ? <button type="button" className="button button--small" disabled={busy !== null}
-          onClick={() => void execute(transaction.id, 'confirm')}>Confirmer la remise</button> : null}
+          onClick={() => onAction(transaction.id, 'confirm')}>Confirmer la remise</button> : null}
         {ongoing && p.mine ? <p className="quiet-note">Vous avez confirmé. En attente de l’autre participant.</p> : null}
       </article>
     );
@@ -182,12 +233,7 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
     <section className="marketplace-dashboard" aria-label="Mes dons et trocs">
       <div className="section-heading section-heading--compact">
         <div><span className="eyebrow">Échanges entre membres</span><h2>Mes dons et trocs</h2></div>
-        <button type="button" className="button button--quiet button--small" onClick={() => {
-          setLoading(true);
-          void refresh().then(() => onListingsRefresh?.()).catch((e: unknown) => {
-            setError(e instanceof Error ? e.message : 'Erreur de chargement.');
-          }).finally(() => setLoading(false));
-        }} disabled={loading || busy !== null}>Actualiser</button>
+        <button type="button" className="button button--quiet button--small" onClick={onRefresh} disabled={loading || busy !== null}>Actualiser</button>
       </div>
       <p className="marketplace-dashboard__help">
         Suivez vos actions en cours et vos échanges réellement terminés, sans compter deux fois une demande acceptée.
@@ -202,7 +248,8 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
         <a href="#echanges-recus">À répondre <span>{loading ? '…' : activity.pendingReceived.length}</span></a>
         <a href="#echanges-envoyes">En attente <span>{loading ? '…' : activity.pendingSent.length}</span></a>
         <a href="#echanges-remises">À confirmer <span>{loading ? '…' : counts.toConfirm}</span></a>
-        <a href="#echanges-historique">Historique <span>{loading ? '…' : activity.history.length}</span></a>
+        <a href="#echanges-historique">Transactions <span>{loading ? '…' : activity.history.length}</span></a>
+        <a href="#echanges-demandes-historique">Anciennes demandes <span>{loading ? '…' : activity.archived.length}</span></a>
         <Link href="/messages">Messages privés <span>↗</span></Link>
       </nav>
       {notice ? <p role="status" className="notice notice--success">{notice}</p> : null}
@@ -238,9 +285,9 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
         {!loading && !activity.history.length ? <p className="quiet-note">Aucune transaction dans l’historique.</p> : null}
       </section>
       <section id="echanges-demandes-historique" aria-labelledby="echanges-demandes-historique-titre">
-        <h3 id="echanges-demandes-historique-titre">Historique des demandes ({activity.archived.length})</h3>
-        <p className="marketplace-dashboard__section-note">Demandes refusées ou annulées, distinctes des transactions.</p>
-        <div className="marketplace-dashboard__grid">{activity.archived.map(({proposal, incoming}) => proposalCard(proposal, incoming))}</div>
+        <h3 id="echanges-demandes-historique-titre">Anciennes demandes sans remise ({activity.archived.length})</h3>
+        <p className="marketplace-dashboard__section-note">Anciennes demandes sans remise. Le statut concerne la demande, pas l’objet ni une autre transaction.</p>
+        <div className="marketplace-dashboard__grid">{activity.archived.map(({proposal, incoming}) => archivedCard(proposal, incoming))}</div>
         {!loading && !activity.archived.length ? <p className="quiet-note">Aucune demande clôturée sans remise.</p> : null}
       </section>
     </section>
