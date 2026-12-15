@@ -37,19 +37,32 @@ export function exchangeActivity(received: MarketplaceProposal[], sent: Marketpl
   const pendingReceived = received.filter(p => p.status === 'PENDING' && !linked.has(p.id));
   const pendingSent = sent.filter(p => p.status === 'PENDING' && !linked.has(p.id));
   const unmatchedAccepted = [...received, ...sent].filter(p => p.status === 'ACCEPTED' && !linked.has(p.id));
-  const archived = [...received.map(proposal => ({ proposal, incoming: true })),
+  const closedRequests = [...received.map(proposal => ({ proposal, incoming: true })),
     ...sent.map(proposal => ({ proposal, incoming: false }))]
     .filter(({ proposal }) => !linked.has(proposal.id) && (proposal.status === 'REJECTED' || proposal.status === 'CANCELLED'));
   const ongoing = ownTransactions.filter(t => t.status === 'IN_PROGRESS');
   const history = ownTransactions.filter(t => t.status !== 'IN_PROGRESS');
   const completed = history.filter(t => t.status === 'COMPLETED');
+  // Consolidate only attempts for exactly the same participants and objects.
+  // Never rewrite a refusal in storage or hide another member's failed request.
+  const previousAttempts: Record<string, MarketplaceProposal[]> = {};
+  const archived = closedRequests.filter(({ proposal, incoming }) => {
+    const successful = completed.find(t =>
+      t.targetListingId === proposal.targetListingId &&
+      t.requesterId === proposal.requesterId &&
+      t.offeredListingId === proposal.offeredListingId &&
+      (incoming ? t.ownerId === subject : t.requesterId === subject));
+    if (!successful) return true;
+    (previousAttempts[successful.id] ??= []).push(proposal);
+    return false;
+  });
   const counts = { given: 0, received: 0, trade: 0, toConfirm: 0 };
   for (const t of completed) {
     const perspective = transactionPerspective(t, subject);
     if (perspective) counts[perspective.kind]++;
   }
   counts.toConfirm = ongoing.filter(t => !transactionPerspective(t, subject)?.mine).length;
-  return { pendingReceived, pendingSent, unmatchedAccepted, archived, ongoing, history, counts };
+  return { pendingReceived, pendingSent, unmatchedAccepted, archived, previousAttempts, ongoing, history, counts };
 }
 
 /** A request's historical outcome and an object's present availability are separate facts. */

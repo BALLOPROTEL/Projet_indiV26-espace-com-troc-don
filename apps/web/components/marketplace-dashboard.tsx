@@ -221,6 +221,15 @@ export function MarketplaceActivityView({ activity, subject, listings, loading, 
           {p.incomingId ? <div><span className="eyebrow">{complete ? 'Objet reçu' : 'Objet à recevoir'}</span>{listingPreview(p.incomingId)}</div> : null}
         </div>
         {complete && transaction.completedAt ? <p className="quiet-note">Finalisé le {new Date(transaction.completedAt).toLocaleDateString('fr-FR')}</p> : null}
+        {activity.previousAttempts[transaction.id]?.length ? (
+          <details className="member-archive__context">
+            <summary>Demandes précédentes ({activity.previousAttempts[transaction.id].length})</summary>
+            <p>Cette transaction a abouti. Les tentatives précédentes sont conservées pour consultation.</p>
+            <ul>{activity.previousAttempts[transaction.id].map(attempt =>
+              <li key={attempt.id}>{proposalStatus[attempt.status]} · {new Date(attempt.resolvedAt ?? attempt.updatedAt).toLocaleDateString('fr-FR')}</li>
+            )}</ul>
+          </details>
+        ) : null}
         <p className="quiet-note">Votre confirmation : {p.mine ? 'reçue' : 'en attente'} · Autre participant : {p.other ? 'confirmé' : 'en attente'}</p>
         {ongoing && !p.mine ? <button type="button" className="button button--small" disabled={busy !== null}
           onClick={() => onAction(transaction.id, 'confirm')}>Confirmer la remise</button> : null}
@@ -286,7 +295,7 @@ export function MarketplaceActivityView({ activity, subject, listings, loading, 
       </section>
       <section id="echanges-demandes-historique" aria-labelledby="echanges-demandes-historique-titre">
         <h3 id="echanges-demandes-historique-titre">Anciennes demandes sans remise ({activity.archived.length})</h3>
-        <p className="marketplace-dashboard__section-note">Anciennes demandes sans remise. Le statut concerne la demande, pas l’objet ni une autre transaction.</p>
+        <p className="marketplace-dashboard__section-note">Demandes refusées ou annulées qui n’ont pas abouti à une transaction entre les mêmes participants pour les mêmes objets.</p>
         <div className="marketplace-dashboard__grid">{activity.archived.map(({proposal, incoming}) => archivedCard(proposal, incoming))}</div>
         {!loading && !activity.archived.length ? <p className="quiet-note">Aucune demande clôturée sans remise.</p> : null}
       </section>

@@ -75,10 +75,31 @@ describe('archived request versus actual transfer', () => {
   it('distinguishes a refused attempt from a successful later or separate request for the same object', () => {
     const data = exchangeActivity([], [old, proposal('new','ACCEPTED')], [successful], 'member');
     expect(data.history).toEqual([successful]);
-    expect(data.archived).toEqual([{proposal:old,incoming:false}]);
+    expect(data.archived).toEqual([]);
+    expect(data.previousAttempts).toEqual({new:[old]});
+    const giver = exchangeActivity([old, proposal('new','ACCEPTED')], [], [successful], 'other');
+    expect(giver.archived).toEqual([]);
+    expect(giver.previousAttempts).toEqual({new:[old]});
     expect(data.counts.received).toBe(1);
     expect(archivedRequestContext(old, listing('APPROVED','COMPLETED'), data.history))
       .toContain('Une autre demande');
+  });
+  it('keeps refusals for another requester or different trade counterpart and unfinished exchanges separate', () => {
+    const another = {...old, id:'another', requesterId:'third-party'};
+    const differentTrade = {...old, id:'different', type:'TRADE_OFFER' as const, offeredListingId:'different-object'};
+    const otherResult = exchangeActivity([old, another, differentTrade], [], [successful], 'other');
+    expect(otherResult.archived.map(x => x.proposal.id)).toEqual(['another','different']);
+    expect(otherResult.previousAttempts).toEqual({new:[old]});
+    for (const status of ['IN_PROGRESS','CANCELLED'] as const) {
+      const result = exchangeActivity([], [old], [{...successful,status}], 'member');
+      expect(result.archived).toHaveLength(1);
+      expect(result.previousAttempts).toEqual({});
+    }
+    const trade = {...successful, offeredListingId:'same-object'};
+    const previousTrade = {...old, type:'TRADE_OFFER' as const, offeredListingId:'same-object'};
+    const tradeResult = exchangeActivity([], [previousTrade,differentTrade], [trade], 'member');
+    expect(tradeResult.previousAttempts).toEqual({new:[previousTrade]});
+    expect(tradeResult.archived.map(x=>x.proposal.id)).toEqual(['different']);
   });
   it('does not imply that another requester was the beneficiary of this refused request', () => {
     expect(archivedRequestContext(old, listing('APPROVED','COMPLETED'), [{...successful, requesterId:'someone-else'}]))

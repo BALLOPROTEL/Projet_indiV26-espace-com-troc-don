@@ -462,12 +462,12 @@ async function browserApi(token, path) {
   return response.json();
 }
 
-async function seedBrowserJourneys(owner, requester) {
+async function seedBrowserJourneys(owner, requester, ids = browserIds, prefix = 'J00') {
   const listings = [
-    { id: browserIds.donation, ownerId: owner.sub, title: 'M9 visual donation accepted', operationType: 'DONATION', category: 'J00 Livres', city: 'J00 Paris', condition: 'GOOD' },
-    { id: browserIds.rejected, ownerId: owner.sub, title: 'M9 visual donation refused', operationType: 'DONATION', category: 'J00 Livres', city: 'J00 Paris', condition: 'FAIR' },
-    { id: browserIds.trade, ownerId: owner.sub, title: 'M9 visual trade requested', operationType: 'TRADE', category: 'J00 Livres', city: 'J00 Lyon', condition: 'GOOD' },
-    { id: browserIds.offered, ownerId: requester.sub, title: 'M9 visual trade offered', operationType: 'TRADE', category: 'J00 Jeux', city: 'J00 Paris', condition: 'GOOD' },
+    { id: ids.donation, ownerId: owner.sub, title: 'M9 visual donation accepted', operationType: 'DONATION', category: prefix + ' Livres', city: prefix + ' Paris', condition: 'GOOD' },
+    { id: ids.rejected, ownerId: owner.sub, title: 'M9 visual donation refused', operationType: 'DONATION', category: prefix + ' Livres', city: prefix + ' Paris', condition: 'FAIR' },
+    { id: ids.trade, ownerId: owner.sub, title: 'M9 visual trade requested', operationType: 'TRADE', category: prefix + ' Livres', city: prefix + ' Lyon', condition: 'GOOD' },
+    { id: ids.offered, ownerId: requester.sub, title: 'M9 visual trade offered', operationType: 'TRADE', category: prefix + ' Jeux', city: prefix + ' Paris', condition: 'GOOD' },
   ];
   const source = 'const {PrismaClient}=require("./generated/prisma");' +
     'const listings=' + JSON.stringify(listings) + ';' +
@@ -1735,6 +1735,10 @@ async function runJuryFinalBrowserJourneys() {
 async function runFrontV2HomeJourney() {
   assert.equal(process.env.FRONT_V2_RUN_HOME, 'true');
   const moderatorToken = await browserToken('demo-moderator');
+  // Independent available fixtures: previously completed journey items must stay hidden.
+  const filterIds = { donation: 'filter-donation-'+randomUUID(), rejected: 'filter-refused-'+randomUUID(),
+    trade: 'filter-trade-'+randomUUID(), offered: 'filter-offered-'+randomUUID() };
+  await seedBrowserJourneys(moderatorToken, await browserToken('demo-user'), filterIds, 'J00 filtres');
   let publicListings = await browserApi(moderatorToken, '/api/listings');
 
   // Keep enough real approved fixtures to exercise a meaningful catalogue.
@@ -1872,7 +1876,7 @@ async function runFrontV2HomeJourney() {
 
   await runJ00ExchangeSearch({ publicListings, evaluate, waitUntil, journeyScreenshot });
   await runJ00AdvancedExchangeFilters({
-    publicListings, fixtureIds: [browserIds.donation, browserIds.rejected, browserIds.trade, browserIds.offered],
+    publicListings, fixtureIds: [filterIds.donation, filterIds.rejected, filterIds.trade, filterIds.offered],
     evaluate, waitUntil, journeyScreenshot,
   });
 

@@ -4,6 +4,9 @@ import { MarketplaceActivityView } from './marketplace-dashboard';
 import { exchangeActivity } from '../lib/member-activity';
 import type { Listing, MarketplaceProposal, MarketplaceTransaction } from '../lib/types';
 
+// The presentation component is tested independently of Keycloak session orchestration.
+vi.mock('./auth-provider', () => ({ useAuth: vi.fn() }));
+
 const object = (id: string, availabilityStatus: Listing['availabilityStatus'] = 'AVAILABLE'): Listing => ({
   id, ownerId:'owner', title:'Objet '+id, description:'Objet utile',
   operationType:'DONATION', status:'APPROVED', availabilityStatus, moderationReason:null,
@@ -37,17 +40,26 @@ describe('member activity view', () => {
     const receiver = render('requester',[],[old,accepted],[actual]);
     expect(giver).toContain('Don effectué');
     expect(receiver).toContain('Don reçu');
-    expect(giver).toContain('Demande de don reçue');
-    expect(receiver).toContain('Demande de don envoyée');
+    expect(giver).not.toContain('Demande de don reçue');
+    expect(receiver).not.toContain('Demande de don envoyée');
     for (const html of [giver,receiver]) {
-      expect(html).toContain('Une autre demande pour cet objet a abouti');
+      expect(html).toContain('Demandes précédentes (1)');
+      expect(html).toContain('<details');
       expect(html).toContain('Refusée');
-      expect(html).toContain('data-proposal-id="old"');
+      expect(html).not.toContain('data-proposal-id="old"');
       expect(html).not.toContain('data-proposal-id="actual"');
       expect(html).toContain('data-state="COMPLETED"');
-      expect(html).toContain('Anciennes demandes sans remise (1)');
+      expect(html).toContain('Anciennes demandes sans remise (0)');
       expect(html).not.toContain('Confirmer la remise');
     }
+  });
+  it('keeps a genuine refusal for another recipient in the separate archive', () => {
+    const old = {...request('old','REJECTED'), requesterId:'another-member'};
+    const html = render('owner',[old,request('actual','ACCEPTED')],[],[tx('actual','COMPLETED')]);
+    expect(html).toContain('Anciennes demandes sans remise (1)');
+    expect(html).toContain('data-proposal-id="old"');
+    expect(html).toContain('Cet objet a été attribué');
+    expect(html).not.toContain('Demandes précédentes (1)');
   });
   it('renders available actions, pending sent offers and ongoing handovers', () => {
     const html = render('owner',[request('new','PENDING','b','c')],[request('sent','PENDING','c')],
