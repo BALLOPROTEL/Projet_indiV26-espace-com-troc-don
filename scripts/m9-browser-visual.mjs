@@ -964,6 +964,16 @@ async function runRealBrowserJourneys() {
     const record = await response.json();
     assert.equal(record.availabilityStatus, availability, 'Catalog listing state ' + listingId);
   }
+  // LOCAL-FIX-01: completed items disappear from discovery, not from historical links.
+  const discoveryResponse = await fetch(browserGateway + '/api/listings', { signal: AbortSignal.timeout(12000) });
+  assert.equal(discoveryResponse.status, 200);
+  const discovered = await discoveryResponse.json();
+  for (const id of [browserIds.donation, browserIds.trade, browserIds.offered]) {
+    assert.ok(!discovered.some(item => item.id === id), 'Completed listing must be absent from public discovery: ' + id);
+  }
+  assert.ok(discovered.some(item => item.id === browserIds.rejected),
+    'Available listing must remain discoverable after refusal');
+  console.log('[LOCAL-FIX-01] DON and both TROC items hidden from public discovery; refused DON remains available: PASS');
   const notificationProposals = await browserApi(requester, '/api/proposals/me');
   const notificationOther = await browserToken('demo-requester');
   await runJ005Notifications({
@@ -1650,6 +1660,22 @@ async function runJuryFinalBrowserJourneys() {
     assert.equal(record.status, 'APPROVED');
     assert.equal(record.availabilityStatus, availability);
   }
+
+  const publicResponse = await fetch(browserGateway + '/api/listings', { signal: AbortSignal.timeout(12000) });
+  assert.equal(publicResponse.status, 200);
+  const publicListings = await publicResponse.json();
+  for (const listing of [shelf, bag, books]) {
+    assert.ok(!publicListings.some(item => item.id === listing.id),
+      'Completed jury listing must not appear in public discovery: ' + listing.id);
+  }
+  assert.ok(publicListings.some(item => item.id === lamp.id), 'Refused donation must remain discoverable');
+  const searchResponse = await fetch(browserGateway + '/api/listings?q=' + encodeURIComponent('Sac à dos'), {
+    signal: AbortSignal.timeout(12000),
+  });
+  assert.equal(searchResponse.status, 200);
+  const searchResults = await searchResponse.json();
+  assert.ok(!searchResults.some(item => item.id === bag.id), 'Completed trade must not appear in search');
+  console.log('[LOCAL-FIX-01] Jury DON/TROC discovery and search after completion: PASS');
 
   await verifyCompletedTrade({ read: browserApi, owner: ownerToken, requester: requesterToken, targetId: bag.id, offeredId: books.id });
   console.log('[SIMP-03] Completed jury trade: persisted proposal, transaction, owners and Catalog relations: PASS');
