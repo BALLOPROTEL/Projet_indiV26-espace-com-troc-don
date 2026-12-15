@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react';
 import { ordersApi } from '../lib/api';
 import type { Order, OrderStatus } from '../lib/types';
 import { useAuth } from './auth-provider';
-import { RoadmapBadge } from './design-system';
 
 function money(cents: number, currency = 'EUR') {
   return new Intl.NumberFormat('fr-FR', {
@@ -156,7 +155,7 @@ export function OrdersPage() {
           <h1>Mes commandes</h1>
           <p>Historique réel des commandes et réservations de stock.</p>
         </div>
-        <RoadmapBadge>STRIPE CHECKOUT · MODE TEST</RoadmapBadge>
+        <span className="pm-order-status">STRIPE CHECKOUT · MODE TEST</span>
       </header>
 
       {orders.length === 0 ? (

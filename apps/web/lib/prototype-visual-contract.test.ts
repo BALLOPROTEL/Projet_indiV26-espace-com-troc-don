@@ -72,3 +72,30 @@ describe('#149 prototype visual contract', () => {
     expect(design).toContain('min-height: 44px');
   });
 });
+
+describe('final flat interface contract', () => {
+  it('removes decorative gradients and endless animations from shared and route-specific styles', () => {
+    const styles = [
+      '../app/globals.css', '../app/design-system.css', '../app/prototype-operational.css',
+      '../app/home-v2.css', '../app/espace/space-v3.css', '../app/annonces/[id]/product-v2.css',
+      '../app/admin/admin-v2.css', '../app/admin/boutique/admin-products.css',
+      '../app/moderation/management-v2.css',
+      '../../../infra/keycloak/themes/petite-maison/login/resources/css/login.css',
+    ];
+    for (const style of styles) {
+      const css = readFileSync(new URL(style, import.meta.url), 'utf8');
+      expect(css, style).not.toMatch(/(?:linear|radial|conic)-gradient\(/);
+      expect(css, style).not.toMatch(/animation\s*:[^;{}]*\binfinite\b/);
+    }
+  });
+  it('uses shared SVG icons and groups the home shop preview without duplicate promotional cards', () => {
+    const home = readFileSync(new URL('../components/home-experience.tsx', import.meta.url), 'utf8');
+    const card = readFileSync(new URL('../components/exchange-listing-card.tsx', import.meta.url), 'utf8');
+    expect(header).toContain('<SiteIcon name={link.icon} />');
+    expect(home).toContain('pm-home-universe-strip');
+    expect(home).not.toContain('pm-home-shop-grid');
+    expect(home).not.toContain('<RoadmapBadge');
+    expect(card).not.toContain('pm-exchange-card__badge');
+    expect(card).toContain('copy.eyebrow');
+  });
+});

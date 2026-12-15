@@ -12,6 +12,6 @@ describe('shared accessible decorative icons', () => {
     expect(html).toContain('focusable="false"');
     expect(html).toContain('viewBox="0 0 24 24"');
     expect(html).toContain('stroke="currentColor"');
-    expect(html).toContain('<path');
+    expect(html).toMatch(/<(?:path|rect|circle)\b/);
   });
 });

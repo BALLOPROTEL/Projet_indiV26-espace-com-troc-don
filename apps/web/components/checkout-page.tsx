@@ -11,7 +11,6 @@ import {
 import { cartApi, ordersApi } from '../lib/api';
 import type { Cart, CreateOrderInput } from '../lib/types';
 import { useAuth } from './auth-provider';
-import { RoadmapBadge } from './design-system';
 
 function money(cents: number, currency = 'EUR') {
   return new Intl.NumberFormat('fr-FR', {
@@ -241,7 +240,7 @@ export function CheckoutPage() {
               <span className="pm-overline">COMMANDE RÉELLE · L5B</span>
               <h2>Coordonnées de livraison</h2>
             </div>
-            <RoadmapBadge>PAIEMENT NON ACTIVÉ</RoadmapBadge>
+            <span className="pm-order-status">PAIEMENT NON ACTIVÉ</span>
           </div>
 
           <div className="pm-checkout-fields">
