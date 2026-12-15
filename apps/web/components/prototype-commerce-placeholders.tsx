@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { RoadmapBadge } from './design-system';
+import { SiteIcon } from './site-icon';
 
 function Breadcrumb({
   items,
@@ -31,18 +31,15 @@ export function ProductPlaceholderPage() {
 
       <div className="pm-product-placeholder">
         <div className="pm-product-placeholder__visual" aria-hidden="true">
-          <span>✦</span>
+          <span><SiteIcon name="image" /></span>
           <strong>PRODUIT</strong>
         </div>
 
         <section className="pm-product-placeholder__info">
-          <span className="pm-overline">CATALOGUE RÉEL CONNECTÉ</span>
+          <span className="pm-overline">Boutique</span>
           <h1>Choisissez un produit publié</h1>
-          <RoadmapBadge>LOT L4A</RoadmapBadge>
           <p>
-            Les fiches produit utilisent désormais les vrais prix, variantes
-            stocks et images du service Catalog. Cette route neutre ne fabrique aucun
-            produit lorsqu’aucun identifiant réel n’a été sélectionné.
+            Sélectionnez un article de la boutique pour consulter ses photos, son prix et ses options.
           </p>
 
           <div className="pm-product-placeholder__actions">
@@ -51,13 +48,6 @@ export function ProductPlaceholderPage() {
             </Link>
           </div>
 
-          <ul className="pm-product-placeholder__specs">
-            <li><strong>Catalogue :</strong> backend Produit connecté</li>
-            <li><strong>Images :</strong> médias réels Catalog / MinIO</li>
-            <li><strong>Panier :</strong> connecté au Commerce Service</li>
-            <li><strong>Commande :</strong> brouillon réel connecté en L5B</li>
-            <li><strong>Paiement :</strong> volontairement reporté au lot suivant</li>
-          </ul>
         </section>
       </div>
     </div>

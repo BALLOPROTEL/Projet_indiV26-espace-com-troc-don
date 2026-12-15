@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react';
 import { ordersApi } from '../lib/api';
 import type { Order, OrderStatus } from '../lib/types';
 import { useAuth } from './auth-provider';
-import { RoadmapBadge } from './design-system';
 
 function money(cents: number, currency = 'EUR') {
   return new Intl.NumberFormat('fr-FR', {
@@ -253,13 +252,13 @@ export function OrderConfirmationPage({
           sous-total figé au moment de sa préparation.
         </p>
 
-        <RoadmapBadge>
+        <span className="pm-order-status">
           {order.status === 'PAID'
             ? 'PAIEMENT STRIPE CONFIRMÉ'
             : order.status === 'AWAITING_PAYMENT'
               ? 'STOCK RÉSERVÉ · STRIPE TEST'
               : 'PAIEMENT NON EFFECTUÉ'}
-        </RoadmapBadge>
+        </span>
 
         <div className="pm-order-confirmation__details">
           <div>

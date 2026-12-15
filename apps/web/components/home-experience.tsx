@@ -5,14 +5,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { listingsApi } from '../lib/api';
 import type { Listing } from '../lib/types';
 import { ListingCard } from './listing-card';
-import { RoadmapBadge, SectionHeading } from './design-system';
+import { SectionHeading } from './design-system';
+import { SiteIcon } from './site-icon';
 
 const shopUniverses = [
-  ['🧛', 'Figurines'],
-  ['🎬', 'Films & Blu-ray'],
-  ['📚', 'BD & Livres'],
-  ['🎲', 'Jeux'],
-  ['🎁', 'Goodies'],
+  ['package', 'Figurines'],
+  ['film', 'Films & Blu-ray'],
+  ['book', 'BD & Livres'],
+  ['game', 'Jeux'],
+  ['gift', 'Goodies'],
 ] as const;
 
 export function HomeExperience() {
@@ -57,14 +58,13 @@ export function HomeExperience() {
     <div className="pm-home home-v2">
       <section className="pm-hero home-v2__welcome" aria-labelledby="pm-home-title">
         <div className="pm-hero__copy">
-          <span className="pm-eyebrow">✦ Boutique &amp; univers communautaire</span>
+          <span className="pm-eyebrow">Boutique &amp; communauté</span>
           <h1 id="pm-home-title">
             Des frissons à acheter.<br />
             <em>Des passions à partager.</em>
           </h1>
           <p>
-            Découvrez les univers de la maison, puis retrouvez chaque expérience
-            sur sa propre page : boutique, échanges, fanzines et festival.
+            Collectionnez, échangez et partagez votre passion du fantastique.
           </p>
           <div className="pm-hero__actions home-v2__hero-actions">
             <Link className="pm-button pm-button--orange" href="/boutique">
@@ -78,7 +78,7 @@ export function HomeExperience() {
 
         <div className="pm-hero__graphic" aria-hidden="true">
           <div className="pm-moon" />
-          <span className="pm-bat">⌁</span>
+          
           <div className="pm-house">
             <div className="pm-house__roof" />
             <div className="pm-house__main" />
@@ -86,55 +86,26 @@ export function HomeExperience() {
             <div className="pm-house__window pm-house__window--two" />
             <div className="pm-house__door" />
           </div>
-          <div className="pm-hero-float pm-hero-float--a">🛍️ Boutique &amp; collections</div>
-          <div className="pm-hero-float pm-hero-float--b">♻️ Échanges entre passionnés</div>
         </div>
       </section>
 
       <section className="pm-promises" aria-label="Promesses de la plateforme">
-        <article><span>📦</span><div><strong>Univers boutique</strong><small>Catalogue commercial à venir</small></div></article>
-        <article><span>🔐</span><div><strong>Parcours sécurisé</strong><small>Connexion Keycloak</small></div></article>
-        <article><span>♻️</span><div><strong>Seconde vie</strong><small>Dons et trocs entre membres</small></div></article>
-        <article><span>💬</span><div><strong>Une vraie communauté</strong><small>Échanges avec les passionnés</small></div></article>
+        <article><span><SiteIcon name="package" /></span><div><strong>Univers boutique</strong><small>Produits et collections</small></div></article>
+        <article><span><SiteIcon name="shield" /></span><div><strong>Parcours sécurisé</strong><small>Votre compte protégé</small></div></article>
+        <article><span><SiteIcon name="exchange" /></span><div><strong>Seconde vie</strong><small>Dons et trocs entre membres</small></div></article>
+        <article><span><SiteIcon name="message" /></span><div><strong>Une vraie communauté</strong><small>Échanges avec les passionnés</small></div></article>
       </section>
 
-      <section className="pm-section">
+      <section className="pm-section pm-home-shop-teaser">
         <SectionHeading
-          eyebrow="Explorez nos univers"
-          title="Une maison, plusieurs expériences"
-          description="Chaque univers possède désormais sa propre page."
+          title="Explorer la boutique"
+          description="Livres, films, jeux et objets de collection."
         />
         <div className="pm-home-universe-strip">
           {shopUniverses.map(([icon, label]) => (
             <Link href="/boutique" key={label}>
-              <span aria-hidden="true">{icon}</span>
+              <span aria-hidden="true"><SiteIcon name={icon} /></span>
               <strong>{label}</strong>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="pm-section pm-home-shop-teaser" aria-labelledby="home-shop-title">
-        <div className="pm-home-section-line">
-          <div>
-            <span className="pm-overline">Boutique</span>
-            <h2 id="home-shop-title">Les coups de cœur du moment</h2>
-            <p>Le catalogue réel sera affiché uniquement quand son backend sera disponible.</p>
-          </div>
-          <Link className="pm-text-link" href="/boutique">Tout voir →</Link>
-        </div>
-        <div className="pm-home-shop-grid">
-          {[
-            ['🧛', 'Figurines'],
-            ['🎬', 'Films & Blu-ray'],
-            ['📖', 'Fanzines'],
-            ['🎲', 'Jeux'],
-          ].map(([icon, label]) => (
-            <Link href="/boutique" key={label}>
-              <div aria-hidden="true">{icon}</div>
-              <small>UNIVERS</small>
-              <strong>{label}</strong>
-              <RoadmapBadge>BIENTÔT</RoadmapBadge>
             </Link>
           ))}
         </div>
@@ -146,7 +117,7 @@ export function HomeExperience() {
           <h2>Un objet chez vous.<br />Une belle histoire ailleurs.</h2>
           <p>
             Proposez un livre, un jeu, une figurine ou un objet en don ou en troc.
-            Les annonces et transactions sont reliées aux services réels.
+            Retrouvez les annonces des autres membres.
           </p>
           <div className="pm-community-feature__actions">
             <Link className="pm-button pm-button--teal" href="/echanges">
@@ -158,7 +129,7 @@ export function HomeExperience() {
           </div>
         </div>
         <div className="pm-swap-illustration" aria-hidden="true">
-          <span>📚</span><strong>⇄</strong><span>🎲</span>
+          <span><SiteIcon name="book" /></span><strong><SiteIcon name="exchange" /></strong><span><SiteIcon name="game" /></span>
         </div>
       </section>
 
@@ -167,7 +138,7 @@ export function HomeExperience() {
           eyebrow="Communauté"
           title="Tout juste dans la communauté"
           titleId="pm-community-title"
-          description="Un aperçu des dernières annonces approuvées. Le catalogue complet est sur la page Échanges & dons."
+          description="Les dernières annonces de don et de troc."
           action={<Link className="pm-text-link" href="/echanges">Tout voir →</Link>}
         />
 
@@ -221,23 +192,23 @@ export function HomeExperience() {
       <section className="pm-section pm-story-grid">
         <article>
           <div className="pm-story-art" aria-hidden="true">
-            <strong>ÉPOUVANTE</strong><span>☾</span>
+            <strong>ÉPOUVANTE</strong><span><SiteIcon name="moon" /></span>
           </div>
           <div>
             <span className="pm-overline">Le fanzine</span>
             <h2>Des histoires à dévorer.</h2>
-            <p>Découvrez l’espace éditorial sur sa page dédiée.</p>
+            <p>Découvrez les publications de la maison.</p>
             <Link className="pm-text-link" href="/fanzines">Découvrir →</Link>
           </div>
         </article>
         <article>
           <div className="pm-story-art pm-story-art--festival" aria-hidden="true">
-            <strong>FESTIVAL</strong><span>✦</span>
+            <strong>FESTIVAL</strong><span><SiteIcon name="film" /></span>
           </div>
           <div>
             <span className="pm-overline">Événements</span>
             <h2>Le Petit Festival</h2>
-            <p>Actualités et rencontres ont désormais leur propre espace.</p>
+            <p>Retrouvez les actualités et les rencontres.</p>
             <Link className="pm-text-link" href="/festival">Voir l’actualité →</Link>
           </div>
         </article>

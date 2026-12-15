@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { SiteIcon } from './site-icon';
 import { useEffect, useState } from 'react';
 import { editorialApi, userRequestError } from '../lib/api';
 import type { Fanzine, FestivalEntry } from '../lib/types';
@@ -64,7 +65,7 @@ export function FanzinesConnectedPage() {
 
       <section className="pm-editorial-hero">
         <div>
-          <span>✦ L’ESPACE FANZINE</span>
+          <span>L’espace fanzine</span>
           <h2>Le fantastique entre vos mains.</h2>
           <p>
             Lecture numérique et archives réelles, sans faux numéros ni faux
@@ -101,7 +102,7 @@ export function FanzinesConnectedPage() {
           <div className="pm-news-grid">
             {items.map((item) => (
               <article key={item.id} className="pm-editorial-real-card">
-                <div aria-hidden="true">📖</div>
+                <div aria-hidden="true"><SiteIcon name="book" /></div>
                 <small>{item.issueLabel ?? 'FANZINE'}</small>
                 <h3>{item.title}</h3>
                 <p>{item.excerpt}</p>
@@ -242,7 +243,7 @@ export function FestivalConnectedPage() {
             Seules les annonces réellement publiées par l’équipe sont visibles.
           </p>
         </div>
-        <strong aria-hidden="true">🎥</strong>
+        <strong aria-hidden="true"><SiteIcon name="film" /></strong>
       </section>
 
       <section className="pm-prototype-section" aria-labelledby="festival-feed-title">
@@ -272,7 +273,7 @@ export function FestivalConnectedPage() {
           <div className="pm-news-grid">
             {items.map((item) => (
               <article key={item.id} className="pm-editorial-real-card">
-                <div aria-hidden="true">🎬</div>
+                <div aria-hidden="true"><SiteIcon name="film" /></div>
                 <small>FESTIVAL / ACTUALITÉ</small>
                 <h3>{item.title}</h3>
                 <p>{item.summary}</p>

@@ -16,7 +16,7 @@ import {
 } from '../lib/api';
 import type { Product } from '../lib/types';
 import { useAuth } from './auth-provider';
-import { RoadmapBadge } from './design-system';
+import { SiteIcon } from './site-icon';
 
 function money(cents: number, currency: string) {
   return new Intl.NumberFormat('fr-FR', {
@@ -42,7 +42,7 @@ function ProductVisual({
         className={`pm-real-product-visual ${className}`.trim()}
         aria-label="Visuel produit indisponible"
       >
-        <span aria-hidden="true">✦</span>
+        <span aria-hidden="true"><SiteIcon name="image" /></span>
         <strong>VISUEL INDISPONIBLE</strong>
       </div>
     );
@@ -321,18 +321,15 @@ export function ProductCatalog() {
 
           {loadState === null ? (
             <div className="pm-prototype-empty" role="status" aria-busy="true">
-              <RoadmapBadge>CATALOGUE RÉEL</RoadmapBadge>
               <h2>Chargement de la boutique…</h2>
             </div>
           ) : loadState.error ? (
             <div className="pm-prototype-empty" role="alert">
-              <RoadmapBadge>INDISPONIBLE</RoadmapBadge>
               <h2>Impossible de charger la boutique.</h2>
               <p>{loadState.error}</p>
             </div>
           ) : products.length === 0 ? (
             <div className="pm-prototype-empty" role="status">
-              <RoadmapBadge>CATALOGUE RÉEL</RoadmapBadge>
               <h2>Aucun produit publié pour le moment.</h2>
               <p>
                 Aucun article fictif n’est injecté : la vitrine se remplira
@@ -489,7 +486,6 @@ export function ProductDetail({
     return (
       <div className="pm-prototype-page">
         <div className="pm-prototype-empty">
-          <RoadmapBadge>PRODUIT INTROUVABLE</RoadmapBadge>
           <h1>Ce produit n’est pas publié.</h1>
           <p>
             Il a peut-être été archivé ou n’a jamais été rendu public.

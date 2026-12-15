@@ -53,7 +53,7 @@
 }
 
 .management-v2__section-head > strong {
-  border-radius: 999px;
+  border-radius: 8px;
   background: #e7f7f4;
   color: var(--pm-teal-dark);
   padding: 7px 10px;
@@ -155,7 +155,7 @@
 
 .moderation-review__kind,
 .moderation-review__pending {
-  border-radius: 999px;
+  border-radius: 8px;
   padding: 5px 8px;
   font-size: .6rem;
   font-weight: 800;
@@ -301,7 +301,7 @@
   gap: 18px;
   align-items: center;
   border: 1px solid #dce4e9;
-  border-radius: 12px;
+  border-radius: 8px;
   background: #fff;
   padding: 16px;
 }
