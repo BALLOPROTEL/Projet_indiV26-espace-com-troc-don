@@ -402,3 +402,15 @@
   font-weight: 800;
   cursor: pointer;
 }
+
+.admin-products__status,
+.admin-products__status--draft,
+.admin-products__status--published,
+.admin-products__status--archived {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  text-transform: none;
+  letter-spacing: normal;
+}

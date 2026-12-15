@@ -429,3 +429,27 @@
   color: #334155; padding: 9px 11px; font-size: .79rem; line-height: 1.55;
 }
 .workspace-v3 .member-archive .status { background: #edf0f3; color: #334155; }
+
+/* Operational states remain legible as ordinary text, not decorative pills. */
+.workspace-v3 .personal-row__status,
+.workspace-v3 .personal-row__status--approved,
+.workspace-v3 .personal-row__status--rejected,
+.workspace-v3 .personal-row__status--completed,
+.workspace-v3 .personal-row__status--reserved,
+.workspace-v3 .member-archive .status,
+.workspace-v3 .marketplace-entry .status,
+.workspace-v3 .marketplace-dashboard__shortcuts a span {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.workspace-v3 .member-activity-metrics { gap: 0; border: 1px solid #d8e1e8; border-radius: 8px; background: #fff; }
+.workspace-v3 .member-activity-metrics article { border: 0; border-radius: 0; background: transparent; }
+.workspace-v3 .member-activity-metrics article + article { border-inline-start: 1px solid #d8e1e8; }
+@media (max-width: 720px) {
+  .workspace-v3 .member-activity-metrics { gap: 1px; background: #d8e1e8; }
+  .workspace-v3 .member-activity-metrics article { background: #fff; border: 0; }
+}

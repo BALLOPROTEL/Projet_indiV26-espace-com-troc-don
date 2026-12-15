@@ -41,6 +41,8 @@ export function SiteIcon({ name }: { name: IconName }) {
     <svg
       aria-hidden="true"
       focusable="false"
+      width="1em"
+      height="1em"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

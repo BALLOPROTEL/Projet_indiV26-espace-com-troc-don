@@ -4551,3 +4551,38 @@ body {
   color: #881337;
   overflow-wrap: anywhere;
 }
+
+/* Final visual language: flat surfaces, text statuses, predictable icon geometry.
+   Keep state-specific text, accessible focus and selected controls. */
+.pm-mobilebar a > span { display: inline-flex; align-items: center; }
+.pm-promises article > span,
+.pm-home-universe-strip a > span { display: inline-flex; color: var(--pm-teal-dark); }
+.pm-swap-illustration span { background: transparent; padding: 8px; }
+.pm-exchange-card__fallback > strong { transform: none; }
+.pm-exchange-card__member > svg { width: 18px; height: 18px; flex: 0 0 18px; }
+.pm-exchange-card__metadata span { background: transparent; padding: 0; color: #344054; font-weight: 600; }
+.pm-exchange-card__metadata { gap: 6px 12px; }
+.tag, .listing-card__availability, .pm-home .tag--donation, .pm-home .tag--trade,
+.pm-order-status, .status, .pm-roadmap-badge,
+.pm-roadmap-badge--orange, .pm-roadmap-badge--teal, .pm-roadmap-badge--navy {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  min-height: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 650;
+}
+.pm-exchange-hero > div > span, .pm-eyebrow {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding-inline: 0;
+}
+.listing-card__wishes span { background: transparent; border: 0; padding: 0; }
+.pm-home .listing-card--interactive:hover,
+.pm-exchange-page .listing-card--interactive:hover,
+.listing-card--interactive:hover { transform: none; }
+.pm-home-universe-strip a { min-height: 84px; border: 1px solid var(--pm-border); }
+.pm-home .pm-story-grid article { box-shadow: none; }
