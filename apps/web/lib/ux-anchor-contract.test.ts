@@ -70,7 +70,7 @@ describe('#149 dedicated-page navigation', () => {
     expect(accountShell).toContain('href="/mes-annonces"');
     expect(accountShell).toContain('href="/messages"');
 
-    expect(space).toContain('<MarketplaceDashboard />');
+    expect(space).toContain('<MarketplaceDashboard onListingsRefresh={loadMine} />');
     expect(space).toContain('<ListingForm');
   });
 
@@ -86,14 +86,16 @@ describe('#149 dedicated-page navigation', () => {
     expect(exchangePage).toContain('listingsApi.public()');
   });
 
-  it('exposes concrete sections for received, sent and completed exchange steps', () => {
-    for (const section of ['echanges-recus', 'echanges-envoyes', 'echanges-remises']) {
+  it('exposes concrete sections for pending requests, ongoing handovers and transaction history', () => {
+    for (const section of ['echanges-recus', 'echanges-envoyes', 'echanges-remises', 'echanges-historique']) {
       expect(exchanges).toContain(`href="#${section}"`);
       expect(exchanges).toContain(`id="${section}"`);
     }
     expect(exchanges).toContain('marketplaceApi.received');
     expect(exchanges).toContain('marketplaceApi.mine');
     expect(exchanges).toContain('marketplaceApi.transactions');
+    expect(exchanges).toContain('id="echanges-demandes-historique"');
+    expect(exchanges).toContain('await onListingsRefresh?.()');
   });
 
   it('keeps administrators and moderators on real existing destinations', () => {

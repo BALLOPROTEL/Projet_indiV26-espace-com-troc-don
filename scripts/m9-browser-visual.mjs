@@ -462,12 +462,12 @@ async function browserApi(token, path) {
   return response.json();
 }
 
-async function seedBrowserJourneys(owner, requester) {
+async function seedBrowserJourneys(owner, requester, ids = browserIds, prefix = 'J00') {
   const listings = [
-    { id: browserIds.donation, ownerId: owner.sub, title: 'M9 visual donation accepted', operationType: 'DONATION', category: 'J00 Livres', city: 'J00 Paris', condition: 'GOOD' },
-    { id: browserIds.rejected, ownerId: owner.sub, title: 'M9 visual donation refused', operationType: 'DONATION', category: 'J00 Livres', city: 'J00 Paris', condition: 'FAIR' },
-    { id: browserIds.trade, ownerId: owner.sub, title: 'M9 visual trade requested', operationType: 'TRADE', category: 'J00 Livres', city: 'J00 Lyon', condition: 'GOOD' },
-    { id: browserIds.offered, ownerId: requester.sub, title: 'M9 visual trade offered', operationType: 'TRADE', category: 'J00 Jeux', city: 'J00 Paris', condition: 'GOOD' },
+    { id: ids.donation, ownerId: owner.sub, title: 'M9 visual donation accepted', operationType: 'DONATION', category: prefix + ' Livres', city: prefix + ' Paris', condition: 'GOOD' },
+    { id: ids.rejected, ownerId: owner.sub, title: 'M9 visual donation refused', operationType: 'DONATION', category: prefix + ' Livres', city: prefix + ' Paris', condition: 'FAIR' },
+    { id: ids.trade, ownerId: owner.sub, title: 'M9 visual trade requested', operationType: 'TRADE', category: prefix + ' Livres', city: prefix + ' Lyon', condition: 'GOOD' },
+    { id: ids.offered, ownerId: requester.sub, title: 'M9 visual trade offered', operationType: 'TRADE', category: prefix + ' Jeux', city: prefix + ' Paris', condition: 'GOOD' },
   ];
   const source = 'const {PrismaClient}=require("./generated/prisma");' +
     'const listings=' + JSON.stringify(listings) + ';' +
@@ -935,14 +935,14 @@ async function runRealBrowserJourneys() {
     '(() => {const id=' + JSON.stringify(browserIds.donation) +
     ';return [...document.querySelectorAll(".marketplace-transactions .marketplace-entry")].some(c=>' +
     '[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")==="/annonces/"+id)' +
-    '&&c.innerText.includes("Terminé"));})()', 120);
+    '&&c.dataset.state==="COMPLETED");})()', 120);
   await journeyWaitAction(browserIds.trade, 'Confirmer la remise');
   await journeyClick('Confirmer la remise', browserIds.trade);
   await waitUntil('TROC completed in browser',
     '(() => {const id=' + JSON.stringify(browserIds.trade) +
     ';return [...document.querySelectorAll(".marketplace-transactions .marketplace-entry")].some(c=>' +
     '[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")==="/annonces/"+id)' +
-    '&&c.innerText.includes("Terminé"));})()', 120);
+    '&&c.dataset.state==="COMPLETED");})()', 120);
   await journeyScreenshot('m9-journey-requester-don-troc-completed');
 
   const transactions = await browserApi(requester, '/api/transactions/me');
@@ -964,6 +964,16 @@ async function runRealBrowserJourneys() {
     const record = await response.json();
     assert.equal(record.availabilityStatus, availability, 'Catalog listing state ' + listingId);
   }
+  // LOCAL-FIX-01: completed items disappear from discovery, not from historical links.
+  const discoveryResponse = await fetch(browserGateway + '/api/listings', { signal: AbortSignal.timeout(12000) });
+  assert.equal(discoveryResponse.status, 200);
+  const discovered = await discoveryResponse.json();
+  for (const id of [browserIds.donation, browserIds.trade, browserIds.offered]) {
+    assert.ok(!discovered.some(item => item.id === id), 'Completed listing must be absent from public discovery: ' + id);
+  }
+  assert.ok(discovered.some(item => item.id === browserIds.rejected),
+    'Available listing must remain discoverable after refusal');
+  console.log('[LOCAL-FIX-01] DON and both TROC items hidden from public discovery; refused DON remains available: PASS');
   const notificationProposals = await browserApi(requester, '/api/proposals/me');
   const notificationOther = await browserToken('demo-requester');
   await runJ005Notifications({
@@ -1370,7 +1380,7 @@ async function runEnrichedBrowserJourneys() {
     await waitUntil('9BF completed transaction in browser for ' + listing.id,
       '(() => [...document.querySelectorAll(".marketplace-transactions .marketplace-entry")]' +
       '.some(c=>[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")===' +
-      JSON.stringify('/annonces/' + listing.id) + ')&&c.innerText.includes("Terminé")))()', 120);
+      JSON.stringify('/annonces/' + listing.id) + ')&&c.dataset.state==="COMPLETED"))()', 120);
   }
   await journeyScreenshot('9bf-full-enriched-don-troc-completed');
   await runJ00ProtectedWithdrawal(traded, requesterToken, 'COMPLETED', 'DISMISSED');
@@ -1410,7 +1420,8 @@ async function runEnrichedBrowserJourneys() {
       await journeyOpen('/espace', '.marketplace-dashboard', 'J00.4 pre-reload '+role);
       const expected=cases.map(({target,offer})=>({
         links:[target,...(offer?[offer]:[])].map(item=>({href:'/annonces/'+encodeURIComponent(item.id),title:item.title})),
-        label:offer?'Échange de deux objets':'Remise de don',
+        label:offer?'Troc réalisé':role==='owner'?'Don effectué':'Don reçu',
+        direction:offer?'trade':role==='owner'?'given':'received',
       }));
       const cardsReady='(() => {'+
         'const expected='+JSON.stringify(expected)+';'+
@@ -1419,10 +1430,10 @@ async function runEnrichedBrowserJourneys() {
         'const matches=(list,e)=>list.filter(c=>[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")===e.links[0].href));'+
         'const links=(c,e)=>{const a=[...c.querySelectorAll("a[href]")];return a.length===e.links.length&&e.links.every(x=>a.some(l=>l.getAttribute("href")===x.href&&l.textContent.trim()===x.title));};'+
         'return expected.every(e=>{const t=matches(cards,e),p=matches(proposalCards,e);'+
-        'return t.length===1&&p.length===1&&links(t[0],e)&&links(p[0],e)&&t[0].innerText.includes(e.label)&&'+
-        't[0].innerText.includes("Terminé")&&t[0].innerText.includes("Votre confirmation : reçue")&&'+
+        'return t.length===1&&p.length===0&&links(t[0],e)&&t[0].innerText.includes(e.label)&&t[0].dataset.direction===e.direction&&'+
+        't[0].dataset.state==="COMPLETED"&&t[0].innerText.includes("Votre confirmation : reçue")&&'+
         't[0].innerText.includes("Autre participant : confirmé")&&!t[0].querySelector("button")&&'+
-        'p[0].querySelector(".status")?.textContent.trim()==="Acceptée"&&!p[0].querySelector("button");});})()';
+        '!!t[0].closest("#echanges-historique");});})()';
       await waitUntil('J00.4 completed cards before reload '+role,cardsReady,120);
       const oldOrigin=await evaluate('performance.timeOrigin');
       const start=apiResponses.length;
@@ -1626,7 +1637,7 @@ async function runJuryFinalBrowserJourneys() {
     await waitUntil('jury completed transaction ' + listing.id,
       '(() => [...document.querySelectorAll(".marketplace-transactions .marketplace-entry")]' +
       '.some(c=>[...c.querySelectorAll("a[href]")].some(a=>a.getAttribute("href")===' +
-      JSON.stringify('/annonces/' + listing.id) + ')&&c.innerText.includes("Terminé")))()', 120);
+      JSON.stringify('/annonces/' + listing.id) + ')&&c.dataset.state==="COMPLETED"))()', 120);
   }
   await journeyScreenshot('jury-requester-completed-don-troc');
 
@@ -1650,6 +1661,22 @@ async function runJuryFinalBrowserJourneys() {
     assert.equal(record.status, 'APPROVED');
     assert.equal(record.availabilityStatus, availability);
   }
+
+  const publicResponse = await fetch(browserGateway + '/api/listings', { signal: AbortSignal.timeout(12000) });
+  assert.equal(publicResponse.status, 200);
+  const publicListings = await publicResponse.json();
+  for (const listing of [shelf, bag, books]) {
+    assert.ok(!publicListings.some(item => item.id === listing.id),
+      'Completed jury listing must not appear in public discovery: ' + listing.id);
+  }
+  assert.ok(publicListings.some(item => item.id === lamp.id), 'Refused donation must remain discoverable');
+  const searchResponse = await fetch(browserGateway + '/api/listings?q=' + encodeURIComponent('Sac à dos'), {
+    signal: AbortSignal.timeout(12000),
+  });
+  assert.equal(searchResponse.status, 200);
+  const searchResults = await searchResponse.json();
+  assert.ok(!searchResults.some(item => item.id === bag.id), 'Completed trade must not appear in search');
+  console.log('[LOCAL-FIX-01] Jury DON/TROC discovery and search after completion: PASS');
 
   await verifyCompletedTrade({ read: browserApi, owner: ownerToken, requester: requesterToken, targetId: bag.id, offeredId: books.id });
   console.log('[SIMP-03] Completed jury trade: persisted proposal, transaction, owners and Catalog relations: PASS');
@@ -1708,6 +1735,10 @@ async function runJuryFinalBrowserJourneys() {
 async function runFrontV2HomeJourney() {
   assert.equal(process.env.FRONT_V2_RUN_HOME, 'true');
   const moderatorToken = await browserToken('demo-moderator');
+  // Independent available fixtures: previously completed journey items must stay hidden.
+  const filterIds = { donation: 'filter-donation-'+randomUUID(), rejected: 'filter-refused-'+randomUUID(),
+    trade: 'filter-trade-'+randomUUID(), offered: 'filter-offered-'+randomUUID() };
+  await seedBrowserJourneys(moderatorToken, await browserToken('demo-user'), filterIds, 'J00 filtres');
   let publicListings = await browserApi(moderatorToken, '/api/listings');
 
   // Keep enough real approved fixtures to exercise a meaningful catalogue.
@@ -1717,9 +1748,18 @@ async function runFrontV2HomeJourney() {
     const entry = await enrichedCreateListing('demo-moderator', 'DONATION', 'f1-extra-' + index);
     await enrichedModerate(entry, moderatorToken);
   }
+  // Discovery excludes completed objects; explicitly publish an independent
+  // photo-bearing fixture after the no-photo filter and pagination fixtures.
+  await journeySwitchUser('demo-user');
+  const touchFixture = await enrichedCreateListing('demo-user', 'DONATION', 'f1-touch-available');
+  await journeySwitchUser('demo-moderator');
+  await enrichedModerate(touchFixture, moderatorToken);
   publicListings = await browserApi(moderatorToken, '/api/listings');
   assert.ok(publicListings.length >= 7,
     'F1 requires at least seven real approved articles');
+  assert.ok(publicListings.slice(0, 6).some(item =>
+    item.id === touchFixture.id && item.images.length === 5 && item.availabilityStatus === 'AVAILABLE'),
+    'Touch fixture must be available with real photos on the first public page');
 
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
@@ -1845,7 +1885,7 @@ async function runFrontV2HomeJourney() {
 
   await runJ00ExchangeSearch({ publicListings, evaluate, waitUntil, journeyScreenshot });
   await runJ00AdvancedExchangeFilters({
-    publicListings, fixtureIds: [browserIds.donation, browserIds.rejected, browserIds.trade, browserIds.offered],
+    publicListings, fixtureIds: [filterIds.donation, filterIds.rejected, filterIds.trade, filterIds.offered],
     evaluate, waitUntil, journeyScreenshot,
   });
 

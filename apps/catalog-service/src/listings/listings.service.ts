@@ -10,6 +10,7 @@ import {
 import {
   Listing,
   ListingImage,
+  ListingAvailabilityStatus,
   ListingOperationType,
   ListingStatus,
   ListingTradeWish,
@@ -146,6 +147,8 @@ export class ListingsService {
     const listings = await this.prisma.listing.findMany({
       where: {
         status: ListingStatus.APPROVED,
+        // Completed listings remain addressable for history, but are no longer discoverable.
+        availabilityStatus: { in: [ListingAvailabilityStatus.AVAILABLE, ListingAvailabilityStatus.RESERVED] },
         ...(query.condition ? { condition: query.condition } : {}),
         ...(category
           ? {

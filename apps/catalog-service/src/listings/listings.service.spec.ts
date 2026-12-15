@@ -221,10 +221,65 @@ describe('ListingsService', () => {
     );
     expect(listingApi.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { status: ListingStatus.APPROVED },
+        where: {
+          status: ListingStatus.APPROVED,
+          availabilityStatus: { in: [ListingAvailabilityStatus.AVAILABLE, ListingAvailabilityStatus.RESERVED] },
+        },
       }),
     );
   });
+
+  it('excludes completed DON/TROC from discovery, including filtered searches', async () => {
+    listingApi.findMany.mockResolvedValue([
+      richListing({ id: 'available', status: ListingStatus.APPROVED }),
+      richListing({ id: 'reserved', status: ListingStatus.APPROVED,
+        availabilityStatus: ListingAvailabilityStatus.RESERVED }),
+    ]);
+
+    const result = await service.findPublic({ q: 'romans', city: 'Rennes', category: 'Livres' });
+
+    expect(result.map(item => item.id)).toEqual(['available', 'reserved']);
+    expect(listingApi.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        status: ListingStatus.APPROVED,
+        availabilityStatus: { in: [ListingAvailabilityStatus.AVAILABLE, ListingAvailabilityStatus.RESERVED] },
+        city: { equals: 'Rennes', mode: 'insensitive' },
+        category: { equals: 'Livres', mode: 'insensitive' },
+        OR: expect.arrayContaining([
+          { title: { contains: 'romans', mode: 'insensitive' } },
+        ]),
+      }),
+    }));
+  });
+
+  it.each([ListingOperationType.DONATION, ListingOperationType.TRADE])(
+    'preserves completed %s in owner history, direct links and existing favorites',
+    async operationType => {
+      const completed = richListing({
+        status: ListingStatus.APPROVED,
+        availabilityStatus: ListingAvailabilityStatus.COMPLETED,
+        operationType,
+      });
+      listingApi.findFirst.mockResolvedValue(completed);
+      listingApi.findMany.mockResolvedValue([completed]);
+
+      await expect(service.findPublicById('listing-1')).resolves.toMatchObject({
+        availabilityStatus: ListingAvailabilityStatus.COMPLETED,
+      });
+      await expect(service.findMine('owner-1')).resolves.toEqual([
+        expect.objectContaining({ availabilityStatus: ListingAvailabilityStatus.COMPLETED }),
+      ]);
+      await expect(service.findPublicByIds(['listing-1'])).resolves.toEqual([
+        expect.objectContaining({ availabilityStatus: ListingAvailabilityStatus.COMPLETED }),
+      ]);
+      expect(listingApi.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'listing-1', status: ListingStatus.APPROVED },
+      }));
+      expect(listingApi.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: { id: { in: ['listing-1'] }, status: ListingStatus.APPROVED },
+      }));
+    },
+  );
 
   it('returns one enriched APPROVED listing publicly by id', async () => {
     const approvedListing = richListing({
