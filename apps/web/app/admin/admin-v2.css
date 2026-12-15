@@ -24,7 +24,7 @@
   flex-direction: column;
   gap: 6px;
   border: 1px solid var(--pm-border);
-  border-radius: 12px;
+  border-radius: 8px;
   background: #fff;
   color: var(--pm-navy);
   padding: 17px 38px 15px 17px;
@@ -75,7 +75,7 @@
   align-items: center;
   justify-content: center;
   border: 1px solid #d8e1e8;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #fff;
   color: var(--pm-navy);
   cursor: pointer;
@@ -153,7 +153,7 @@
 .admin-v2__bar-track {
   height: 9px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: 8px;
   background: #edf1f4;
 }
 
@@ -213,7 +213,7 @@
 .admin-v2__loading,
 .admin-v2__error {
   border: 1px solid var(--pm-border);
-  border-radius: 12px;
+  border-radius: 8px;
   background: #fff;
   padding: 20px;
   margin-bottom: 16px;

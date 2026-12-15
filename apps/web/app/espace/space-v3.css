@@ -57,7 +57,7 @@
 
 .workspace-v3 .choice-card {
   min-height: 82px;
-  border-radius: 10px;
+  border-radius: 8px;
 }
 
 .workspace-v3 .field {
@@ -129,7 +129,7 @@
 .workspace-v3 .publication-review {
   display: grid;
   gap: 11px;
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 16px;
 }
 
@@ -183,7 +183,7 @@
   overflow: hidden;
   display: grid;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 8px;
 }
 
 .workspace-v3 .personal-row__thumb img {
@@ -216,7 +216,7 @@
 }
 
 .workspace-v3 .personal-row__status {
-  border-radius: 999px;
+  border-radius: 8px;
   padding: 4px 7px;
 }
 
@@ -254,7 +254,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-radius: 999px;
+  border-radius: 8px;
   padding: 8px 13px;
   text-decoration: none;
   font-size: .73rem;
@@ -266,7 +266,7 @@
   height: 24px;
   display: grid;
   place-items: center;
-  border-radius: 999px;
+  border-radius: 8px;
   padding-inline: 6px;
   font-variant-numeric: tabular-nums;
 }
@@ -369,7 +369,7 @@
   width: 100%;
   min-height: 46px;
   border: 1px solid #ccd7df;
-  border-radius: 10px;
+  border-radius: 8px;
   background: #fff;
   color: var(--pm-text);
   padding: 10px 12px;
@@ -401,7 +401,7 @@
   gap: 5px;
   background: #fff;
   border: 1px solid #d8e1e8;
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 14px;
 }
 .workspace-v3 .member-activity-metrics strong {

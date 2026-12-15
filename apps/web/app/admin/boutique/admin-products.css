@@ -55,7 +55,7 @@
   align-items: center;
   justify-content: center;
   border: 1px solid var(--pm-border);
-  border-radius: 9px;
+  border-radius: 8px;
   background: #fff;
   color: var(--pm-navy);
   padding: 8px 12px;
@@ -71,7 +71,7 @@
 .admin-products__empty,
 .admin-products__error {
   border: 1px solid var(--pm-border);
-  border-radius: 14px;
+  border-radius: 8px;
   background: #fff;
 }
 
@@ -121,7 +121,7 @@
   width: 100%;
   min-width: 0;
   border: 1px solid #d7e0e6;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #fff;
   color: var(--pm-navy);
   padding: 10px 11px;
@@ -155,7 +155,7 @@
   gap: 9px;
   align-items: end;
   border: 1px solid #e8edf1;
-  border-radius: 11px;
+  border-radius: 8px;
   background: #f9fbfc;
   padding: 12px;
   margin-bottom: 9px;
@@ -226,7 +226,7 @@
 
 .admin-products__status {
   display: inline-flex;
-  border-radius: 999px;
+  border-radius: 8px;
   padding: 4px 8px;
   font-size: .58rem;
   font-weight: 900;
