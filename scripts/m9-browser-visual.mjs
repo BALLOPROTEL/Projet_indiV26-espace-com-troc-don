@@ -1748,9 +1748,18 @@ async function runFrontV2HomeJourney() {
     const entry = await enrichedCreateListing('demo-moderator', 'DONATION', 'f1-extra-' + index);
     await enrichedModerate(entry, moderatorToken);
   }
+  // Discovery excludes completed objects; explicitly publish an independent
+  // photo-bearing fixture after the no-photo filter and pagination fixtures.
+  await journeySwitchUser('demo-user');
+  const touchFixture = await enrichedCreateListing('demo-user', 'DONATION', 'f1-touch-available');
+  await journeySwitchUser('demo-moderator');
+  await enrichedModerate(touchFixture, moderatorToken);
   publicListings = await browserApi(moderatorToken, '/api/listings');
   assert.ok(publicListings.length >= 7,
     'F1 requires at least seven real approved articles');
+  assert.ok(publicListings.slice(0, 6).some(item =>
+    item.id === touchFixture.id && item.images.length === 5 && item.availabilityStatus === 'AVAILABLE'),
+    'Touch fixture must be available with real photos on the first public page');
 
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false,
