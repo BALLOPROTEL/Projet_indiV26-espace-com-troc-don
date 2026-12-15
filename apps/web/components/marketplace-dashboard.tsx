@@ -86,12 +86,14 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
       const token = await getToken();
       if (action === 'accept') await marketplaceApi.accept(token, id);
       if (action === 'reject') await marketplaceApi.reject(token, id);
-      if (action === 'confirm') await marketplaceApi.confirm(token, id);
+      const confirmation = action === 'confirm' ? await marketplaceApi.confirm(token, id) : null;
       // Once the API mutation succeeds, a transient refresh failure must not
       // present the committed action as a failure (and invite a conflicting retry).
       setNotice(action === 'reject' ? 'Proposition refusée.' : action === 'accept'
         ? 'Proposition acceptée. Les deux participants doivent confirmer la remise.'
-        : 'Confirmation enregistrée. La transaction sera clôturée après celle de l’autre participant.');
+        : confirmation?.status === 'COMPLETED'
+          ? 'Remise terminée. Retrouvez-la dans votre historique.'
+          : 'Confirmation enregistrée. En attente de celle de l’autre participant.');
       try {
         await refresh();
         await onListingsRefresh?.();
@@ -164,7 +166,7 @@ export function MarketplaceDashboard({ onListingsRefresh }: { onListingsRefresh?
           <span className="status">{complete ? 'Terminé' : ongoing ? 'Acceptée · Remise en cours' : 'Annulé'}</span>
         </div>
         <div className="marketplace-compare">
-          {p.outgoingId ? <div><span className="eyebrow">{complete ? 'Objet donné' : 'Objet à remettre'}</span>{listingPreview(p.outgoingId)}</div> : null}
+          {p.outgoingId ? <div><span className="eyebrow">{complete ? p.kind === 'trade' ? 'Objet remis' : 'Objet donné' : 'Objet à remettre'}</span>{listingPreview(p.outgoingId)}</div> : null}
           {p.incomingId ? <div><span className="eyebrow">{complete ? 'Objet reçu' : 'Objet à recevoir'}</span>{listingPreview(p.incomingId)}</div> : null}
         </div>
         {complete && transaction.completedAt ? <p className="quiet-note">Finalisé le {new Date(transaction.completedAt).toLocaleDateString('fr-FR')}</p> : null}
